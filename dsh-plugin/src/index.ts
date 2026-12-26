@@ -1,0 +1,28 @@
+import type { Context } from '@deepseek-ai/cordis'
+import Schema from '@deepseek-ai/schemastery'
+import { registerAccountAuthFlow } from './host/authFlow.ts'
+import { InfiniteReaderClient } from './host/client.ts'
+import { resolvePluginConfig } from './host/config.ts'
+import { registerWebProxy } from './host/proxy.ts'
+import { registerReaderTools } from './host/tools.ts'
+import { DEFAULT_BASE_URL, type PluginConfig } from './types.ts'
+
+export const name = 'infinite-reader'
+export const inject = ['authorization', 'credentials', 'tools', 'webServer']
+
+export const Config = Schema.object({
+  baseUrl: Schema.string().default(DEFAULT_BASE_URL).description('Origin of the hosted Infinite Reader Worker.'),
+  allowLoopbackHttp: Schema.boolean().default(false).description('Allow http:// loopback origins for local wrangler dev.'),
+  requestTimeoutMs: Schema.number().min(1000).max(300_000).default(30_000).description('Upstream request timeout (ms).'),
+})
+
+export function apply(ctx: Context, rawConfig: Partial<PluginConfig> = {}): void {
+  const config = resolvePluginConfig(rawConfig)
+  const client = new InfiniteReaderClient({
+    config,
+    credentials: ctx.credentials,
+  })
+  ctx.effect(() => registerAccountAuthFlow(ctx, client), 'infinite-reader: authorization flow')
+  ctx.effect(() => registerWebProxy(ctx, client), 'infinite-reader: authenticated proxy')
+  ctx.effect(() => registerReaderTools(ctx, client), 'infinite-reader: reading tools')
+}

@@ -1,0 +1,8 @@
+# Infinite Reader DSH bundle: connects DSH to the hosted Infinite Reader (ereader.space) backend.
+- insert:
+    - id: infinite-reader
+      name: dsh-plugin-infinite-reader
+      config:
+        baseUrl: https://ereader.space
+        allowLoopbackHttp: false
+        requestTimeoutMs: 30000

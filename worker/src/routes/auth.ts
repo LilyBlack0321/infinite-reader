@@ -9,6 +9,7 @@ import {
   type User,
   clearSessionCookie,
   createSession,
+  createSessionRecord,
   isSecureRequest,
   loadSession,
   signValue,
@@ -135,7 +136,15 @@ auth.post("/email/request", async (c) => {
 });
 
 auth.post("/email/verify", async (c) => {
-  const body = await parseBody(c, z.object({ email: emailSchema, code: z.string().trim().regex(/^\d{6}$/), terms: z.object({ accepted: z.boolean().optional(), version: z.string().optional() }).optional() }));
+  const body = await parseBody(
+    c,
+    z.object({
+      email: emailSchema,
+      code: z.string().trim().regex(/^\d{6}$/),
+      terms: z.object({ accepted: z.boolean().optional(), version: z.string().optional() }).optional(),
+      tokenMode: z.enum(["cookie", "bearer"]).optional(),
+    }),
+  );
   requireTermsConsent(body.terms);
   const db = c.env.DB;
   await enforceRateLimit(db, `otp-verify:ip:${await sha256Hex(clientIp(c))}`, 30, 600);
@@ -165,12 +174,17 @@ auth.post("/email/verify", async (c) => {
 
   const userId = await upsertUserByEmail(db, body.email);
   await recordTermsConsent(c, userId, "email");
-  await createSession(c, userId);
   const user = await db
     .prepare("SELECT id, email, name, avatar_url FROM users WHERE id = ?1")
     .bind(userId)
     .first<User>();
-  return c.json({ user: user ? sessionUser(c.env, user) : null });
+  const payloadUser = user ? sessionUser(c.env, user) : null;
+  if (body.tokenMode === "bearer") {
+    const { token, expiresAt } = await createSessionRecord(c, userId);
+    return c.json({ user: payloadUser, token, expiresAt, tokenType: "Bearer" });
+  }
+  await createSession(c, userId);
+  return c.json({ user: payloadUser });
 });
 
 // ---- Google OAuth (authorization code + PKCE) -----------------------------

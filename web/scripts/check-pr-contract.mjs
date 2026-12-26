@@ -45,6 +45,7 @@ const ALLOWED_TOP_LEVEL = new Set([
   'NOTICE',
   'README.md',
   'docs',
+  'dsh-plugin',
   'shared',
   'web',
   'worker',

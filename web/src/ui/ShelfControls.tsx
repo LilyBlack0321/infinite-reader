@@ -6,6 +6,7 @@ import { DESK_SURFACES } from '../settings'
 import { canImportBook, useReader } from '../store/useReader'
 import { AccountChip } from './Login'
 import { SurfaceOptions } from './SurfaceOptions'
+import { DshPluginDialog } from './DshPluginDialog'
 import { Icon } from './icons'
 
 /** One compact home for shelf actions; only one dropdown opens at a time. */
@@ -13,6 +14,7 @@ export function ShelfControls({ onOpenCosts }: { onOpenCosts?: () => void }) {
   const { desk, setDesk, showSpineDouban, setShowSpineDouban, session, online, openBlob, setShowLogin, say } = useReader()
   const guest = session.status === 'local' || session.status === 'checking'
   const [open, setOpen] = useState<'account' | 'theme' | null>(null)
+  const [dshOpen, setDshOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const themeToggle = useRef<HTMLButtonElement>(null)
   const themePanel = useRef<HTMLDivElement>(null)
@@ -55,6 +57,19 @@ export function ShelfControls({ onOpenCosts }: { onOpenCosts?: () => void }) {
       }}
     >
       <div className="shelf-language-control" onFocus={() => setOpen(null)}><LanguageSwitch /></div>
+      <button
+        type="button"
+        className="shelf-control shelf-dsh-btn"
+        aria-label={t("DSH 插件")}
+        title={t("下载或安装 DeepSeek Harness 插件")}
+        onClick={() => {
+          setOpen(null)
+          setDshOpen(true)
+        }}
+      >
+        <Icon.plug size={16} />
+        <span className="shelf-theme-name">{t("DSH 插件")}</span>
+      </button>
       <button
         type="button"
         className="shelf-control shelf-theme-toggle"
@@ -127,6 +142,7 @@ export function ShelfControls({ onOpenCosts }: { onOpenCosts?: () => void }) {
           if (file) void openBlob(file, file.name)
         }}
       />
+      {dshOpen && <DshPluginDialog onClose={() => setDshOpen(false)} />}
     </div>
   )
 }

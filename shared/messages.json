@@ -5110,5 +5110,18 @@
   "夹入黄腰太阳鸟书签（B）": ["夹入黄腰太阳鸟书签（B）", "Place Crimson Sunbird bookmark (B)"],
   "可拖拽书签至书页顶边、外切口或木桌上摆放。": ["可拖拽书签至书页顶边、外切口或木桌上摆放。", "Drag to tuck along the top/outer edge or rest anywhere on the desk."],
   "黄腰太阳鸟": ["黄腰太阳鸟", "Crimson Sunbird"],
-  "查看黄腰太阳鸟书签": ["查看黄腰太阳鸟书签", "View Crimson Sunbird bookmark"]
+  "查看黄腰太阳鸟书签": ["查看黄腰太阳鸟书签", "View Crimson Sunbird bookmark"],
+  "DSH 插件": ["DSH 插件", "DSH plugin"],
+  "下载或安装 DeepSeek Harness 插件": ["下载或安装 DeepSeek Harness 插件", "Download or install the DeepSeek Harness plugin"],
+  "DeepSeek Harness 插件": ["DeepSeek Harness 插件", "DeepSeek Harness Plugin"],
+  "适配 DSH 0.4.0-alpha.2 · 预构建安装包": ["适配 DSH 0.4.0-alpha.2 · 预构建安装包", "For DSH 0.4.0-alpha.2 · Prebuilt package"],
+  "在 DeepSeek Harness 中连接你的 ereader.space 云端书库、目录段落、划线笔记与语义检索，并支持在对话旁引用原文。": ["在 DeepSeek Harness 中连接你的 ereader.space 云端书库、目录段落、划线笔记与语义检索，并支持在对话旁引用原文。", "Connect your ereader.space cloud library, outlines, passages, notes, and semantic search inside DeepSeek Harness, and quote text beside chat."],
+  "终端一键安装": ["终端一键安装", "Install via CLI"],
+  "复制": ["复制", "Copy"],
+  "运行上方命令安装插件（已预构建，无需额外批准构建脚本）。": ["运行上方命令安装插件（已预构建，无需额外批准构建脚本）。", "Run the command above to install (prebuilt — no build script approval needed)."],
+  "在 DSH 左侧栏或右侧栏打开 Infinite Reader，使用邮箱验证码登录并同意服务条款。": ["在 DSH 左侧栏或右侧栏打开 Infinite Reader，使用邮箱验证码登录并同意服务条款。", "Open Infinite Reader from DSH's left or right sidebar, sign in with your email code, and accept the Terms of Use."],
+  "之后即可在 DSH 对话中直接检索书架、阅读段落或引用划线笔记。": ["之后即可在 DSH 对话中直接检索书架、阅读段落或引用划线笔记。", "Search your shelf, read passages, and quote notes directly inside DSH chat."],
+  "云端存储、向量检索与 Stripe Credits 计费仍由 ereader.space 托管；语义检索会按现有规则消耗账户 Credits。": ["云端存储、向量检索与 Stripe Credits 计费仍由 ereader.space 托管；语义检索会按现有规则消耗账户 Credits。", "Cloud storage, vector search, and Stripe Credits billing remain hosted on ereader.space; semantic search uses your account Credits as usual."],
+  "查看源码": ["查看源码", "View source"],
+  "下载安装包 (.tgz)": ["下载安装包 (.tgz)", "Download package (.tgz)"]
 }

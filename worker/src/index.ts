@@ -19,6 +19,7 @@ import { databaseUnavailable } from "./lib/databaseErrors";
 import { PAGES } from "./pages";
 import { indexQueueHandler, type IndexMessage } from "./pipeline";
 import { ask } from "./routes/ask";
+import { agentTools } from "./routes/agentTools";
 import { auth } from "./routes/auth";
 import { books } from "./routes/books";
 import { marks } from "./routes/marks";
@@ -103,6 +104,7 @@ app.route("/api/books", slides);
 app.route("/api/books", ocr);
 app.route("/api/reading-stats", readingStats);
 app.route("/api/ask", ask);
+app.route("/api/agent-tools", agentTools);
 
 app.all("/api/*", (c) => c.json({ error: { code: "not_found", message: translate("No such endpoint", requestLocale(c.req.raw)) } }, 404));
 

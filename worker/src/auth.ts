@@ -30,24 +30,31 @@ function sessionTtlMs(env: Env): number {
   return (Number.isFinite(d) && d > 0 ? d : 30) * DAY;
 }
 
-export async function createSession(c: Context<AppEnv>, userId: string): Promise<void> {
+const BEARER_TOKEN_RE = /^Bearer\s+([A-Za-z0-9_-]{32,128})$/i;
+
+export function bearerTokenFromHeader(c: Context): string | null {
+  const raw = c.req.header("authorization");
+  if (!raw) return null;
+  const m = BEARER_TOKEN_RE.exec(raw.trim());
+  return m ? m[1]! : null;
+}
+
+export async function createSessionRecord(
+  c: Context<AppEnv>,
+  userId: string,
+  opts: { userAgent?: string } = {},
+): Promise<{ token: string; expiresAt: number }> {
   const token = randomToken(32);
   const t = now();
   const ttl = sessionTtlMs(c.env);
-  const ua = c.req.header("user-agent")?.slice(0, 200) ?? null;
+  const expiresAt = t + ttl;
+  const ua = (opts.userAgent ?? c.req.header("user-agent"))?.slice(0, 200) ?? null;
   await c.env.DB.prepare(
     `INSERT INTO sessions (id, user_id, created_at, expires_at, last_seen_at, user_agent, ip_hash)
      VALUES (?1, ?2, ?3, ?4, ?3, ?5, ?6)`,
   )
-    .bind(await sha256Hex(token), userId, t, t + ttl, ua, await sha256Hex(clientIp(c)))
+    .bind(await sha256Hex(token), userId, t, expiresAt, ua, await sha256Hex(clientIp(c)))
     .run();
-  setCookie(c, sessionCookieName(c), token, {
-    httpOnly: true,
-    secure: isSecureRequest(c),
-    sameSite: "Lax",
-    path: "/",
-    maxAge: Math.floor(ttl / 1000),
-  });
   // Opportunistic cleanup of expired sessions and login codes.
   if (Math.random() < 0.05) {
     c.executionCtx.waitUntil(
@@ -57,6 +64,19 @@ export async function createSession(c: Context<AppEnv>, userId: string): Promise
       ]).then(() => undefined),
     );
   }
+  return { token, expiresAt };
+}
+
+export async function createSession(c: Context<AppEnv>, userId: string): Promise<void> {
+  const { token } = await createSessionRecord(c, userId);
+  const ttl = sessionTtlMs(c.env);
+  setCookie(c, sessionCookieName(c), token, {
+    httpOnly: true,
+    secure: isSecureRequest(c),
+    sameSite: "Lax",
+    path: "/",
+    maxAge: Math.floor(ttl / 1000),
+  });
 }
 
 export function clearSessionCookie(c: Context) {
@@ -64,7 +84,7 @@ export function clearSessionCookie(c: Context) {
 }
 
 export async function loadSession(c: Context<AppEnv>): Promise<{ user: User; sessionId: string; termsAccepted: boolean } | null> {
-  const token = getCookie(c, sessionCookieName(c));
+  const token = getCookie(c, sessionCookieName(c)) ?? bearerTokenFromHeader(c);
   if (!token) return null;
   const id = await sha256Hex(token);
   const t = now();
@@ -110,6 +130,8 @@ export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
 export const originCheck: MiddlewareHandler<AppEnv> = async (c, next) => {
   const m = c.req.method;
   if (m === "GET" || m === "HEAD" || m === "OPTIONS") return next();
+  // Explicit Bearer-only requests carry no ambient browser cookie and are not vulnerable to CSRF.
+  if (!getCookie(c, sessionCookieName(c)) && bearerTokenFromHeader(c)) return next();
   const origin = c.req.header("origin");
   if (origin) {
     const allowed = new Set<string>([new URL(c.req.url).origin]);

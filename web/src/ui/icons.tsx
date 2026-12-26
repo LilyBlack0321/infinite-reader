@@ -202,4 +202,11 @@ export const Icon = {
       <path d="M6.5 4.5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2V21l-5.5-3.8L6.5 21V4.5Z" />
     </svg>
   ),
+  plug: (p: { size?: number }) => (
+    <I {...p}>
+      <path d="M12 22v-5" />
+      <path d="M9 8V2M15 8V2" />
+      <path d="M18 8H6a1 1 0 0 0-1 1v3a7 7 0 0 0 14 0V9a1 1 0 0 0-1-1Z" />
+    </I>
+  ),
 }
