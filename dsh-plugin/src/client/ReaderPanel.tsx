@@ -329,64 +329,184 @@ export function ReaderPanel({ compact, t, onOpenInSidebar, onQuoteInChat }: Read
         <div className="ir-empty">{t('loading')}</div>
       ) : !status?.connected ? (
         <div className="ir-auth-wrap">
-          <div className="ir-auth-card">
-            <h2>{t('connectTitle')}</h2>
-            <p className="ir-muted" style={{ margin: 0 }}>{t('connectSubtitle')}</p>
-            <div className="ir-muted">{status?.baseUrl}</div>
-            {status?.providers && !status.providers.email ? (
-              <div className="ir-notice">{t('emailDisabled')}</div>
-            ) : (
-              <>
-                <div className="ir-row">
-                  <input
-                    className="ir-input"
-                    type="email"
-                    value={email}
-                    placeholder={t('emailPlaceholder')}
-                    onChange={(e) => setEmail(e.target.value)}
-                  />
-                  <button
-                    type="button"
-                    className="ir-btn"
-                    disabled={authBusy || !email.trim()}
-                    onClick={() => void onSendCode()}
-                  >
-                    {authBusy && !codeSent ? t('sendingCode') : t('sendCode')}
-                  </button>
+          <div className={compact ? 'ir-welcome ir-welcome--compact' : 'ir-welcome'}>
+            <section className="ir-welcome-hero">
+              <div className="ir-welcome-brand">
+                <span className="ir-brand-mark" aria-hidden="true">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+                    <path d="M3 6.5A2.5 2.5 0 0 1 5.5 4H10a2 2 0 0 1 2 2v13.5a2 2 0 0 0-2-2H5.5A2.5 2.5 0 0 0 3 20V6.5Z" stroke="#F6F1E6" strokeWidth="1.75" strokeLinejoin="round" />
+                    <path d="M21 6.5A2.5 2.5 0 0 0 18.5 4H14a2 2 0 0 0-2 2v13.5a2 2 0 0 1 2-2h4.5a2.5 2.5 0 0 1 2.5 2.5V6.5Z" stroke="#F6F1E6" strokeWidth="1.75" strokeLinejoin="round" />
+                    <path d="M6.5 9.2h2.8M6.5 12.2h2.8M14.7 9.2h2.8M14.7 12.2h2.8" stroke="#D8B77C" strokeWidth="1.4" strokeLinecap="round" />
+                  </svg>
+                </span>
+                <div>
+                  <h2 className="ir-welcome-title">{t('connectTitle')}</h2>
+                  <p className="ir-welcome-subtitle">{t('connectSubtitle')}</p>
                 </div>
-                {codeSent && (
-                  <>
-                    <input
-                      className="ir-input"
-                      type="text"
-                      inputMode="numeric"
-                      maxLength={6}
-                      value={code}
-                      placeholder={t('codePlaceholder')}
-                      onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                    />
-                    <label className="ir-checkbox">
-                      <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
-                      <span>
-                        {t('termsPrefix')}{' '}
+              </div>
+
+              {!compact && (
+                <div className="ir-preview-mock" aria-hidden="true">
+                  <div className="ir-preview-mock-head">
+                    <span className="ir-pill ir-pill--subtle">{t('previewBadge')}</span>
+                    <span className="ir-pill ir-pill--accent">{t('previewToolTag')}</span>
+                  </div>
+                  <div className="ir-preview-book">
+                    <div className="ir-preview-book-title">{t('previewBookTitle')}</div>
+                    <div className="ir-muted">{t('previewBookMeta')}</div>
+                    <div className="ir-progress-track">
+                      <div className="ir-progress-fill" style={{ width: '42%' }} />
+                    </div>
+                  </div>
+                  <div className="ir-preview-quote">
+                    <p>{t('previewQuote')}</p>
+                    <span className="ir-preview-quote-chip">{t('previewChipQuote')}</span>
+                  </div>
+                </div>
+              )}
+
+              <div className={compact ? 'ir-feature-list ir-feature-list--compact' : 'ir-feature-list'}>
+                <div className="ir-feature-item">
+                  <span className="ir-feature-dot" aria-hidden="true" />
+                  <div>
+                    <strong>{t('featureShelfTitle')}</strong>
+                    <span className="ir-muted">{t('featureShelfDesc')}</span>
+                  </div>
+                </div>
+                <div className="ir-feature-item">
+                  <span className="ir-feature-dot" aria-hidden="true" />
+                  <div>
+                    <strong>{t('featureSearchTitle')}</strong>
+                    <span className="ir-muted">{t('featureSearchDesc')}</span>
+                  </div>
+                </div>
+                <div className="ir-feature-item">
+                  <span className="ir-feature-dot" aria-hidden="true" />
+                  <div>
+                    <strong>{t('featureNotesTitle')}</strong>
+                    <span className="ir-muted">{t('featureNotesDesc')}</span>
+                  </div>
+                </div>
+                <div className="ir-feature-item">
+                  <span className="ir-feature-dot" aria-hidden="true" />
+                  <div>
+                    <strong>{t('featureToolsTitle')}</strong>
+                    <span className="ir-muted">{t('featureToolsDesc')}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="ir-welcome-footer">
+                <a className="ir-btn" href={`${baseUrl}/shelf`} target="_blank" rel="noopener noreferrer">
+                  {t('tryWebReader')}
+                </a>
+                <span className="ir-muted">{t('tryWebHint')}</span>
+              </div>
+            </section>
+
+            <section className="ir-auth-card">
+              <div className="ir-auth-card-head">
+                <h3>{t('authCardTitle')}</h3>
+                <span className="ir-pill ir-pill--subtle">{status?.baseUrl ?? baseUrl}</span>
+              </div>
+              <p className="ir-muted" style={{ margin: 0 }}>{t('authReassurance')}</p>
+
+              {status?.providers && !status.providers.email ? (
+                <div className="ir-notice">{t('emailDisabled')}</div>
+              ) : (
+                <>
+                  {!codeSent ? (
+                    <>
+                      <div className="ir-row">
+                        <input
+                          className="ir-input"
+                          type="email"
+                          value={email}
+                          placeholder={t('emailPlaceholder')}
+                          onChange={(e) => setEmail(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && email.trim() && !authBusy) void onSendCode()
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="ir-btn ir-btn--primary"
+                          disabled={authBusy || !email.trim()}
+                          onClick={() => void onSendCode()}
+                        >
+                          {authBusy ? t('sendingCode') : t('sendCode')}
+                        </button>
+                      </div>
+                      <p className="ir-muted ir-terms-hint">
+                        {t('termsBeforeSend')}{' '}
                         <a href={status?.termsUrl ?? `${baseUrl}/terms`} target="_blank" rel="noopener noreferrer">
                           {t('termsLink')}
                         </a>
                         {status?.providers?.termsVersion ? ` (${status.providers.termsVersion})` : ''}
-                      </span>
-                    </label>
-                    <button
-                      type="button"
-                      className="ir-btn ir-btn--primary"
-                      disabled={authBusy || code.length !== 6 || !agreed}
-                      onClick={() => void onVerify()}
-                    >
-                      {authBusy ? t('verifying') : t('verifySignIn')}
-                    </button>
-                  </>
-                )}
-              </>
-            )}
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <div className="ir-notice">
+                        {t('codeSentTo', { email: email.trim() })}
+                      </div>
+                      <input
+                        className="ir-input"
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        value={code}
+                        placeholder={t('codePlaceholder')}
+                        onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && code.length === 6 && agreed && !authBusy) void onVerify()
+                        }}
+                      />
+                      <label className="ir-checkbox">
+                        <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
+                        <span>
+                          {t('termsPrefix')}{' '}
+                          <a href={status?.termsUrl ?? `${baseUrl}/terms`} target="_blank" rel="noopener noreferrer">
+                            {t('termsLink')}
+                          </a>
+                          {status?.providers?.termsVersion ? ` (${status.providers.termsVersion})` : ''}
+                        </span>
+                      </label>
+                      <button
+                        type="button"
+                        className="ir-btn ir-btn--primary"
+                        disabled={authBusy || code.length !== 6 || !agreed}
+                        onClick={() => void onVerify()}
+                      >
+                        {authBusy ? t('verifying') : t('verifySignIn')}
+                      </button>
+                      <div className="ir-row" style={{ justifyContent: 'space-between' }}>
+                        <button
+                          type="button"
+                          className="ir-link-btn"
+                          disabled={authBusy}
+                          onClick={() => {
+                            setCodeSent(false)
+                            setCode('')
+                            setError(null)
+                          }}
+                        >
+                          {t('changeEmail')}
+                        </button>
+                        <button
+                          type="button"
+                          className="ir-link-btn"
+                          disabled={authBusy}
+                          onClick={() => void onSendCode()}
+                        >
+                          {t('resendCode')}
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </>
+              )}
+            </section>
           </div>
         </div>
       ) : (
