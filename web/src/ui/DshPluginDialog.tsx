@@ -64,7 +64,7 @@ export function DshPluginDialog({ onClose }: { onClose: () => void }) {
           <span className="dsh-dialog-icon" aria-hidden="true"><Icon.plug size={18} /></span>
           <div>
             <h2 id="dsh-plugin-title">{t("DeepSeek Harness 插件")}</h2>
-            <div className="dsh-dialog-version">{t("适配 DSH 0.4.0-alpha.2 · 预构建安装包")}</div>
+            <div className="dsh-dialog-version">{t("适配 DSH 0.3.0-rc.5 / 0.4.x · 预构建安装包")}</div>
           </div>
         </div>
         <button type="button" className="dsh-dialog-close" aria-label={t("Close")} onClick={onClose}>

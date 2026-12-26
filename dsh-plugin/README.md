@@ -73,6 +73,6 @@ dsh plugin --profile web add ./dsh-plugin
 
 ## 已知限制
 
-- 当前版本基于 DSH `0.4.0-alpha.2` 构建（开发者预览期 API 可能随版本变化）。
+- 兼容 DSH `0.3.0-rc.5` 及 `0.4.0-alpha.x`（`>=0.3.0-rc.5 <0.4.0 || >=0.4.0-alpha.1 <0.5.0`；开发者预览期 API 仍可能随版本变化）。
 - 完整 3D 翻页书桌、OCR/播客录制与 Stripe 结算仍通过「打开 3D 阅读器」跳转至 `ereader.space` 完成（后续阶段可逐步迁入内嵌视图）。
 - DeepSeek 官方账号登录（`ctx.deepseekAccount`）仅服务于 DeepSeek 自有域名，本插件使用 DSH 通用授权框架 `ctx.authorization` 连接 `ereader.space` 账号。
