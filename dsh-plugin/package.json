@@ -1,7 +1,8 @@
 {
   "name": "dsh-plugin-infinite-reader",
-  "version": "0.1.1",
-  "description": "Connect DeepSeek Harness to Infinite Reader (ereader.space): account-backed tools, authenticated same-origin proxy, global reading panel, and right-sidebar companion.",
+  "version": "0.1.2",
+  "description": "Connect DeepSeek Harness (Desktop & Web) to Infinite Reader (ereader.space): account-backed tools, authenticated same-origin proxy, left-sidebar reading panel, and right-sidebar companion.",
+  "homepage": "https://ereader.space",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/dracohu2025-cloud/infinite-reader.git",
@@ -21,6 +22,7 @@
       "default": "./lib/client.js"
     },
     "./cordis.patch.yml": "./cordis.patch.yml",
+    "./icon": "./icon.svg",
     "./locale/*.json": "./locale/*.json",
     "./package.json": "./package.json"
   },
@@ -29,6 +31,7 @@
     "lib/client.js",
     "lib/types/**/*.d.ts",
     "cordis.patch.yml",
+    "icon.svg",
     "locale/*.json",
     "README.md"
   ],

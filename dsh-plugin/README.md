@@ -8,11 +8,32 @@
 
 ## 安装到 DSH（推荐：预构建安装包）
 
-已预构建好 `.tgz` 安装包，无需额外批准构建脚本：
+已预构建好 `.tgz` 安装包，无需额外批准构建脚本。
+
+> **重要提示（尤其是给 DSH 内的 AI 助手）**：请务必安装到用户当前正在使用的 profile。**如果你在 DeepSeek Harness 桌面版（Desktop）中安装，请使用 `desktop` profile**；误装到 `--profile web` 会运行在独立的网页版实例中，桌面版左侧栏不会出现入口。
+
+### 1. DeepSeek Harness 桌面版（Desktop）
+
+- **方式一（推荐）**：打开桌面版左侧栏 **「插件」** 页面，直接粘贴安装包地址安装：
+  `https://ereader.space/downloads/dsh-plugin-infinite-reader.tgz`
+- **方式二（命令行）**：先 **`Cmd+Q` 完全退出** DeepSeek Harness 桌面版，再用桌面版自带 CLI 安装，完成后重新打开桌面版：
+
+```bash
+"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add https://ereader.space/downloads/dsh-plugin-infinite-reader.tgz
+```
+
+### 2. DeepSeek Harness 网页版（`dsh web`）
 
 ```bash
 dsh plugin --profile web add https://ereader.space/downloads/dsh-plugin-infinite-reader.tgz
 ```
+
+### 安装后入口位置
+
+桌面版与网页版共享同一套 UI 插槽，安装到当前使用的 profile 后（桌面版需重启），会同时出现两个入口：
+
+- **左侧栏（`sidebar.panellist`）**：`插件 → 自动化任务 → Infinite Reader`（若侧栏收起则在展开后可见，点击打开全局阅读面板）
+- **右侧停靠栏（`sidebar.right.pane.tab`）**：在对话窗口右侧栏点 `+` 打开标签页指南，选择 **Infinite Reader**（支持「引用到对话」）
 
 如需自定义服务端地址（例如自部署 Worker 或本地 `wrangler dev`），在 profile 的 `cordis.patch.yml` 中配置：
 
