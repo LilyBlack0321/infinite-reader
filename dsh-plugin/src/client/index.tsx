@@ -86,7 +86,7 @@ function formatHandoverPrompt(payload: HandoverAskEvent): string {
     const chapterParts = [
       pos.chapterTitle ? `章节：${pos.chapterTitle}` : '',
       pos.chapterHref ? `href：${pos.chapterHref}` : '',
-      `位置：index ${pos.chapter}, offset ${pos.start}`,
+      `clientSectionIndex: ${pos.chapter}（客户端章节序号，可能与 get_outline 零基索引不同，查书请优先使用 href）, offset: ${pos.start}`,
     ].filter(Boolean)
     if (chapterParts.length > 0) metaLines.push(chapterParts.join(' · '))
   }

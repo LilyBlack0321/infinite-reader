@@ -15,6 +15,18 @@ export const SESSION_FORMAT_VERSION = 4
 const MAX_TITLE_CHARS = 60
 const MAX_SELECTION_QUOTE_CHARS = 2400
 const HISTORY_FETCH_TIMEOUT_MS = 8000
+const SYNC_DEBOUNCE_MS = 350
+const SYNC_BATCH_SIZE = 50
+const HANDOVER_CONTEXT_PREFIX = '[Infinite Reader 伴读上下文]\n'
+
+export interface SyncChatMessage {
+  readonly id: string
+  readonly role: 'user' | 'assistant'
+  readonly content: string
+  readonly selection?: { readonly text: string } | null
+  readonly model?: string | null
+  readonly createdAt: number
+}
 
 interface StoredSessionMapping {
   readonly sessionId: string
@@ -23,6 +35,14 @@ interface StoredSessionMapping {
   readonly createdAt: number
   readonly updatedAt: number
   readonly importedCount: number
+  readonly seededEventCount?: number
+}
+
+interface ReverseSessionEntry {
+  readonly origin: string
+  readonly userId: string
+  readonly bookId: string
+  readonly seededEventCount?: number
 }
 
 interface SessionMappingFile {
@@ -136,6 +156,124 @@ function assistantStreamRecords(text: string): Record<string, unknown>[] {
     { type: 'chunk', time: 0, chunk: { type: 'block-end', index: 0, block: { type: 'text', text } } },
     { type: 'chunk', time: 0, chunk: { type: 'finish', reason: { kind: 'stop' } } },
   ]
+}
+
+function shortSessionHash(sessionId: string): string {
+  return crypto.createHash('sha256').update(sessionId).digest('hex').slice(0, 12)
+}
+
+/**
+ * Strip the DSH handover context header and extract any quoted excerpt block
+ * so synced user messages render cleanly on the web Infinite Reader chat UI.
+ */
+export function parseHandoverUserPrompt(rawText: string): { content: string; selection?: { text: string } } {
+  const trimmed = rawText.trim()
+  if (!trimmed.startsWith(HANDOVER_CONTEXT_PREFIX)) {
+    return { content: trimmed }
+  }
+  const sections = trimmed.split(/\r?\n\r?\n/)
+  let idx = 1
+  let selectionText: string | undefined
+  if (idx < sections.length) {
+    const next = sections[idx]!
+    const match = /^摘录(?:（[^）]*）)?：\r?\n([\s\S]+)$/.exec(next)
+    if (match) {
+      const lines = match[1]!.split(/\r?\n/)
+      if (lines.every((line) => line.startsWith('>'))) {
+        selectionText = lines.map((line) => line.replace(/^>\s?/, '')).join('\n').trim()
+        idx += 1
+      }
+    }
+  }
+  const body = sections.slice(idx).join('\n\n').trim()
+  if (selectionText) {
+    return { content: body || selectionText, selection: { text: selectionText.slice(0, 20_000) } }
+  }
+  return { content: body || trimmed }
+}
+
+function extractTextBlocks(content: unknown): string {
+  if (!Array.isArray(content)) return ''
+  const parts: string[] = []
+  for (const block of content) {
+    if (
+      block &&
+      typeof block === 'object' &&
+      (block as { type?: unknown }).type === 'text' &&
+      typeof (block as { text?: unknown }).text === 'string'
+    ) {
+      const text = (block as { text: string }).text
+      if (text.trim()) parts.push(text)
+    }
+  }
+  return parts.join('\n\n').trim()
+}
+
+/**
+ * Extract a D1-syncable user/assistant message from a DSH `session/event` record,
+ * ignoring synthetic injections, tool calls, reasoning blocks, and cloud-imported rows.
+ */
+export function extractSyncMessageFromEvent(
+  sessionId: string,
+  event: Record<string, unknown>,
+  options?: { seededEventCount?: number; skipIds?: ReadonlySet<string> },
+): SyncChatMessage | null {
+  const type = event.type
+  const seq = typeof event.seq === 'number' && Number.isSafeInteger(event.seq) && event.seq >= 0 ? event.seq : null
+  if (seq === null) return null
+  if (options?.seededEventCount !== undefined && seq < options.seededEventCount) return null
+  const createdAt =
+    typeof event.time === 'number' && Number.isSafeInteger(event.time) && event.time >= 0
+      ? event.time
+      : Date.now()
+  const syncId = `dsh:${shortSessionHash(sessionId)}:${seq}`
+
+  if (type === 'user/message') {
+    const data = event.data as Record<string, unknown> | undefined
+    if (!data || typeof data !== 'object') return null
+    const source = data.source as { kind?: unknown; provider?: unknown } | undefined
+    if (source?.kind !== 'user') return null
+    const originalId = typeof data.id === 'string' ? data.id : ''
+    if (originalId && options?.skipIds?.has(originalId)) return null
+    const rawText = extractTextBlocks(data.content)
+    if (!rawText) return null
+    const parsed = parseHandoverUserPrompt(rawText)
+    return {
+      id: syncId,
+      role: 'user',
+      content: parsed.content.slice(0, 100_000),
+      ...(parsed.selection ? { selection: parsed.selection } : {}),
+      createdAt,
+    }
+  }
+
+  if (type === 'assistant/message') {
+    const data = event.data as Record<string, unknown> | undefined
+    const message = data?.message as Record<string, unknown> | undefined
+    if (!message || typeof message !== 'object') return null
+    const source = message.source as { kind?: unknown; provider?: unknown; model?: unknown } | undefined
+    if (source?.provider === 'infinite-reader') return null
+    const originalId = typeof message.id === 'string' ? message.id : ''
+    if (originalId && options?.skipIds?.has(originalId)) return null
+    const text = extractTextBlocks(message.content)
+    if (!text) return null
+    const model = typeof source?.model === 'string' && source.model.trim() ? source.model.trim().slice(0, 120) : null
+    return {
+      id: syncId,
+      role: 'assistant',
+      content: text.slice(0, 100_000),
+      model,
+      createdAt,
+    }
+  }
+
+  return null
+}
+
+function parseMappingKey(key: string): { origin: string; userId: string; bookId: string } | null {
+  const parts = key.split('\0')
+  if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) return null
+  return { origin: parts[0], userId: parts[1], bookId: parts[2] }
 }
 
 /**
@@ -298,6 +436,12 @@ export class SessionHandoverManager {
   private readonly stateDir: string
   private readonly mapPath: string
   private readonly inFlight = new Map<string, Promise<HandoverAskResponse>>()
+  private readonly reverseMap = new Map<string, ReverseSessionEntry>()
+  private readonly pendingSync = new Map<string, Map<string, SyncChatMessage>>()
+  private readonly syncTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  private readonly syncInFlight = new Map<string, Promise<void>>()
+  private readonly backfilled = new Set<string>()
+  private reverseLoaded = false
   private writeChain: Promise<void> = Promise.resolve()
 
   constructor(opts: SessionHandoverOptions) {
@@ -340,6 +484,13 @@ export class SessionHandoverManager {
   }
 
   private async saveMapping(key: string, entry: StoredSessionMapping): Promise<void> {
+    const parsedKey = parseMappingKey(key)
+    if (parsedKey) {
+      this.reverseMap.set(entry.sessionId, {
+        ...parsedKey,
+        ...(entry.seededEventCount !== undefined ? { seededEventCount: entry.seededEventCount } : {}),
+      })
+    }
     const task = this.writeChain.then(async () => {
       await fs.mkdir(this.stateDir, { recursive: true, mode: 0o700 })
       const data = await this.readMappings()
@@ -355,7 +506,9 @@ export class SessionHandoverManager {
   private async deleteMapping(key: string): Promise<void> {
     const task = this.writeChain.then(async () => {
       const data = await this.readMappings()
-      if (!(key in data.entries)) return
+      const removed = data.entries[key]
+      if (!removed) return
+      this.reverseMap.delete(removed.sessionId)
       delete data.entries[key]
       await fs.mkdir(this.stateDir, { recursive: true, mode: 0o700 })
       const tmp = `${this.mapPath}.${process.pid}.${crypto.randomUUID()}.tmp`
@@ -364,6 +517,178 @@ export class SessionHandoverManager {
     })
     this.writeChain = task.catch(() => undefined)
     await task
+  }
+
+  private async ensureReverseMapLoaded(): Promise<void> {
+    if (this.reverseLoaded) return
+    this.reverseLoaded = true
+    const data = await this.readMappings()
+    for (const [key, entry] of Object.entries(data.entries)) {
+      const parsedKey = parseMappingKey(key)
+      if (!parsedKey || !entry?.sessionId) continue
+      this.reverseMap.set(entry.sessionId, {
+        ...parsedKey,
+        ...(entry.seededEventCount !== undefined ? { seededEventCount: entry.seededEventCount } : {}),
+      })
+    }
+  }
+
+  private queueSyncMessage(entry: ReverseSessionEntry, msg: SyncChatMessage): void {
+    const mapKey = this.mappingKey(entry.origin, entry.userId, entry.bookId)
+    let bucket = this.pendingSync.get(mapKey)
+    if (!bucket) {
+      bucket = new Map()
+      this.pendingSync.set(mapKey, bucket)
+    }
+    bucket.set(msg.id, msg)
+    if (this.syncTimers.has(mapKey)) return
+    const timer = setTimeout(() => {
+      this.syncTimers.delete(mapKey)
+      void this.flushSyncBucket(mapKey, entry.origin, entry.userId, entry.bookId)
+    }, SYNC_DEBOUNCE_MS)
+    if (typeof timer.unref === 'function') timer.unref()
+    this.syncTimers.set(mapKey, timer)
+  }
+
+  private async flushSyncBucket(mapKey: string, origin: string, userId: string, bookId: string): Promise<void> {
+    const prev = this.syncInFlight.get(mapKey) ?? Promise.resolve()
+    const run = prev.then(async () => {
+      const bucket = this.pendingSync.get(mapKey)
+      if (!bucket || bucket.size === 0) return
+      const grant = await this.client.readGrant().catch(() => null)
+      if (!grant || grant.userId !== userId || this.client.config.baseUrl !== origin) {
+        this.pendingSync.delete(mapKey)
+        return
+      }
+      const batch = [...bucket.values()].sort((a, b) => a.createdAt - b.createdAt).slice(0, SYNC_BATCH_SIZE)
+      try {
+        await this.client.requestJson<{ ok: true; synced: number }>(
+          `/api/books/${encodeURIComponent(bookId)}/chat/sync`,
+          {
+            method: 'POST',
+            body: JSON.stringify({ threadId: 'default', messages: batch }),
+            signal: AbortSignal.timeout(HISTORY_FETCH_TIMEOUT_MS),
+          },
+        )
+        for (const msg of batch) bucket.delete(msg.id)
+        if (bucket.size === 0) this.pendingSync.delete(mapKey)
+        else this.scheduleImmediateFlush(mapKey, origin, userId, bookId)
+      } catch {
+        /* best effort: keep DSH conversation unaffected when offline or server unavailable */
+      }
+    })
+    this.syncInFlight.set(mapKey, run)
+    try {
+      await run
+    } finally {
+      if (this.syncInFlight.get(mapKey) === run) this.syncInFlight.delete(mapKey)
+    }
+  }
+
+  private scheduleImmediateFlush(mapKey: string, origin: string, userId: string, bookId: string): void {
+    if (this.syncTimers.has(mapKey)) return
+    const timer = setTimeout(() => {
+      this.syncTimers.delete(mapKey)
+      void this.flushSyncBucket(mapKey, origin, userId, bookId)
+    }, SYNC_DEBOUNCE_MS)
+    if (typeof timer.unref === 'function') timer.unref()
+    this.syncTimers.set(mapKey, timer)
+  }
+
+  async flushPendingSync(): Promise<void> {
+    for (const [mapKey, timer] of this.syncTimers.entries()) {
+      clearTimeout(timer)
+      this.syncTimers.delete(mapKey)
+      const parsed = parseMappingKey(mapKey)
+      if (parsed) {
+        await this.flushSyncBucket(mapKey, parsed.origin, parsed.userId, parsed.bookId)
+      }
+    }
+    await Promise.allSettled([...this.syncInFlight.values()])
+  }
+
+  /**
+   * Listen to DSH `session/event` updates and mirror new user/assistant messages from
+   * Infinite Reader-linked sessions back into Cloudflare D1 `chat_messages` so the web
+   * reader shows the same companion conversation.
+   */
+  attachSessionSyncListener(): () => void {
+    void this.ensureReverseMapLoaded().catch(() => undefined)
+    const ctxAny = this.ctx as unknown as {
+      on?: (event: string, listener: (...args: unknown[]) => void) => (() => void) | undefined
+    }
+    if (typeof ctxAny.on !== 'function') return () => {}
+    const dispose = ctxAny.on('session/event', (session: unknown, event: unknown) => {
+      if (!session || typeof session !== 'object' || !event || typeof event !== 'object') return
+      const sessionId = (session as { id?: unknown }).id
+      if (typeof sessionId !== 'string' || !sessionId) return
+      const entry = this.reverseMap.get(sessionId)
+      if (!entry) return
+      if (entry.origin !== this.client.config.baseUrl) return
+      const msg = extractSyncMessageFromEvent(sessionId, event as Record<string, unknown>, {
+        seededEventCount: entry.seededEventCount,
+      })
+      if (!msg) return
+      this.queueSyncMessage(entry, msg)
+    })
+    return () => {
+      for (const timer of this.syncTimers.values()) clearTimeout(timer)
+      this.syncTimers.clear()
+      try {
+        dispose?.()
+      } catch {
+        /* ignore disposer error */
+      }
+    }
+  }
+
+  private async backfillSessionFromAgent(
+    mapping: StoredSessionMapping,
+    agent: unknown,
+    key: string,
+  ): Promise<void> {
+    if (this.backfilled.has(mapping.sessionId)) return
+    this.backfilled.add(mapping.sessionId)
+    const parsedKey = parseMappingKey(key)
+    if (!parsedKey || parsedKey.origin !== this.client.config.baseUrl) return
+    const session = (agent as { session?: { readonlyView?: () => { readEvents?: () => Promise<readonly Record<string, unknown>[]> } } } | null)?.session
+    const readEvents = session?.readonlyView?.().readEvents
+    if (typeof readEvents !== 'function') return
+    try {
+      const events = await readEvents.call(session!.readonlyView!())
+      if (!Array.isArray(events) || events.length === 0) return
+      let skipIds: Set<string> | undefined
+      if (mapping.seededEventCount === undefined) {
+        try {
+          const history = await this.client.requestJson<{ messages?: Array<{ id?: string }> }>(
+            `/api/books/${encodeURIComponent(mapping.bookId)}/chat?threadId=default`,
+            { signal: AbortSignal.timeout(HISTORY_FETCH_TIMEOUT_MS) },
+          )
+          skipIds = new Set(
+            (history?.messages ?? [])
+              .map((m) => m.id)
+              .filter((id): id is string => typeof id === 'string' && id.length > 0),
+          )
+        } catch {
+          return
+        }
+      }
+      const batch: SyncChatMessage[] = []
+      for (const ev of events) {
+        const msg = extractSyncMessageFromEvent(mapping.sessionId, ev, {
+          seededEventCount: mapping.seededEventCount,
+          skipIds,
+        })
+        if (msg) batch.push(msg)
+      }
+      const entry: ReverseSessionEntry = {
+        ...parsedKey,
+        ...(mapping.seededEventCount !== undefined ? { seededEventCount: mapping.seededEventCount } : {}),
+      }
+      for (const msg of batch) this.queueSyncMessage(entry, msg)
+    } catch {
+      /* best effort backfill */
+    }
   }
 
   private async resolveTargetWorkspaceAndCwd(requestedWorkspaceId?: string): Promise<{
@@ -445,6 +770,7 @@ export class SessionHandoverManager {
             updatedAt: Date.now(),
           }
           await this.saveMapping(key, updated)
+          void this.backfillSessionFromAgent(updated, resolved.agent, key)
           return {
             sessionId: existing.sessionId,
             reused: true,
@@ -518,6 +844,7 @@ export class SessionHandoverManager {
       createdAt: now,
       updatedAt: now,
       importedCount,
+      seededEventCount: seed.length,
     })
 
     return {

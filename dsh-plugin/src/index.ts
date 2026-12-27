@@ -42,4 +42,5 @@ export function apply(ctx: Context, rawConfig: Partial<PluginConfig> = {}): void
   ctx.effect(() => registerAccountAuthFlow(ctx, client), 'infinite-reader: authorization flow')
   ctx.effect(() => registerWebProxy(ctx, client, globalThis.fetch, cache, handover), 'infinite-reader: authenticated proxy')
   ctx.effect(() => registerReaderTools(ctx, client), 'infinite-reader: reading tools')
+  ctx.effect(() => handover.attachSessionSyncListener(), 'infinite-reader: chat sync listener')
 }

@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { type AppEnv, requireAuth } from "../auth";
-import { HttpError, newId, now, parseBody, safeJson } from "../lib/util";
+import { HttpError, enforceRateLimit, newId, now, parseBody, safeJson } from "../lib/util";
 import { ownedBook } from "./books";
 import { agentRequest, clearBookAgents } from "../agent/client";
 import { visibleAnswer } from "../../../shared/agentText";
@@ -292,6 +292,60 @@ marks.get("/:bookId/chat", async (c) => {
       };
     }),
   });
+});
+
+const chatSyncSchema = z.object({
+  threadId: z.string().min(1).max(100).default("default"),
+  messages: z
+    .array(
+      z.object({
+        id: z.string().regex(/^[A-Za-z0-9._:-]{1,120}$/),
+        role: z.enum(["user", "assistant"]),
+        content: z.string().max(100_000),
+        selection: z.object({ text: z.string().max(20_000) }).nullish(),
+        model: z.string().max(120).nullish(),
+        createdAt: z.number().int().min(0).max(9_999_999_999_999),
+      }),
+    )
+    .min(1)
+    .max(50),
+});
+
+marks.post("/:bookId/chat/sync", async (c) => {
+  const user = c.get("user");
+  const book = await ownedBook(c, c.req.param("bookId"));
+  await enforceRateLimit(c.env.DB, `chat-sync:${user.id}`, 60, 60);
+  const body = await parseBody(c, chatSyncSchema);
+  const valid = body.messages.filter((m) => m.content.trim().length > 0 || m.selection?.text?.trim());
+  if (valid.length === 0) return c.json({ ok: true, synced: 0 });
+  const stmt = c.env.DB.prepare(
+    `INSERT INTO chat_messages (id, book_id, user_id, thread_id, role, content, selection, citations, model, created_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, '[]', ?8, ?9)
+     ON CONFLICT(id) DO UPDATE SET
+       content = excluded.content,
+       selection = COALESCE(excluded.selection, chat_messages.selection),
+       model = COALESCE(excluded.model, chat_messages.model)
+     WHERE chat_messages.user_id = excluded.user_id
+       AND chat_messages.book_id = excluded.book_id
+       AND chat_messages.thread_id = excluded.thread_id`,
+  );
+  const results = await c.env.DB.batch(
+    valid.map((m) =>
+      stmt.bind(
+        m.id,
+        book.id,
+        user.id,
+        body.threadId,
+        m.role,
+        m.content,
+        m.selection ? JSON.stringify({ text: m.selection.text }) : null,
+        m.model ?? null,
+        m.createdAt,
+      ),
+    ),
+  );
+  const synced = results.reduce((sum, r) => sum + (r.meta?.changes ?? 0), 0);
+  return c.json({ ok: true, synced });
 });
 
 marks.delete("/:bookId/chat", async (c) => {

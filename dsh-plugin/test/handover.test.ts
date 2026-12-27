@@ -13,7 +13,9 @@ import {
   HandoverUnavailableError,
   SessionHandoverManager,
   buildNativeHandoverSeed,
+  extractSyncMessageFromEvent,
   formatBookSessionTitle,
+  parseHandoverUserPrompt,
 } from '../src/host/sessionHandover.ts'
 import { registerWebProxy, rewriteAppShellHtml } from '../src/host/proxy.ts'
 import type { InfiniteReaderClient } from '../src/host/client.ts'
@@ -335,5 +337,134 @@ test('proxy /_handover enforces auth/validation and rewriteAppShellHtml sets ask
     const json = JSON.parse(Buffer.concat(r200.chunks).toString('utf8')) as { sessionId: string; reused: boolean }
     assert.equal(json.reused, false)
     assert.ok(json.sessionId.startsWith('session-'))
+  })
+})
+
+test('parseHandoverUserPrompt strips context boilerplate and extracts quoted selection', () => {
+  const plain = parseHandoverUserPrompt('普通追问')
+  assert.deepEqual(plain, { content: '普通追问' })
+
+  const wrapped = parseHandoverUserPrompt(
+    '[Infinite Reader 伴读上下文]\n书籍：《燃烧的大洋》\nbookId: b1\n\n摘录（第三章）：\n> 第一行\n> 第二行\n\n这段想表达什么？',
+  )
+  assert.deepEqual(wrapped, {
+    content: '这段想表达什么？',
+    selection: { text: '第一行\n第二行' },
+  })
+})
+
+test('extractSyncMessageFromEvent and session/event listener mirror only new DSH messages to Cloudflare', async () => {
+  const skippedSeed = extractSyncMessageFromEvent(
+    'session-abc',
+    { type: 'user/message', seq: 1, time: 10, data: { id: 'u0', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: 'old' }] } },
+    { seededEventCount: 5 },
+  )
+  assert.equal(skippedSeed, null)
+
+  const skippedCloudAssistant = extractSyncMessageFromEvent(
+    'session-abc',
+    {
+      type: 'assistant/message',
+      seq: 8,
+      time: 20,
+      data: { message: { id: 'a0', role: 'assistant', source: { kind: 'model', provider: 'infinite-reader', model: 'deepseek' }, content: [{ type: 'text', text: 'cloud' }] } },
+    },
+    { seededEventCount: 5 },
+  )
+  assert.equal(skippedCloudAssistant, null)
+
+  await withTempDir(async (stateDir) => {
+    const syncCalls: Array<{ path: string; body: { threadId: string; messages: Array<{ id: string; role: string; content: string; model?: string | null }> } }> = []
+    let listener: ((...args: unknown[]) => void) | undefined
+    const client = {
+      config: { baseUrl: DEFAULT_BASE_URL, allowLoopbackHttp: false, requestTimeoutMs: 5000, cacheEnabled: true, maxCacheMb: 128 },
+      readGrant: async () => ({ userId: 'u1', token: 'tok' }),
+      requestJson: async (apiPath: string, init?: { body?: string }) => {
+        if (apiPath.endsWith('/chat/sync')) {
+          syncCalls.push({ path: apiPath, body: JSON.parse(init?.body ?? '{}') })
+          return { ok: true, synced: 1 }
+        }
+        return { messages: [{ id: 'cloud-u1', role: 'user', content: 'old cloud' }] }
+      },
+    } as unknown as InfiniteReaderClient
+
+    const services: Record<string, unknown> = {
+      sessionData: {
+        create: async () => ({ flush: async () => {}, close: async () => {} }),
+      },
+      sessionController: {
+        resolveAgent: async (id: string) => ({ agent: { id } }),
+      },
+    }
+    const ctx = {
+      get: (name: string) => services[name],
+      on: (_event: string, fn: (...args: unknown[]) => void) => {
+        listener = fn
+        return () => { listener = undefined }
+      },
+    } as unknown as Context
+
+    const mgr = new SessionHandoverManager({ ctx, client, stateDir })
+    const dispose = mgr.attachSessionSyncListener()
+    const created = await mgr.handoverBook('u1', { bookId: 'book-sync', bookTitle: 'Dune' })
+
+    // Seeded events (turn/start=0, user/message=1, turn/end=2, session/title=3 -> seededEventCount=4) must be skipped; new events seq >= 4 must sync.
+    listener?.({ id: created.sessionId }, {
+      type: 'user/message',
+      seq: 1,
+      time: 1000,
+      data: { id: 'cloud-u1', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: 'old cloud' }] },
+    })
+    listener?.({ id: created.sessionId }, {
+      type: 'user/message',
+      seq: 3,
+      time: 1500,
+      data: { id: 'seed-boundary', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: 'still inside seed' }] },
+    })
+    listener?.({ id: created.sessionId }, {
+      type: 'user/message',
+      seq: 5,
+      time: 2000,
+      data: { id: 'live-u1', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '新问题' }] },
+    })
+    listener?.({ id: created.sessionId }, {
+      type: 'assistant/message',
+      seq: 7,
+      time: 3000,
+      data: {
+        message: {
+          id: 'live-a1',
+          role: 'assistant',
+          source: { kind: 'model', provider: 'minimax', model: 'minimax-m4' },
+          content: [{ type: 'reasoning', text: 'hidden' }, { type: 'text', text: '新的回答' }],
+        },
+      },
+    })
+    // Empty tool-only step must be ignored.
+    listener?.({ id: created.sessionId }, {
+      type: 'assistant/message',
+      seq: 6,
+      time: 2500,
+      data: {
+        message: {
+          id: 'live-tool',
+          role: 'assistant',
+          source: { kind: 'model', provider: 'minimax', model: 'minimax-m4' },
+          content: [{ type: 'tool-call', id: 'tc1', name: 'infinite_reader_get_outline', arguments: '{}' }],
+        },
+      },
+    })
+
+    await mgr.flushPendingSync()
+    dispose()
+
+    assert.equal(syncCalls.length, 1)
+    assert.equal(syncCalls[0]!.path, '/api/books/book-sync/chat/sync')
+    assert.equal(syncCalls[0]!.body.messages.length, 2)
+    assert.equal(syncCalls[0]!.body.messages[0]!.role, 'user')
+    assert.equal(syncCalls[0]!.body.messages[0]!.content, '新问题')
+    assert.equal(syncCalls[0]!.body.messages[1]!.role, 'assistant')
+    assert.equal(syncCalls[0]!.body.messages[1]!.content, '新的回答')
+    assert.equal(syncCalls[0]!.body.messages[1]!.model, 'minimax-m4')
   })
 })

@@ -160,3 +160,70 @@ describe("notes", () => {
     expect(list[0].text).toBe("remember");
   });
 });
+
+describe("chat sync", () => {
+  it("upserts DSH conversation messages idempotently and enforces user isolation", async () => {
+    const { te, c, bookId } = await setup();
+    const res1 = await c.fetch(`/api/books/${bookId}/chat/sync`, {
+      method: "POST",
+      json: {
+        threadId: "default",
+        messages: [
+          { id: "dsh:abc123:7", role: "user", content: "第三章讲了什么？", selection: { text: "Quoted text" }, createdAt: 1700000010000 },
+          { id: "dsh:abc123:9", role: "assistant", content: "这一章讲述了关键转折。", model: "minimax-m4", createdAt: 1700000011000 },
+        ],
+      },
+    });
+    expect(res1.status).toBe(200);
+    expect(await res1.json()).toEqual({ ok: true, synced: 2 });
+
+    // Upsert updates existing message text without duplicating rows.
+    const res2 = await c.fetch(`/api/books/${bookId}/chat/sync`, {
+      method: "POST",
+      json: {
+        threadId: "default",
+        messages: [
+          { id: "dsh:abc123:9", role: "assistant", content: "这一章讲述了关键转折（已补充）。", model: "minimax-m4", createdAt: 1700000011000 },
+        ],
+      },
+    });
+    expect(res2.status).toBe(200);
+
+    const history = (await (await c.fetch(`/api/books/${bookId}/chat?threadId=default`)).json()) as any;
+    expect(history.messages).toHaveLength(2);
+    expect(history.messages[0]).toMatchObject({ id: "dsh:abc123:7", role: "user", content: "第三章讲了什么？", selection: { text: "Quoted text" } });
+    expect(history.messages[1]).toMatchObject({ id: "dsh:abc123:9", role: "assistant", content: "这一章讲述了关键转折（已补充）。", model: "minimax-m4" });
+
+    // Another user cannot write to this book or overwrite this message ID.
+    const other = new Client(te);
+    await other.login("other@example.com");
+    const form2 = new FormData();
+    form2.set("file", new File([buildEpub()], "other.epub"));
+    const otherBookId = ((await (await other.fetch("/api/books", { method: "POST", body: form2 })).json()) as any).book.id as string;
+
+    expect(
+      (await other.fetch(`/api/books/${bookId}/chat/sync`, {
+        method: "POST",
+        json: { messages: [{ id: "dsh:other:1", role: "user", content: "hijack", createdAt: 1700000012000 }] },
+      })).status,
+    ).toBe(404);
+
+    const collide = await other.fetch(`/api/books/${otherBookId}/chat/sync`, {
+      method: "POST",
+      json: { messages: [{ id: "dsh:abc123:9", role: "assistant", content: "overwrite attempt", createdAt: 1700000012000 }] },
+    });
+    expect(collide.status).toBe(200);
+    expect(await collide.json()).toEqual({ ok: true, synced: 0 });
+
+    const stillIntact = (await (await c.fetch(`/api/books/${bookId}/chat?threadId=default`)).json()) as any;
+    expect(stillIntact.messages[1].content).toBe("这一章讲述了关键转折（已补充）。");
+
+    // Validation rejects bad IDs.
+    expect(
+      (await c.fetch(`/api/books/${bookId}/chat/sync`, {
+        method: "POST",
+        json: { messages: [{ id: "bad id with spaces", role: "user", content: "x", createdAt: 1 }] },
+      })).status,
+    ).toBe(400);
+  });
+});
