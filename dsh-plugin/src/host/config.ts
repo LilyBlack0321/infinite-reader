@@ -48,11 +48,13 @@ export function resolvePluginConfig(raw: Partial<PluginConfig> | undefined): Plu
   if (!Number.isFinite(maxCacheMb) || maxCacheMb < 64 || maxCacheMb > 10_240) {
     throw new HarnessError('Infinite Reader maxCacheMb must be between 64 and 10240.', 'INVALID_CONFIG')
   }
+  const localAiMode = raw?.localAiMode === 'cloud' ? 'cloud' : 'dsh'
   return {
     baseUrl,
     allowLoopbackHttp,
     requestTimeoutMs: Math.floor(timeout),
     cacheEnabled: Boolean(cacheEnabled),
     maxCacheMb: Math.floor(maxCacheMb),
+    localAiMode,
   }
 }

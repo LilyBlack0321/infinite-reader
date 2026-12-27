@@ -19,6 +19,8 @@ export interface PluginConfig {
   cacheEnabled: boolean
   /** Maximum persistent disk cache budget in MiB (default: 1024). */
   maxCacheMb: number
+  /** Run mindmap, text-atlas place extraction, and chapter slides via DSH ctx.llm when available (default: 'dsh'). */
+  localAiMode: 'dsh' | 'cloud'
 }
 
 export interface CacheStatusResponse {

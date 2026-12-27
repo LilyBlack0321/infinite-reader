@@ -8,3 +8,4 @@
         requestTimeoutMs: 30000
         cacheEnabled: true
         maxCacheMb: 1024
+        localAiMode: dsh

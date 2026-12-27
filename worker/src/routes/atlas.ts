@@ -11,16 +11,20 @@ import { requireCredits } from "../lib/billing";
 import { ownedBook } from "./books";
 import { excludeTextPlaces, mergeTextLocators, TEXT_ATLAS_MAX_CHARS, type TextAtlasResult } from '../../../shared/textAtlas';
 import { excludedTextPlaces, textExclusionPrefix } from '../atlas/textExclusions';
-import { recognizeTextMap, TEXT_ATLAS_VERSION } from '../atlas/textRecognition';
+import { parseTextPlacesResponse, recognizeTextMap, TEXT_ATLAS_SYSTEM_PROMPT, TEXT_ATLAS_VERSION } from '../atlas/textRecognition';
 import gazetteer from '../atlas/data/text-gazetteer.json';
-import { reusableTextResult, TEXT_RESOLVER_VERSION } from '../atlas/textGazetteer';
+import { gazetteerLookup, resolveTextPlaces, reusableTextResult, TEXT_RESOLVER_VERSION } from '../atlas/textGazetteer';
+import { frameTextAtlasPlaces } from '../../../shared/textAtlas';
 import { enforceTextMapGenerationLimit, enforceTextMapReadLimit } from '../atlas/textLimits';
 
 export const atlas = new Hono<AppEnv>();
 const atlasLimit = bodyLimit({ maxSize: 40_000, onError: (c) => c.json({ error: { code: "too_large", message: "Request too large" } }, 413) });
+const atlasImportLimit = bodyLimit({ maxSize: 160_000, onError: (c) => c.json({ error: { code: "too_large", message: "Request too large" } }, 413) });
 // Scope middleware strictly to atlas routes so sibling /api/books/* uploads (e.g. podcast video) are not capped at 40 KB.
 atlas.use("/:id/text-atlas", requireAuth, atlasLimit);
-atlas.use("/:id/text-atlas/*", requireAuth, atlasLimit);
+atlas.use("/:id/text-atlas/prepare", requireAuth, atlasLimit);
+atlas.use("/:id/text-atlas/import", requireAuth, atlasImportLimit);
+atlas.use("/:id/text-atlas/places/*", requireAuth, atlasLimit);
 atlas.use("/:id/atlas", requireAuth, atlasLimit);
 
 const schema = z.object({
@@ -98,6 +102,97 @@ atlas.post('/:id/text-atlas', async c => {
   // Closing the dialog cannot cause a second paid attempt or lose recorded usage.
   c.executionCtx.waitUntil(task.catch(() => undefined));
   return c.json(await task);
+});
+
+atlas.post('/:id/text-atlas/prepare', async c => {
+  const book = await ownedBook(c, c.req.param('id'));
+  const { text, locator } = await parseBody(c, textSchema);
+  const userId = c.get('user').id;
+  await enforceTextMapReadLimit(c.env.DB, userId);
+  const digest = await sha256Hex(`${TEXT_ATLAS_VERSION}:${gazetteer.sha256}:${text}`);
+  const key = `${atlasPrefix(userId, book.id)}text/${digest}.json`;
+  const old = await c.env.BOOKS.get(key), previous = old ? await old.json<TextJob>() : null;
+  if (previous?.status === 'ready' && previous.result && reusableTextResult(previous.result, previous.resolverVersion, text)) {
+    let cachedResult = previous.result.cacheId ? previous.result : { ...previous.result, cacheId: `text-${digest}` };
+    const hasLocator = locator && cachedResult.locators?.some((l) => l.chapter === locator.chapter && l.start === locator.start && l.end === locator.end);
+    if (locator && !hasLocator && (cachedResult.locators?.length ?? 0) < 64) {
+      cachedResult = { ...cachedResult, locators: mergeTextLocators(cachedResult.locators, locator) };
+      if (old) {
+        await c.env.BOOKS.put(key, JSON.stringify({ ...previous, result: cachedResult }), {
+          onlyIf: { etagMatches: old.etag },
+          httpMetadata: { contentType: 'application/json' },
+        }).catch(() => undefined);
+      }
+    }
+    return c.json({ status: 'ready', result: excludeTextPlaces({ ...cachedResult, cached: true }, await excludedTextPlaces(c.env.BOOKS, userId, book.id)) });
+  }
+  if (!await c.env.BOOKS.head(gazetteer.key)) throw new HttpError(503, 'gazetteer_unavailable', '地名库暂不可用，请稍后重试。');
+  await enforceRateLimit(c.env.DB, `text-atlas:local:${userId}`, 20, 60);
+  return c.json({
+    status: 'needs_llm',
+    systemPrompt: TEXT_ATLAS_SYSTEM_PROMPT,
+    userPrompt: JSON.stringify({ bookTitle: book.title.slice(0, 200), passage: text }),
+    maxTokens: 2500,
+    temperature: 0,
+  });
+});
+
+atlas.post('/:id/text-atlas/import', async c => {
+  const book = await ownedBook(c, c.req.param('id'));
+  const { text, locator, content, model } = await parseBody(
+    c,
+    z.object({
+      text: z.string().trim().min(2).max(TEXT_ATLAS_MAX_CHARS),
+      locator: textLocatorSchema.optional(),
+      confirmed: z.literal(true),
+      content: z.string().min(2).max(80_000),
+      model: z.string().trim().min(1).max(120).default('dsh'),
+    }).strict(),
+  );
+  const userId = c.get('user').id;
+  if (!await c.env.BOOKS.head(gazetteer.key)) throw new HttpError(503, 'gazetteer_unavailable', '地名库暂不可用，请稍后重试。');
+  let parsed;
+  try {
+    parsed = parseTextPlacesResponse(content);
+  } catch (err) {
+    throw new HttpError(400, 'text_atlas_invalid', err instanceof Error ? `Invalid places JSON: ${err.message}` : 'Invalid places JSON');
+  }
+  const digest = await sha256Hex(`${TEXT_ATLAS_VERSION}:${gazetteer.sha256}:${text}`);
+  const key = `${atlasPrefix(userId, book.id)}text/${digest}.json`;
+  const old = await c.env.BOOKS.get(key), previous = old ? await old.json<TextJob>() : null;
+  const queries = parsed.places.filter(p => text.includes(p.name));
+  const { places, unresolved } = await resolveTextPlaces(queries, parsed.region, gazetteerLookup(c.env.BOOKS));
+  if (!places.length) {
+    return c.json({ status: 'uncertain', map: null, unresolved, createdAt: Date.now(), cached: false } satisfies TextAtlasResult);
+  }
+  const framed = frameTextAtlasPlaces(places);
+  const startedAt = Date.now();
+  const result: TextAtlasResult = {
+    status: 'ready',
+    unresolved,
+    createdAt: startedAt,
+    cached: false,
+    cacheId: `text-${digest}`,
+    map: {
+      id: `text-${digest}`,
+      title: parsed.title || '阅读地图',
+      period: parsed.period,
+      number: '',
+      bounds: framed.bounds,
+      center: framed.center,
+      places: framed.places,
+      recognition: { model, unresolved },
+    },
+  };
+  const mergedLocators = mergeTextLocators(previous?.result?.locators, locator);
+  if (mergedLocators) result.locators = mergedLocators;
+  const live = await c.env.DB.prepare("SELECT id FROM books WHERE id = ? AND user_id = ? AND status != 'deleting'").bind(book.id, userId).first();
+  if (live) {
+    await c.env.BOOKS.put(key, JSON.stringify({ status: 'ready', startedAt, resolverVersion: TEXT_RESOLVER_VERSION, result }), {
+      httpMetadata: { contentType: 'application/json' },
+    });
+  }
+  return c.json(excludeTextPlaces(result, await excludedTextPlaces(c.env.BOOKS, userId, book.id)));
 });
 
 atlas.delete('/:id/text-atlas/places/:placeId', async c => {

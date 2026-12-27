@@ -5,7 +5,10 @@ import { requireAuth, type AppEnv } from '../auth';
 import { baseUrl, enforceRateLimit, HttpError, newId, parseBody } from '../lib/util';
 import { requireCredits } from '../lib/billing';
 import { key, messageFor, readJob, readState } from '../slides/jobs';
-import { parseSlides, parseSummary } from '../slides/generate';
+import { parseSlides, parseSlidesPayload, parseSummary, SLIDES_COMMON_PROMPT, SLIDES_FINAL_PROMPT, SLIDES_SUMMARY_PROMPT } from '../slides/generate';
+import { slidesSource, slidesSourceFromCanonical } from '../slides/source';
+import { requireCanonicalDoc } from '../pipeline/source';
+import type { SlidesResult } from '../../../shared/slides';
 import { detectPodcastLanguage, parsePodcastDeck, parsePodcastScriptV2, type PodcastScript } from '../podcast/generate';
 import { podcastEnabled, podcastKey, podcastMessageFor, podcastVideoPath, readPodcastJob, readPodcastState, type PodcastEnv } from '../podcast/jobs';
 import { createOrGetPodcastShare, deletePodcastShareByOp, deletePodcastShareForChapter, readPodcastShareByOp, shareStateFromRow } from '../podcast/share';
@@ -85,6 +88,85 @@ slides.on(['GET', 'POST'], '/:id/slides', jsonLimit, async c => {
     catch { await c.env.DB.prepare("UPDATE chapter_slides SET status = 'failed', error_code = 'slides_queue' WHERE operation_id = ? AND attempt_id = ? AND part_started_at IS NULL").bind(job.operation_id, attempt).run(); }
   }
   return c.json(await readState(c.env, await readJob(c.env, book.id, user, target)));
+});
+
+const slidesImportLimit = bodyLimit({ maxSize: 200_000, onError: () => { throw new HttpError(413, 'too_large', 'Request too large'); } });
+
+slides.post('/:id/slides/prepare', jsonLimit, async c => {
+  const book = await ownedBook(c, c.req.param('id')), user = c.get('user').id;
+  const { target } = await parseBody(c, z.object({ target: targetSchema, retry: z.boolean().default(false) }).strict());
+  const previous = await readJob(c.env, book.id, user, target);
+  const state = await readState(c.env, previous);
+  if (state.status === 'ready') return c.json(state);
+  await enforceRateLimit(c.env.DB, `slides:local:minute:${user}`, 10, 60);
+  let source: { title: string; parts: string[] };
+  if (book.format === 'pdf') {
+    const doc = await requireCanonicalDoc(c.env, book);
+    source = slidesSourceFromCanonical(doc, target);
+  } else {
+    const file = await c.env.BOOKS.get(book.file_key);
+    if (!file) throw new HttpError(404, 'slides_source_missing', 'Book source missing');
+    if (file.size > 50 * 1024 * 1024) throw new HttpError(413, 'slides_too_large', 'Book file too large');
+    source = slidesSource(new Uint8Array(await file.arrayBuffer()), target);
+  }
+  return c.json({
+    status: 'needs_llm',
+    title: source.title,
+    parts: source.parts,
+    summarySystemPrompt: SLIDES_COMMON_PROMPT + SLIDES_SUMMARY_PROMPT,
+    finalSystemPrompt: SLIDES_COMMON_PROMPT + SLIDES_FINAL_PROMPT,
+    summaryMaxTokens: 3500,
+    finalMaxTokens: 10000,
+    temperature: 0.2,
+  });
+});
+
+slides.post('/:id/slides/import', slidesImportLimit, async c => {
+  const book = await ownedBook(c, c.req.param('id')), user = c.get('user').id;
+  const input = await parseBody(
+    c,
+    z.object({
+      target: targetSchema,
+      title: z.string().trim().min(1).max(300),
+      content: z.string().min(2).max(120_000),
+      model: z.string().trim().min(1).max(120).default('dsh'),
+    }).strict(),
+  );
+  let payload;
+  try {
+    const cleaned = input.content.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+    payload = parseSlidesPayload(cleaned);
+  } catch {
+    throw new HttpError(400, 'slides_invalid', 'The generated slides JSON could not be validated.');
+  }
+  const now = Date.now();
+  const attempt = newId();
+  const existing = await readJob(c.env, book.id, user, input.target);
+  if (!existing) {
+    await c.env.DB.prepare(
+      "INSERT OR IGNORE INTO chapter_slides (book_id, user_id, target, operation_id, attempt_id, status, total_parts, completed_parts, updated_at) VALUES (?, ?, ?, ?, ?, 'ready', 1, 1, ?)",
+    ).bind(book.id, user, input.target, newId(), attempt, now).run();
+  }
+  const job = await readJob(c.env, book.id, user, input.target);
+  if (!job) throw new HttpError(500, 'slides_unavailable', 'Could not persist chapter slides');
+  const totalParts = Math.max(1, job.total_parts || 1);
+  const result: SlidesResult = {
+    title: input.title,
+    theme: payload.theme,
+    slides: payload.slides,
+    operationId: job.operation_id,
+    generatedAt: now,
+  };
+  await c.env.BOOKS.put(key(job, 'result'), JSON.stringify(result), { httpMetadata: { contentType: 'application/json' } });
+  const live = await c.env.DB.prepare("SELECT id FROM books WHERE id = ? AND user_id = ? AND status != 'deleting'").bind(book.id, user).first();
+  if (!live) {
+    await c.env.BOOKS.delete(key(job, 'result')).catch(() => undefined);
+    throw new HttpError(404, 'not_found', 'Book not found');
+  }
+  await c.env.DB.prepare(
+    "UPDATE chapter_slides SET status = 'ready', attempt_id = ?, total_parts = ?, completed_parts = ?, updated_at = ?, part_started_at = NULL, error_code = NULL WHERE book_id = ? AND user_id = ? AND target = ?",
+  ).bind(attempt, totalParts, totalParts, now, book.id, user, input.target).run();
+  return c.json({ status: 'ready', result, completed: totalParts, total: totalParts });
 });
 
 slides.on(['GET', 'POST'], '/:id/podcast', jsonLimit, async c => {

@@ -14,8 +14,10 @@ import {
   type PersistentDiskCache,
 } from './diskCache.ts'
 import { HandoverUnavailableError, type SessionHandoverManager } from './sessionHandover.ts'
+import { matchLocalAiRoute, type LocalAiRunner } from './localAi.ts'
 
 const MAX_CONTROL_BODY_BYTES = 16 * 1024
+const MAX_LOCAL_AI_BODY_BYTES = 64 * 1024
 const ASSET_ROOTS = ['assets/', 'atlas/', 'pdfjs/', 'fonts/', 'samples/', 'pwa/'] as const
 const EXACT_ASSETS = new Set(['favicon.svg', 'manifest.webmanifest'])
 const FORWARD_REQUEST_HEADERS = [
@@ -135,13 +137,13 @@ function sendError(res: ServerResponse, err: unknown): void {
   })
 }
 
-async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+async function readJsonBody(req: IncomingMessage, maxBytes = MAX_CONTROL_BODY_BYTES): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = []
   let total = 0
   for await (const chunk of req) {
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
     total += buf.byteLength
-    if (total > MAX_CONTROL_BODY_BYTES) {
+    if (total > maxBytes) {
       throw new HarnessError('Request body too large.', 'INVALID_REQUEST')
     }
     chunks.push(buf)
@@ -314,6 +316,7 @@ export function registerWebProxy(
   fetchImpl: typeof fetch = globalThis.fetch,
   cache?: PersistentDiskCache,
   handover?: SessionHandoverManager,
+  localAi?: LocalAiRunner,
 ): () => void {
   return ctx.webServer.register({
     kind: 'prefix',
@@ -539,6 +542,39 @@ export function registerWebProxy(
           }
           const targetUrl = `${client.config.baseUrl}/api/${relApi}${parsed.search}`
           const apiKey = `${relApi}${parsed.search}`
+          if (method === 'POST' && localAi?.isEnabled() && matchLocalAiRoute(relApi)) {
+            const rawBody = await readJsonBody(req, MAX_LOCAL_AI_BODY_BYTES)
+            const handled = await localAi.handlePost(relApi, rawBody, abort.signal)
+            if (handled.handled) {
+              const out = JSON.stringify(handled.payload)
+              res.writeHead(handled.status, {
+                'content-type': 'application/json; charset=utf-8',
+                'cache-control': 'no-store',
+                'x-content-type-options': 'nosniff',
+                'x-ir-llm': 'dsh',
+              })
+              res.end(out)
+              return
+            }
+            // If no DSH model is available, fall through to Cloudflare using the parsed body.
+            const fallbackRes = await fetchImpl(targetUrl, {
+              method: 'POST',
+              headers: forwardHeadersFromReq(req, grant.token),
+              body: JSON.stringify(rawBody),
+              redirect: 'error',
+              signal: abort.signal,
+            })
+            if (fallbackRes.status === 401) {
+              await client.revokeGrantIfMatching(grant.token)
+            }
+            const outHeaders = collectResponseHeaders(fallbackRes.headers)
+            outHeaders['x-content-type-options'] = 'nosniff'
+            if (!outHeaders['cache-control']) outHeaders['cache-control'] = 'no-store'
+            res.writeHead(fallbackRes.status, outHeaders)
+            if (!fallbackRes.body) { res.end(); return }
+            await pipeNodeReadable(Readable.fromWeb(fallbackRes.body as Parameters<typeof Readable.fromWeb>[0]), res)
+            return
+          }
           const cacheKind = cache?.enabled && (method === 'GET' || method === 'HEAD') ? classifyUserApiCache(relApi) : null
 
           if (cache && cacheKind === 'immutable') {

@@ -9,14 +9,17 @@ import { enforceRateLimit, HttpError, newId, parseBody, sha256Hex } from '../lib
 import { requireCredits } from '../lib/billing';
 import { annotationMindmapSource, mindmapSource, mindmapSourceFromCanonical } from '../mindmap/source';
 import { requireCanonicalDoc } from '../pipeline/source';
-import { generateMindmap } from '../mindmap/generate';
+import { generateMindmap, MINDMAP_SYSTEM_PROMPT } from '../mindmap/generate';
 import { parseMindmapContent, type MindmapOutput } from '../mindmap/output';
 
 export const mindmaps = new Hono<AppEnv>();
 const mindmapLimit = bodyLimit({ maxSize: 4096, onError: c => c.json({ error: { code: 'too_large', message: 'Request too large' } }, 413) });
+const mindmapImportLimit = bodyLimit({ maxSize: 160_000, onError: c => c.json({ error: { code: 'too_large', message: 'Request too large' } }, 413) });
 // Scope middleware strictly to mindmap routes so sibling /api/books/* uploads (e.g. podcast video) are not capped at 4 KB.
 mindmaps.use('/:id/mindmaps', requireAuth, mindmapLimit);
 mindmaps.use('/:id/mindmap', requireAuth, mindmapLimit);
+mindmaps.use('/:id/mindmap/prepare', requireAuth, mindmapLimit);
+mindmaps.use('/:id/mindmap/import', requireAuth, mindmapImportLimit);
 const targetSchema = z.string().min(1).max(1500);
 interface Row { status: 'running' | 'ready' | 'failed'; result: string | null; started_at: number; operation_id: string }
 const prefix = (user: string, book: string) => `users/${user}/books/${book}/mindmaps/`;
@@ -164,4 +167,107 @@ mindmaps.on(['GET', 'POST'], '/:id/mindmap', async c => {
   })();
   c.executionCtx.waitUntil(work.catch(() => undefined));
   return c.json(await work);
+});
+
+async function resolveMindmapSourceForBook(
+  env: Env,
+  book: Awaited<ReturnType<typeof ownedBook>>,
+  target: string,
+  excerpt?: ReturnType<typeof annotationMindmapSource>,
+) {
+  if (excerpt) return excerpt;
+  if (book.format === 'pdf') {
+    const doc = await requireCanonicalDoc(env, book);
+    return mindmapSourceFromCanonical(doc, target);
+  }
+  const head = await env.BOOKS.head(book.file_key);
+  if (!head) throw new HttpError(404, 'book_file_missing', '原书文件不存在。');
+  if (head.size > 50 * 1024 * 1024) throw new HttpError(413, 'book_too_large', '此书文件过大，暂不支持生成思维导图。');
+  const file = await env.BOOKS.get(book.file_key);
+  if (!file) throw new HttpError(404, 'book_file_missing', '原书文件不存在。');
+  return mindmapSource(new Uint8Array(await file.arrayBuffer()), target);
+}
+
+mindmaps.post('/:id/mindmap/prepare', async c => {
+  const book = await ownedBook(c, c.req.param('id')), user = c.get('user').id;
+  const input = await parseBody(c, z.object({ target: targetSchema, retry: z.boolean().default(false) }).strict());
+  const target = input.target;
+  const annotationId = isAnnotationMindmap(target) ? target.slice('annotation:'.length) : null;
+  if (annotationId !== null && !/^[A-Za-z0-9_-]{8,64}$/.test(annotationId)) throw new HttpError(400, 'invalid_target', 'Invalid annotation target');
+  const existing = await c.env.DB.prepare('SELECT status, result FROM mindmaps WHERE user_id = ? AND book_id = ? AND target = ?').bind(user, book.id, target).first<{ status: string; result: string | null }>();
+  if (existing?.result) return c.json({ status: 'ready', result: JSON.parse(existing.result), cached: true });
+  const key = `${prefix(user, book.id)}${await sha256Hex(target)}.json`;
+  const saved = existing?.status === 'running' ? await c.env.BOOKS.get(key) : null;
+  if (saved) return c.json({ status: 'ready', result: await saved.json<MindmapResult>(), cached: true });
+
+  await enforceRateLimit(c.env.DB, `mindmap:local:minute:${user}`, 12, 60);
+  let excerpt: ReturnType<typeof annotationMindmapSource> | undefined;
+  if (annotationId !== null) {
+    const annotation = await c.env.DB.prepare('SELECT text FROM annotations WHERE id = ? AND user_id = ? AND book_id = ?').bind(annotationId, user, book.id).first<{ text: string | null }>();
+    if (!annotation) throw new HttpError(404, 'annotation_not_synced', '未找到已同步的划线，请等待划线保存后重试。');
+    excerpt = annotationMindmapSource(annotationId, annotation.text);
+  }
+  const source = await resolveMindmapSourceForBook(c.env, book, target, excerpt);
+  return c.json({
+    status: 'needs_llm',
+    title: source.title,
+    systemPrompt: MINDMAP_SYSTEM_PROMPT,
+    userPrompt: JSON.stringify({ title: source.title, text: source.text }),
+    maxTokens: 6500,
+    temperature: 0.2,
+  });
+});
+
+mindmaps.post('/:id/mindmap/import', async c => {
+  const book = await ownedBook(c, c.req.param('id')), user = c.get('user').id;
+  const input = await parseBody(
+    c,
+    z.object({
+      target: targetSchema,
+      title: z.string().trim().min(1).max(300).optional(),
+      content: z.string().min(2).max(120_000),
+      model: z.string().trim().min(1).max(120).default('dsh'),
+    }).strict(),
+  );
+  const target = input.target;
+  const annotationId = isAnnotationMindmap(target) ? target.slice('annotation:'.length) : null;
+  if (annotationId !== null && !/^[A-Za-z0-9_-]{8,64}$/.test(annotationId)) throw new HttpError(400, 'invalid_target', 'Invalid annotation target');
+  let excerpt: ReturnType<typeof annotationMindmapSource> | undefined;
+  if (annotationId !== null) {
+    const annotation = await c.env.DB.prepare('SELECT text FROM annotations WHERE id = ? AND user_id = ? AND book_id = ?').bind(annotationId, user, book.id).first<{ text: string | null }>();
+    if (!annotation) throw new HttpError(404, 'annotation_not_synced', '未找到已同步的划线，请等待划线保存后重试。');
+    excerpt = annotationMindmapSource(annotationId, annotation.text);
+  }
+  let tree;
+  try {
+    const cleaned = input.content.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+    tree = parseMindmapContent(cleaned);
+  } catch (err) {
+    const msg = err instanceof HttpError ? err.message : 'Mindmap JSON failed validation';
+    throw new HttpError(400, err instanceof HttpError ? err.code : 'mindmap_invalid', msg);
+  }
+  const operationId = newId();
+  const startedAt = Date.now();
+  const result: MindmapResult = {
+    tree,
+    title: excerpt?.title ?? input.title ?? tree.text,
+    model: input.model,
+    generatedAt: startedAt,
+    operationId,
+    ...(excerpt?.source ? { source: excerpt.source } : {}),
+  };
+  const saved = await c.env.DB.prepare(
+    `INSERT INTO mindmaps (user_id, book_id, target, operation_id, status, started_at, result)
+     SELECT ?1, ?2, ?3, ?4, 'ready', ?5, ?6
+     WHERE EXISTS (SELECT 1 FROM books WHERE id = ?2 AND user_id = ?1 AND status != 'deleting')
+     ON CONFLICT(user_id, book_id, target) DO UPDATE SET
+       operation_id = excluded.operation_id,
+       status = 'ready',
+       started_at = excluded.started_at,
+       result = excluded.result`,
+  )
+    .bind(user, book.id, target, operationId, startedAt, JSON.stringify(result))
+    .run();
+  if (saved.meta.changes !== 1) throw new HttpError(404, 'not_found', 'Book not found');
+  return c.json({ status: 'ready', result, cached: false });
 });

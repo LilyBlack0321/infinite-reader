@@ -84,7 +84,7 @@ function makeMockClient(opts: {
 }) {
   let historyCalls = 0
   const client = {
-    config: { baseUrl: DEFAULT_BASE_URL, allowLoopbackHttp: false, requestTimeoutMs: 5000, cacheEnabled: true, maxCacheMb: 128 },
+    config: { baseUrl: DEFAULT_BASE_URL, allowLoopbackHttp: false, requestTimeoutMs: 5000, cacheEnabled: true, maxCacheMb: 128, localAiMode: 'dsh' },
     readGrant: async () => (opts.grant === undefined ? { userId: 'user-1', token: 'tok-1' } : opts.grant),
     requestJson: async (apiPath: string) => {
       if (apiPath.includes('/chat')) {
@@ -377,7 +377,7 @@ test('extractSyncMessageFromEvent and session/event listener mirror only new DSH
     const syncCalls: Array<{ path: string; body: { threadId: string; messages: Array<{ id: string; role: string; content: string; model?: string | null }> } }> = []
     let listener: ((...args: unknown[]) => void) | undefined
     const client = {
-      config: { baseUrl: DEFAULT_BASE_URL, allowLoopbackHttp: false, requestTimeoutMs: 5000, cacheEnabled: true, maxCacheMb: 128 },
+      config: { baseUrl: DEFAULT_BASE_URL, allowLoopbackHttp: false, requestTimeoutMs: 5000, cacheEnabled: true, maxCacheMb: 128, localAiMode: 'dsh' },
       readGrant: async () => ({ userId: 'u1', token: 'tok' }),
       requestJson: async (apiPath: string, init?: { body?: string }) => {
         if (apiPath.endsWith('/chat/sync')) {

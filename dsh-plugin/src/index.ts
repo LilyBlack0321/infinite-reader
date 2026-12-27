@@ -4,6 +4,7 @@ import { registerAccountAuthFlow } from './host/authFlow.ts'
 import { InfiniteReaderClient } from './host/client.ts'
 import { resolvePluginConfig } from './host/config.ts'
 import { PersistentDiskCache, defaultCacheRoot } from './host/diskCache.ts'
+import { LocalAiRunner } from './host/localAi.ts'
 import { registerWebProxy } from './host/proxy.ts'
 import { SessionHandoverManager, defaultStateRoot } from './host/sessionHandover.ts'
 import { registerReaderTools } from './host/tools.ts'
@@ -18,6 +19,7 @@ export const Config = Schema.object({
   requestTimeoutMs: Schema.number().min(1000).max(300_000).default(30_000).description('Upstream request timeout (ms).'),
   cacheEnabled: Schema.boolean().default(true).description('Persist app shell, assets, books, and notes on disk for offline reading.'),
   maxCacheMb: Schema.number().min(64).max(10_240).default(1024).description('Maximum local disk cache size (MiB).'),
+  localAiMode: Schema.union(['dsh', 'cloud']).default('dsh').description('Use DSH ctx.llm for mindmaps, text-atlas place extraction, and chapter slides when available, or always use Cloudflare.'),
 })
 
 export function apply(ctx: Context, rawConfig: Partial<PluginConfig> = {}): void {
@@ -39,8 +41,13 @@ export function apply(ctx: Context, rawConfig: Partial<PluginConfig> = {}): void
     client,
     stateDir: defaultStateRoot(dshHomePath),
   })
+  const localAi = new LocalAiRunner({
+    ctx,
+    client,
+    mode: config.localAiMode,
+  })
   ctx.effect(() => registerAccountAuthFlow(ctx, client), 'infinite-reader: authorization flow')
-  ctx.effect(() => registerWebProxy(ctx, client, globalThis.fetch, cache, handover), 'infinite-reader: authenticated proxy')
+  ctx.effect(() => registerWebProxy(ctx, client, globalThis.fetch, cache, handover, localAi), 'infinite-reader: authenticated proxy')
   ctx.effect(() => registerReaderTools(ctx, client), 'infinite-reader: reading tools')
   ctx.effect(() => handover.attachSessionSyncListener(), 'infinite-reader: chat sync listener')
 }
