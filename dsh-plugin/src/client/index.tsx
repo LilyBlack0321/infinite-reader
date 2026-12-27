@@ -5,6 +5,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { useEffect, useState } from 'react'
 import { PANEL_ID, PLUGIN_ID, RIGHT_TAB_KIND } from '../types.ts'
 import { readerClientApi } from './api.ts'
 import { en, zh, type InfiniteReaderLocaleKey } from './locales.ts'
@@ -25,6 +26,7 @@ export const inject = ['slots', 'locale', 'layout', 'sidebarRightTabs']
 type LocalizedProps = PropsLocale<'infiniteReader'>
 
 interface MaybeChatProps extends LocalizedProps {
+  readonly sessionId?: string
   readonly inputActions?: {
     insertQuote?(text: string, summary?: { label: string }): boolean
   }
@@ -35,12 +37,19 @@ interface MaybeUiWorkspace {
 }
 
 interface MaybeSidebarRight {
-  readonly mounted?: { getSnapshot?(): string | undefined }
+  readonly mounted?: {
+    getSnapshot?(): string | undefined
+    subscribe?(listener: () => void): () => void
+  }
   openTab?(kind: string): void
+  openTabIn?(sessionId: string, kind: string): string | undefined
 }
 
 interface MaybeLayout {
-  readonly panelInfo?: { getSnapshot?(): { readonly activePanelId?: string | null } }
+  readonly panelInfo?: {
+    getSnapshot?(): { readonly activePanelId?: string | null }
+    subscribe?(listener: () => void): () => void
+  }
 }
 
 interface MaybeSessionBinding {
@@ -111,9 +120,110 @@ function formatHandoverPrompt(payload: HandoverAskEvent): string {
   return sections.join('\n\n')
 }
 
+function buildBookAppUrl(payload: Pick<HandoverAskEvent, 'bookId' | 'selection' | 'readingPosition'>): string {
+  const base = `/api/infinite-reader/app/book/${encodeURIComponent(payload.bookId)}`
+  const anchor = payload.selection?.anchor as { chapter?: unknown; start?: unknown; end?: unknown } | undefined
+  if (
+    anchor
+    && typeof anchor.chapter === 'number' && Number.isSafeInteger(anchor.chapter) && anchor.chapter >= 0
+    && typeof anchor.start === 'number' && Number.isSafeInteger(anchor.start) && anchor.start >= 0
+    && typeof anchor.end === 'number' && Number.isSafeInteger(anchor.end) && anchor.end > anchor.start
+  ) {
+    return `${base}#passage=${anchor.chapter}:${anchor.start}:${anchor.end}`
+  }
+  const pos = payload.readingPosition
+  if (
+    pos
+    && typeof pos.chapter === 'number' && Number.isSafeInteger(pos.chapter) && pos.chapter >= 0
+    && typeof pos.start === 'number' && Number.isSafeInteger(pos.start) && pos.start >= 0
+  ) {
+    return `${base}#passage=${pos.chapter}:${pos.start}:${pos.start + 1}`
+  }
+  return base
+}
+
+function openSidebarTabWithRetry(
+  sidebarRight: MaybeSidebarRight | undefined,
+  sessionId: string,
+  kind: string,
+): void {
+  if (!sidebarRight) return
+  if (sidebarRight.openTabIn) {
+    const delays = [0, 60, 180, 400, 800, 1400]
+    let attempt = 0
+    const tryOpen = () => {
+      try {
+        const opened = sidebarRight.openTabIn?.(sessionId, kind)
+        if (opened) return
+      } catch {
+        /* wait for sidebar store adoption after openSession */
+      }
+      attempt += 1
+      if (attempt < delays.length) {
+        setTimeout(tryOpen, delays[attempt])
+      } else {
+        try {
+          sidebarRight.openTab?.(kind)
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+    tryOpen()
+    return
+  }
+  try {
+    sidebarRight.openTab?.(kind)
+  } catch {
+    /* ignore */
+  }
+}
+
 export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'infinite-reader: locale')
   const t = ctx.locale.bind(NS)
+
+  const sessionBooks = new Map<string, string>()
+  const latestSessionUrls = new Map<string, string>()
+  const sessionUrlListeners = new Map<string, Set<(url: string) => void>>()
+  const autoOpenedSessions = new Set<string>()
+  let sessionsLoaded = false
+  let sessionsInFlight: Promise<void> | null = null
+
+  const refreshSessionBooks = (): Promise<void> => {
+    if (sessionsInFlight) return sessionsInFlight
+    const task = readerClientApi.sessions()
+      .then((res) => {
+        sessionBooks.clear()
+        for (const [sid, info] of Object.entries(res?.sessions ?? {})) {
+          if (info?.bookId) sessionBooks.set(sid, info.bookId)
+        }
+        sessionsLoaded = true
+      })
+      .catch(() => {
+        /* ignore when signed out or host unavailable */
+      })
+      .finally(() => {
+        if (sessionsInFlight === task) sessionsInFlight = null
+      })
+    sessionsInFlight = task
+    return task
+  }
+
+  const resolveSessionAppUrl = (sessionId: string | undefined): string | null => {
+    if (!sessionId) return '/api/infinite-reader/app/shelf'
+    const exact = latestSessionUrls.get(sessionId)
+    if (exact) return exact
+    const bookId = sessionBooks.get(sessionId)
+    if (bookId) return `/api/infinite-reader/app/book/${encodeURIComponent(bookId)}`
+    return null
+  }
+
+  const notifySessionUrl = (sessionId: string, url: string) => {
+    const listeners = sessionUrlListeners.get(sessionId)
+    if (!listeners) return
+    for (const listener of listeners) listener(url)
+  }
 
   const openInSidebar = () => {
     const sidebarRight = ctx.get('sidebarRight') as MaybeSidebarRight | undefined
@@ -122,7 +232,13 @@ export function apply(ctx: ClientContext): void {
 
   const openSession = (sessionId: string) => {
     const uiWorkspace = ctx.get('uiWorkspace') as MaybeUiWorkspace | undefined
+    const sidebarRight = ctx.get('sidebarRight') as MaybeSidebarRight | undefined
+    autoOpenedSessions.add(sessionId)
+    const targetUrl = resolveSessionAppUrl(sessionId)
+    if (targetUrl) notifySessionUrl(sessionId, targetUrl)
     uiWorkspace?.openSession?.(sessionId)
+    // Open the matching book page beside the conversation only when the user opens the session.
+    openSidebarTabWithRetry(sidebarRight, sessionId, RIGHT_TAB_KIND)
   }
 
   const isSessionOnScreen = (sessionId: string): boolean => {
@@ -133,6 +249,41 @@ export function apply(ctx: ClientContext): void {
     return sidebarRight?.mounted?.getSnapshot?.() === sessionId
   }
 
+  // Auto-open the book's reader page in the right sidebar whenever a mapped book session is selected
+  // from DSH's native workspace sidebar (without interfering with regular coding sessions).
+  ctx.effect(() => {
+    const sidebarRight = ctx.get('sidebarRight') as MaybeSidebarRight | undefined
+    const layout = ctx.get('layout') as MaybeLayout | undefined
+    let disposed = false
+
+    const syncMountedSession = async () => {
+      if (disposed) return
+      const activePanelId = layout?.panelInfo?.getSnapshot?.().activePanelId
+      if (activePanelId !== null && activePanelId !== undefined) return
+      const sessionId = sidebarRight?.mounted?.getSnapshot?.()
+      if (!sessionId || autoOpenedSessions.has(sessionId)) return
+      if (!latestSessionUrls.has(sessionId) && !sessionBooks.has(sessionId)) {
+        await refreshSessionBooks()
+        if (disposed) return
+      }
+      if (!latestSessionUrls.has(sessionId) && !sessionBooks.has(sessionId)) return
+      if (sidebarRight?.mounted?.getSnapshot?.() !== sessionId) return
+      const curPanel = layout?.panelInfo?.getSnapshot?.().activePanelId
+      if (curPanel !== null && curPanel !== undefined) return
+      autoOpenedSessions.add(sessionId)
+      openSidebarTabWithRetry(sidebarRight, sessionId, RIGHT_TAB_KIND)
+    }
+
+    void refreshSessionBooks().then(() => syncMountedSession())
+    const offMounted = sidebarRight?.mounted?.subscribe?.(() => { void syncMountedSession() })
+    const offPanel = layout?.panelInfo?.subscribe?.(() => { void syncMountedSession() })
+    return () => {
+      disposed = true
+      offMounted?.()
+      offPanel?.()
+    }
+  }, 'infinite-reader: sync right sidebar with book sessions')
+
   const handleHandoverAsk = async (
     payload: HandoverAskEvent,
   ): Promise<HandoverAskResult> => {
@@ -141,6 +292,9 @@ export function apply(ctx: ClientContext): void {
       bookTitle: payload.bookTitle,
       author: payload.author ?? null,
     })
+
+    sessionBooks.set(response.sessionId, payload.bookId)
+    latestSessionUrls.set(response.sessionId, buildBookAppUrl(payload))
 
     const sessions = ctx.get('sessions') as MaybeSessions | undefined
     // Keep the user's current reading page, selection, and question untouched:
@@ -190,7 +344,41 @@ export function apply(ctx: ClientContext): void {
     )
   }
 
-  function SidebarTabBody({ t: slotT, inputActions }: MaybeChatProps) {
+  function SidebarTabBody({ t: slotT, inputActions, sessionId }: MaybeChatProps) {
+    const [appUrl, setAppUrl] = useState<string | null>(() => {
+      const immediate = resolveSessionAppUrl(sessionId)
+      if (immediate) return immediate
+      return sessionsLoaded ? '/api/infinite-reader/app/shelf' : null
+    })
+
+    useEffect(() => {
+      if (!sessionId) {
+        setAppUrl((prev) => prev ?? '/api/infinite-reader/app/shelf')
+        return
+      }
+      let cancelled = false
+      let listeners = sessionUrlListeners.get(sessionId)
+      if (!listeners) {
+        listeners = new Set()
+        sessionUrlListeners.set(sessionId, listeners)
+      }
+      const onTargetUrl = (url: string) => {
+        if (!cancelled) setAppUrl(url)
+      }
+      listeners.add(onTargetUrl)
+      if (!resolveSessionAppUrl(sessionId)) {
+        void refreshSessionBooks().then(() => {
+          if (cancelled) return
+          setAppUrl(resolveSessionAppUrl(sessionId) ?? '/api/infinite-reader/app/shelf')
+        })
+      }
+      return () => {
+        cancelled = true
+        listeners?.delete(onTargetUrl)
+        if (listeners && listeners.size === 0) sessionUrlListeners.delete(sessionId)
+      }
+    }, [sessionId])
+
     const onQuoteInChat = inputActions?.insertQuote
       ? (text: string, label: string) => {
           try {
@@ -201,9 +389,12 @@ export function apply(ctx: ClientContext): void {
         }
       : undefined
 
+    if (!appUrl) return null
+
     return (
       <ReaderPanel
         compact
+        initialAppUrl={appUrl}
         t={makeTranslate(slotT)}
         onOpenSession={ctx.get('uiWorkspace') ? openSession : undefined}
         onQuoteInChat={onQuoteInChat}

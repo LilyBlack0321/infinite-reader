@@ -513,6 +513,21 @@ export class SessionHandoverManager {
     return { version: 1, entries: {} }
   }
 
+  async listSessionsForUser(
+    origin: string,
+    userId: string,
+  ): Promise<Record<string, { bookId: string; bookTitle: string }>> {
+    const data = await this.readMappings()
+    const out: Record<string, { bookId: string; bookTitle: string }> = {}
+    for (const [key, entry] of Object.entries(data.entries)) {
+      const parsed = parseMappingKey(key)
+      if (!parsed || parsed.origin !== origin || parsed.userId !== userId) continue
+      if (!entry?.sessionId || !entry?.bookId) continue
+      out[entry.sessionId] = { bookId: entry.bookId, bookTitle: entry.bookTitle || entry.bookId }
+    }
+    return out
+  }
+
   private async saveMapping(key: string, entry: StoredSessionMapping): Promise<void> {
     const parsedKey = parseMappingKey(key)
     if (parsedKey) {

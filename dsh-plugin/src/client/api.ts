@@ -69,6 +69,8 @@ export const readerClientApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  sessions: () =>
+    request<{ sessions: Record<string, { bookId: string; bookTitle: string }> }>('/_sessions'),
   listBooks: (query?: string) => {
     const qs = query?.trim() ? `?query=${encodeURIComponent(query.trim())}` : ''
     return request<{ totalBooks: number; books: ReaderBookItem[] }>(`/api/agent-tools/books${qs}`)

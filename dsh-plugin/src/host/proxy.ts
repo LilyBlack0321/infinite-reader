@@ -428,6 +428,18 @@ export function registerWebProxy(
           res.once('close', cleanup)
           return
         }
+        if (subpath === '/_sessions' && method === 'GET') {
+          const grant = await client.readGrant()
+          if (!grant) {
+            sendJson(res, 401, { error: { code: 'unauthorized', message: 'Please sign in to Infinite Reader first.' } })
+            return
+          }
+          const sessions = handover
+            ? await handover.listSessionsForUser(client.config.baseUrl, grant.userId)
+            : {}
+          sendJson(res, 200, { sessions })
+          return
+        }
         if (subpath === '/_handover' && method === 'POST') {
           const grant = await client.readGrant()
           if (!grant) {

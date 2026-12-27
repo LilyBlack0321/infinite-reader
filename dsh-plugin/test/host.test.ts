@@ -415,4 +415,53 @@ describe('web proxy and DSH tool registration', () => {
     assert.equal(unsubscribed, true)
     assert.equal(sse.read().ended, true)
   })
+
+  it('exposes /_sessions filtered to the authenticated user and origin', async () => {
+    const token = 'e'.repeat(43)
+    const creds = makeMemoryCredentials()
+    let registeredRoute: { handler(req: IncomingMessage, res: ServerResponse): Promise<void> } | undefined
+    const client = new InfiniteReaderClient({
+      config: resolvePluginConfig({ baseUrl: 'https://ereader.space' }),
+      credentials: creds as never,
+    })
+    const fakeCtx = {
+      webServer: {
+        register(route: { handler(req: IncomingMessage, res: ServerResponse): Promise<void> }) {
+          registeredRoute = route
+          return () => {}
+        },
+      },
+    }
+    const fakeHandover = {
+      async listSessionsForUser(origin: string, userId: string) {
+        assert.equal(origin, 'https://ereader.space')
+        assert.equal(userId, 'u-sess')
+        return { 'session-1': { bookId: 'book-a', bookTitle: 'Dune' } }
+      },
+    }
+    const dispose = registerWebProxy(fakeCtx as never, client, globalThis.fetch, undefined, fakeHandover as never)
+
+    const unauth = makeFakeRes()
+    await registeredRoute!.handler(makeFakeReq('GET', '/api/infinite-reader/_sessions'), unauth.res)
+    assert.equal(unauth.read().statusCode, 401)
+
+    await client.saveGrant({
+      baseUrl: 'https://ereader.space',
+      token,
+      userId: 'u-sess',
+      email: 'sess@example.com',
+      name: null,
+      avatarUrl: null,
+      expiresAt: Date.now() + 3600_000,
+      savedAt: Date.now(),
+    })
+
+    const authed = makeFakeRes()
+    await registeredRoute!.handler(makeFakeReq('GET', '/api/infinite-reader/_sessions'), authed.res)
+    assert.equal(authed.read().statusCode, 200)
+    assert.deepEqual(JSON.parse(authed.read().text), {
+      sessions: { 'session-1': { bookId: 'book-a', bookTitle: 'Dune' } },
+    })
+    dispose()
+  })
 })
