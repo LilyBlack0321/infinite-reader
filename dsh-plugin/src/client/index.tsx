@@ -297,8 +297,6 @@ export function apply(ctx: ClientContext): void {
     latestSessionUrls.set(response.sessionId, buildBookAppUrl(payload))
 
     const sessions = ctx.get('sessions') as MaybeSessions | undefined
-    // Keep the user's current reading page, selection, and question untouched:
-    // submit directly into the book's native workspace session without forcing a view switch or iframe reload.
     const alreadyOpen = isSessionOnScreen(response.sessionId)
     const promptText = formatHandoverPrompt(payload)
     let promptError: string | undefined
@@ -329,7 +327,18 @@ export function apply(ctx: ClientContext): void {
       promptError = err instanceof Error ? err.message : String(err)
     }
 
-    return { response, alreadyOpen, ...(promptError ? { promptError } : {}) }
+    // Only switch after the prompt is durably queued so failures never discard the user's question/highlight.
+    // openSession() also opens the matching book page (with #passage=...) in the right sidebar.
+    if (!promptError && !alreadyOpen) {
+      openSession(response.sessionId)
+    }
+    const hasWorkspaceWarn = Boolean(response.warning?.split(',').some((w) => w.startsWith('workspace_')))
+
+    return {
+      response,
+      alreadyOpen: alreadyOpen || (!promptError && !hasWorkspaceWarn),
+      ...(promptError ? { promptError } : {}),
+    }
   }
 
   function MainPanel({ t: slotT }: LocalizedProps) {
