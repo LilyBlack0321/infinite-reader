@@ -15,6 +15,7 @@ import {
   TOPUP_SKUS,
   creditsToMicro,
   formatCredits,
+  formatCreditsExact,
   microToCredits,
   peakUsdToMicro,
   type BillingSku,
@@ -190,6 +191,13 @@ describe('shared billing helpers', () => {
     assert.equal(formatCredits(100.99), '100') // floors above 100: never overstates the balance
     assert.equal(formatCredits(51_000), '51,000')
     assert.equal(formatCredits(1_234_567.8), '1,234,567')
+    assert.equal(formatCreditsExact(0), '0')
+    assert.equal(formatCreditsExact(0.002), '0.002')
+    assert.equal(formatCreditsExact(0.011), '0.011')
+    assert.equal(formatCreditsExact(0.02), '0.02')
+    assert.equal(formatCreditsExact(1.234), '1.234')
+    assert.equal(formatCreditsExact(12.6), '12.6')
+    assert.equal(formatCreditsExact(3200), '3,200')
   })
 
   it('creditsToMicro/microToCredits round-trip is exact for every catalog amount and fractional micro values', () => {

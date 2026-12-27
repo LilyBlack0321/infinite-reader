@@ -1,6 +1,7 @@
 import {
   BILLING_CATALOG,
   FEATURE_ADMISSION_CREDITS,
+  RETRIEVAL_EMBEDDING_PRICE_MULTIPLIER,
   SHELF_LIMITS,
   creditsToMicro,
   microToCredits,
@@ -396,7 +397,8 @@ export async function settleAiUsageCredits(
 
   const peakUsd = billablePeakUsd(row);
   if (peakUsd === null || peakUsd <= 0) return { chargedMicro: 0 };
-  const chargeMicro = peakUsdToMicro(peakUsd);
+  const chargeMultiplier = row.feature === 'retrieval_embedding' ? RETRIEVAL_EMBEDDING_PRICE_MULTIPLIER : 1;
+  const chargeMicro = peakUsdToMicro(peakUsd * chargeMultiplier);
   if (chargeMicro <= 0) return { chargedMicro: 0 };
 
   const primary = primaryDatabase(env.DB);

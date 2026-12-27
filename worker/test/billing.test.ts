@@ -567,5 +567,29 @@ describe('billing & credits system', () => {
       .first<{ delta_micro: number }>();
     // 10k * 0.30/1M + 1k * 1.20/1M = $0.0042 -> 12.6 Credits = 12,600 micro
     expect(shadowLedger?.delta_micro).toBe(-12.6 * MICRO_PER_CREDIT);
+
+    // retrieval_embedding charges 10x underlying BGE-M3 peak cost in deducted Credits
+    // while keeping peak_cost_usd at the true underlying vendor cost.
+    const embCall = await startAiCall(teShadow.env, {
+      operationId: 'op-shadow-emb-1',
+      userId: shadowUser.id,
+      bookId: null,
+      feature: 'retrieval_embedding',
+      provider: 'cloudflare',
+      model: '@cf/baai/bge-m3',
+      inputCharacters: 60,
+    });
+    embCall.http(200);
+    embCall.observe({ usage: { input_tokens: 1_000_000 } });
+    await embCall.finish({ status: 'succeeded' });
+
+    const embLedger = await teShadow.env.DB.prepare(
+      'SELECT delta_micro, peak_cost_usd FROM credit_ledger WHERE operation_id = ?1',
+    )
+      .bind('op-shadow-emb-1')
+      .first<{ delta_micro: number; peak_cost_usd: number }>();
+    // 1M BGE-M3 tokens = $0.0118 -> 10x = $0.118 -> 354 Credits = 354,000 micro
+    expect(embLedger?.peak_cost_usd).toBeCloseTo(0.0118, 8);
+    expect(embLedger?.delta_micro).toBe(-354 * MICRO_PER_CREDIT);
   });
 });

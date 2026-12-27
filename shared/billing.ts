@@ -1,6 +1,8 @@
 export const MICRO_PER_CREDIT = 1000;
 /** $1.00 of peak underlying AI cost = 3,000 Credits (baseline 1,000 Credits = $1.00 face value). */
 export const CREDITS_PER_PEAK_USD = 3000;
+/** Charge multiplier on top of peak underlying cost for per-query retrieval embeddings (BGE-M3). */
+export const RETRIEVAL_EMBEDDING_PRICE_MULTIPLIER = 10;
 
 export type BillingMode = 'off' | 'shadow' | 'enforce';
 export type PlanCode = 'sub_monthly' | 'sub_quarterly' | 'sub_annual';
@@ -121,6 +123,14 @@ export function formatCredits(credits: number): string {
   if (!Number.isFinite(credits) || credits <= 0) return '0';
   if (credits >= 100) return Math.floor(credits).toLocaleString('en-US');
   return Number(credits.toFixed(1)).toLocaleString('en-US');
+}
+
+/** Exact credit formatting (up to 3 decimal places, matching MICRO_PER_CREDIT) for billing ledger deltas. */
+export function formatCreditsExact(credits: number): string {
+  if (!Number.isFinite(credits) || credits <= 0) return '0';
+  const rounded = Math.round(credits * MICRO_PER_CREDIT) / MICRO_PER_CREDIT;
+  if (rounded === 0) return credits.toFixed(3);
+  return rounded.toLocaleString('en-US', { maximumFractionDigits: 3 });
 }
 
 export interface BillingSubscriptionSummary {

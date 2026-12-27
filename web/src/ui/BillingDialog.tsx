@@ -4,6 +4,7 @@ import {
   PLAN_SKUS,
   TOPUP_SKUS,
   formatCredits,
+  formatCreditsExact,
   type BillingLedgerItem,
   type BillingSku,
   type PaymentChannel,
@@ -525,7 +526,7 @@ function BillingDialogInner() {
                       <div className={`billing-ledger-amt ${positive ? 'plus' : 'minus'}`}>
                         <strong>
                           {positive ? '+' : '-'}
-                          {formatCredits(Math.abs(item.deltaCredits))} {t('Credits')}
+                          {formatCreditsExact(Math.abs(item.deltaCredits))} {t('Credits')}
                         </strong>
                         <small>{t('Balance: {0}', formatCredits(item.balanceAfterCredits))}</small>
                       </div>
