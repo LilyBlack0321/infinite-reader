@@ -2,6 +2,7 @@ import { t } from '../i18n'
 import { LanguageSwitch } from '../i18n/LanguageSwitch'
 import { FontOptions } from './FontOptions'
 import { useEffect, useId, useRef, useState } from 'react'
+import { isDshEmbedded } from '../embed'
 import { DESK_SURFACES } from '../settings'
 import { canImportBook, useReader } from '../store/useReader'
 import { AccountChip } from './Login'
@@ -57,19 +58,21 @@ export function ShelfControls({ onOpenCosts }: { onOpenCosts?: () => void }) {
       }}
     >
       <div className="shelf-language-control" onFocus={() => setOpen(null)}><LanguageSwitch /></div>
-      <button
-        type="button"
-        className="shelf-control shelf-dsh-btn"
-        aria-label={t("DSH 插件")}
-        title={t("下载或安装 DeepSeek Harness 插件")}
-        onClick={() => {
-          setOpen(null)
-          setDshOpen(true)
-        }}
-      >
-        <Icon.plug size={16} />
-        <span className="shelf-theme-name">{t("DSH 插件")}</span>
-      </button>
+      {!isDshEmbedded() && (
+        <button
+          type="button"
+          className="shelf-control shelf-dsh-btn"
+          aria-label={t("DSH 插件")}
+          title={t("下载或安装 DeepSeek Harness 插件")}
+          onClick={() => {
+            setOpen(null)
+            setDshOpen(true)
+          }}
+        >
+          <Icon.plug size={16} />
+          <span className="shelf-theme-name">{t("DSH 插件")}</span>
+        </button>
+      )}
       <button
         type="button"
         className="shelf-control shelf-theme-toggle"

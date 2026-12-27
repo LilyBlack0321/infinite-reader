@@ -11,6 +11,7 @@ import { DEFAULT_NOTE_FONT, noteFontIdOf, type NoteFontId } from '../book/noteFo
 import { readerFontIdOf, quoteFontIdOf, type ReaderFontId, type QuoteFontId } from '../book/fontCatalog'
 import { create } from 'zustand'
 import { ApiError, onBillingError } from '../api/http'
+import { requestDshHostLogin } from '../embed'
 import { authApi, type User } from '../api/auth'
 import { billingApi, formatBillingNotice } from '../api/billing'
 import type { BillingStatus } from '../../../shared/billing'
@@ -877,6 +878,7 @@ export const useReader = create<ReaderState>((set, get) => ({
   },
 
   async setShowLogin(v) {
+    if (v && requestDshHostLogin()) return
     set({ showLogin: v })
     if (v) set({ providers: await authApi.providers().catch(() => ({ email: false, google: false })) })
   },
