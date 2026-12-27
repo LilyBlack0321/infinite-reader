@@ -1,6 +1,7 @@
 import { t } from '../i18n'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { askClient, getAskHistory, type AskRequest, type AskOperation, type AskEvent, type Citation, type BookCitation } from '../api/ask'
+import { isDshAskHandoverEnabled, requestDshAskHandover } from '../embed'
 import { webSourceUrl } from '../../../shared/citations'
 import type { Locator } from '../book/annotations'
 import { pathForCrossBookCitation, validatePassage } from '../route/passage'
@@ -53,12 +54,14 @@ function BookChat({ current }: { current: CurrentBook }) {
   const { ask, openAsk, closeAsk, returnToShelf, scene, session, billing, openBilling, refreshBilling, showLogin, loading, setShowLogin, phoneControls } = useReader()
   const isUploadedBook = Boolean(current.meta.status)
   const canAsk = session.status === 'user' && getStorageMode() === 'api' && isUploadedBook
+  const handoverAsk = canAsk && isDshAskHandoverEnabled()
   const localSample = session.status === 'user' && getStorageMode() === 'api' && !isUploadedBook
-  const aiLocked = canAsk && billing?.mode === 'enforce' && !billing.canUseAi
+  const aiLocked = !handoverAsk && canAsk && billing?.mode === 'enforce' && !billing.canUseAi
   const [msgs, setMsgs] = useState<Msg[]>([])
   const [q, setQ] = useState('')
   const [expanded, setExpanded] = useState(false)
   const [historyStatus, setHistoryStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const composerReady = handoverAsk || historyStatus === 'ready'
   const [historyAttempt, setHistoryAttempt] = useState(0)
   const abort = useRef<AbortController | null>(null)
   const operation = useRef<AskOperation | null>(null)
@@ -183,11 +186,26 @@ function BookChat({ current }: { current: CurrentBook }) {
 
   const send = async (question: string) => {
     question = question.trim()
-    if (!question || !canAsk || historyStatus !== 'ready' || abort.current) return
+    if (!question || !canAsk || !composerReady || abort.current) return
     if (aiLocked) { openBilling({ tab: 'plans' }); return }
+    const request = buildRequest(question)
+    if (handoverAsk) {
+      setQ('')
+      collapse()
+      await flushStorage().catch(() => undefined)
+      requestDshAskHandover({
+        bookId: request.bookId,
+        bookTitle: current.meta.title,
+        author: current.meta.author ?? null,
+        question: request.question,
+        selection: request.selection,
+        context: request.context,
+        readingPosition: request.readingPosition,
+      })
+      return
+    }
     followBottom.current = true
     const replyId = crypto.randomUUID()
-    const request = buildRequest(question)
     setQ('')
     setMsgs((m) => [...m, { id: crypto.randomUUID(), role: 'user', text: question, selection: passage?.text }, { id: replyId, role: 'ai', text: '', streaming: true, status: t("Thinking…") }])
     await follow(replyId, { bookId: request.bookId, threadId: request.threadId, operationId: request.operationId! }, async function* (signal) {
@@ -338,7 +356,7 @@ function BookChat({ current }: { current: CurrentBook }) {
         }}
       >
         <label className="sr-only" htmlFor="agent-question">{t("Your question")}</label>
-        <textarea id="agent-question" ref={inputRef} rows={2} maxLength={4000} value={q} disabled={!canAsk || aiLocked || historyStatus !== 'ready'} onChange={(e) => setQ(e.target.value)}
+        <textarea id="agent-question" ref={inputRef} rows={2} maxLength={4000} value={q} disabled={!canAsk || aiLocked || !composerReady} onChange={(e) => setQ(e.target.value)}
           title={t('Web search is off by default. Explicitly ask “search the web” when needed.')}
           placeholder={localSample ? t('AI reading companion is available for books uploaded to your shelf.') : aiLocked ? t('Subscribe to unlock AI') : passage ? t("Ask about this passage…") : t("Ask about this book…")}
           onKeyDown={(e) => {
@@ -349,7 +367,7 @@ function BookChat({ current }: { current: CurrentBook }) {
             <Icon.stop />
           </button>
         ) : (
-          <button type="submit" className="ib go" disabled={!q.trim() || !canAsk || aiLocked || historyStatus !== 'ready'} title={t("Send")} aria-label={t("Send question")}>
+          <button type="submit" className="ib go" disabled={!q.trim() || !canAsk || aiLocked || !composerReady} title={t("Send")} aria-label={t("Send question")}>
             <Icon.send />
           </button>
         )}

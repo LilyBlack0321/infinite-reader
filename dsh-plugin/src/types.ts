@@ -186,3 +186,40 @@ export interface ReadingNotesResponse {
   readonly hasMore: boolean
   readonly nextOffset: number | null
 }
+
+export interface HandoverCitation {
+  readonly n: number
+  readonly kind?: 'book' | 'web'
+  readonly bookTitle?: string | null
+  readonly chapterIndex?: number | null
+  readonly chapterTitle?: string | null
+  readonly title?: string | null
+  readonly url?: string | null
+}
+
+export interface HandoverCloudMessage {
+  readonly id?: string
+  readonly role: 'user' | 'assistant' | string
+  readonly content: string
+  readonly interrupted?: boolean
+  readonly model?: string | null
+  readonly createdAt?: number
+  readonly selection?: { readonly text?: string } | null
+  readonly citations?: readonly HandoverCitation[]
+}
+
+export interface HandoverAskRequest {
+  readonly bookId: string
+  readonly bookTitle: string
+  readonly author?: string | null
+  readonly workspaceId?: string
+  readonly forceNew?: boolean
+}
+
+export interface HandoverAskResponse {
+  readonly sessionId: string
+  readonly reused: boolean
+  readonly importedCount: number
+  readonly title: string
+  readonly warning?: string
+}

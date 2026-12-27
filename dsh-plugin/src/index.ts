@@ -5,6 +5,7 @@ import { InfiniteReaderClient } from './host/client.ts'
 import { resolvePluginConfig } from './host/config.ts'
 import { PersistentDiskCache, defaultCacheRoot } from './host/diskCache.ts'
 import { registerWebProxy } from './host/proxy.ts'
+import { SessionHandoverManager, defaultStateRoot } from './host/sessionHandover.ts'
 import { registerReaderTools } from './host/tools.ts'
 import { DEFAULT_BASE_URL, type PluginConfig } from './types.ts'
 
@@ -33,7 +34,12 @@ export function apply(ctx: Context, rawConfig: Partial<PluginConfig> = {}): void
     config,
     credentials: ctx.credentials,
   })
+  const handover = new SessionHandoverManager({
+    ctx,
+    client,
+    stateDir: defaultStateRoot(dshHomePath),
+  })
   ctx.effect(() => registerAccountAuthFlow(ctx, client), 'infinite-reader: authorization flow')
-  ctx.effect(() => registerWebProxy(ctx, client, globalThis.fetch, cache), 'infinite-reader: authenticated proxy')
+  ctx.effect(() => registerWebProxy(ctx, client, globalThis.fetch, cache, handover), 'infinite-reader: authenticated proxy')
   ctx.effect(() => registerReaderTools(ctx, client), 'infinite-reader: reading tools')
 }

@@ -4,6 +4,8 @@ import {
   type BookPassageResponse,
   type BookSearchResponse,
   type CacheStatusResponse,
+  type HandoverAskRequest,
+  type HandoverAskResponse,
   type PluginStatusResponse,
   type ReaderBookItem,
   type ReadingNotesResponse,
@@ -62,6 +64,11 @@ export const readerClientApi = {
   logout: () => request<PluginStatusResponse>('/_auth/logout', { method: 'POST' }),
   cacheStatus: () => request<CacheStatusResponse>('/_cache'),
   clearCache: () => request<CacheStatusResponse>('/_cache/clear', { method: 'POST' }),
+  handoverAsk: (payload: HandoverAskRequest) =>
+    request<HandoverAskResponse>('/_handover', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   listBooks: (query?: string) => {
     const qs = query?.trim() ? `?query=${encodeURIComponent(query.trim())}` : ''
     return request<{ totalBooks: number; books: ReaderBookItem[] }>(`/api/agent-tools/books${qs}`)

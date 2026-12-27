@@ -3,6 +3,17 @@ export interface IrAppConfig {
   readonly apiBase?: string
   readonly assetBase?: string
   readonly embed?: 'dsh' | 'dsh-same-origin'
+  readonly askHandover?: boolean
+}
+
+export interface DshAskHandoverPayload {
+  readonly bookId: string
+  readonly bookTitle: string
+  readonly author?: string | null
+  readonly question: string
+  readonly selection?: { readonly text: string; readonly chapterTitle?: string; readonly anchor?: Record<string, unknown> }
+  readonly context?: { readonly before?: string; readonly after?: string; readonly chapterTitle?: string }
+  readonly readingPosition?: { readonly chapter: number; readonly start: number; readonly chapterHref?: string; readonly chapterTitle?: string }
 }
 
 let cachedQueryEmbedded: boolean | null = null
@@ -78,6 +89,21 @@ export function requestDshHostLogin(): boolean {
   if (!isDshEmbedded()) return false
   const targetOrigin = isDshSameOriginEmbedded() ? window.location.origin : '*'
   window.parent.postMessage({ source: 'infinite-reader', type: 'request-login' }, targetOrigin)
+  return true
+}
+
+/** True when the hosting DSH panel can hand Infinite Agent Q&A directly into a native DSH Session. */
+export function isDshAskHandoverEnabled(): boolean {
+  return isDshSameOriginEmbedded() && isDshEmbedded() && getIrAppConfig().askHandover === true
+}
+
+/**
+ * Hand the current book's Infinite Agent question (plus passage context) directly
+ * to the hosting DSH panel so DSH opens/reuses the book's native conversation Session.
+ */
+export function requestDshAskHandover(payload: DshAskHandoverPayload): boolean {
+  if (!isDshAskHandoverEnabled() || typeof window === 'undefined' || window.parent === window) return false
+  window.parent.postMessage({ source: 'infinite-reader', type: 'handover-ask', payload }, window.location.origin)
   return true
 }
 

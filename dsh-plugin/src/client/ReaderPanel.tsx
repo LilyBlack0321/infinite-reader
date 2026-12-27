@@ -1,15 +1,27 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { CacheStatusResponse, PluginStatusResponse } from '../types.ts'
+import type { CacheStatusResponse, HandoverAskResponse, PluginStatusResponse } from '../types.ts'
 import { ProxyApiError, readerClientApi } from './api.ts'
 import type { InfiniteReaderLocaleKey } from './locales.ts'
 
 export type TranslateFn = (key: InfiniteReaderLocaleKey, params?: Record<string, string | number>) => string
 
+export interface HandoverAskEvent {
+  readonly bookId: string
+  readonly bookTitle: string
+  readonly author?: string | null
+  readonly question: string
+  readonly selection?: { readonly text?: string; readonly chapterTitle?: string; readonly anchor?: Record<string, unknown> }
+  readonly context?: { readonly before?: string; readonly after?: string; readonly chapterTitle?: string }
+  readonly readingPosition?: { readonly chapter: number; readonly start: number; readonly chapterHref?: string; readonly chapterTitle?: string }
+}
+
 export interface ReaderPanelProps {
   readonly compact: boolean
   readonly t: TranslateFn
+  readonly initialAppUrl?: string
   readonly onOpenInSidebar?: () => void
   readonly onQuoteInChat?: (text: string, label: string) => boolean
+  readonly onHandoverAsk?: (payload: HandoverAskEvent) => Promise<{ response: HandoverAskResponse; promptError?: string }>
 }
 
 const EMBEDDED_APP_URL = '/api/infinite-reader/app/shelf'
@@ -36,11 +48,12 @@ function BrandMark() {
  * Unified Infinite Reader panel used in both the left main slot and the right sidebar tab.
  * Both surfaces render the same full 3D app via the Host's persistent same-origin Bearer proxy.
  */
-export function ReaderPanel({ compact, t }: ReaderPanelProps) {
+export function ReaderPanel({ compact, t, initialAppUrl, onHandoverAsk }: ReaderPanelProps) {
   const [status, setStatus] = useState<PluginStatusResponse | null>(null)
   const [loadingStatus, setLoadingStatus] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const appUrl = initialAppUrl || EMBEDDED_APP_URL
 
   const [loginModalOpen, setLoginModalOpen] = useState(false)
   const [cacheOpen, setCacheOpen] = useState(false)
@@ -203,18 +216,56 @@ export function ReaderPanel({ compact, t }: ReaderPanelProps) {
     }
     const onMessage = (event: MessageEvent) => {
       if (!allowedOrigins.has(event.origin)) return
-      const data = event.data as { source?: unknown; type?: unknown } | null
+      const data = event.data as { source?: unknown; type?: unknown; payload?: unknown } | null
       if (!data || data.source !== 'infinite-reader') return
       if (data.type === 'request-login') {
         setError(null)
         setLoginModalOpen(true)
       } else if (data.type === 'request-logout' && status?.connected) {
         void onSignOut()
+      } else if (data.type === 'handover-ask' && onHandoverAsk) {
+        if (typeof window !== 'undefined' && event.origin !== window.location.origin) return
+        const payload = data.payload as Partial<HandoverAskEvent> | null
+        if (
+          !payload ||
+          typeof payload.bookId !== 'string' || !payload.bookId.trim() ||
+          typeof payload.bookTitle !== 'string' || !payload.bookTitle.trim() ||
+          typeof payload.question !== 'string' || !payload.question.trim()
+        ) {
+          return
+        }
+        setError(null)
+        flashNotice(t('handoverInProgress'))
+        void onHandoverAsk({
+          bookId: payload.bookId.trim(),
+          bookTitle: payload.bookTitle.trim(),
+          author: typeof payload.author === 'string' ? payload.author : null,
+          question: payload.question.trim(),
+          selection: payload.selection,
+          context: payload.context,
+          readingPosition: payload.readingPosition,
+        }).then(({ response, promptError }) => {
+          if (promptError) {
+            setError(t('handoverPromptFailed', { reason: promptError }))
+            return
+          }
+          if (response.reused) {
+            flashNotice(t('handoverReused', { title: response.title }))
+          } else if (response.warning?.includes('cloud_history_unavailable')) {
+            flashNotice(t('handoverHistoryWarning'))
+          } else if (response.importedCount > 0) {
+            flashNotice(t('handoverCreated', { title: response.title, count: response.importedCount }))
+          } else {
+            flashNotice(t('handoverCreatedEmpty', { title: response.title }))
+          }
+        }).catch((err: unknown) => {
+          setError(t('handoverFailed', { reason: err instanceof Error ? err.message : String(err) }))
+        })
       }
     }
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
-  }, [baseUrl, onSignOut, status?.connected])
+  }, [baseUrl, flashNotice, onHandoverAsk, onSignOut, status?.connected, t])
 
   useEffect(() => {
     if (!loginModalOpen) return
@@ -317,7 +368,7 @@ export function ReaderPanel({ compact, t }: ReaderPanelProps) {
         <iframe
           key={frameKey}
           className="ir-shelf-frame"
-          src={EMBEDDED_APP_URL}
+          src={appUrl}
           title={t('shelfPreviewTitle')}
           allow="clipboard-read; clipboard-write; fullscreen"
           onLoad={() => setShelfFrameLoaded(true)}

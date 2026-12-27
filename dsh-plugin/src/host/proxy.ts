@@ -13,6 +13,7 @@ import {
   type CachedEntry,
   type PersistentDiskCache,
 } from './diskCache.ts'
+import { HandoverUnavailableError, type SessionHandoverManager } from './sessionHandover.ts'
 
 const MAX_CONTROL_BODY_BYTES = 16 * 1024
 const ASSET_ROOTS = ['assets/', 'atlas/', 'pdfjs/', 'fonts/', 'samples/', 'pwa/'] as const
@@ -71,12 +72,17 @@ export function resolveAssetTarget(subpath: string): string | null {
  * `window.__IR_APP_CONFIG__` so the full 3D Infinite Reader runs same-origin inside DSH
  * with Bearer auth injected exclusively by the Host proxy.
  */
-export function rewriteAppShellHtml(html: string, prefix = PROXY_PREFIX): string {
+export function rewriteAppShellHtml(
+  html: string,
+  prefix = PROXY_PREFIX,
+  options?: { askHandover?: boolean },
+): string {
   const cfg = JSON.stringify({
     appBase: `${prefix}/app`,
     apiBase: `${prefix}/api`,
     assetBase: `${prefix}/assets`,
     embed: 'dsh-same-origin',
+    ...(options?.askHandover ? { askHandover: true } : {}),
   }).replace(/</g, '\\u003c')
   const script = `<script>window.__IR_APP_CONFIG__=${cfg};</script>`
   let out = html.replace(/<link\b[^>]*rel\s*=\s*["']manifest["'][^>]*>\s*/gi, '')
@@ -113,6 +119,10 @@ function sendError(res: ServerResponse, err: unknown): void {
         ...(err.retryAfter !== undefined ? { retryAfter: err.retryAfter } : {}),
       },
     })
+    return
+  }
+  if (err instanceof HandoverUnavailableError) {
+    sendJson(res, 501, { error: { code: err.code, message: err.message } })
     return
   }
   if (err instanceof HarnessError) {
@@ -303,6 +313,7 @@ export function registerWebProxy(
   client: InfiniteReaderClient,
   fetchImpl: typeof fetch = globalThis.fetch,
   cache?: PersistentDiskCache,
+  handover?: SessionHandoverManager,
 ): () => void {
   return ctx.webServer.register({
     kind: 'prefix',
@@ -370,6 +381,35 @@ export function registerWebProxy(
           sendJson(res, 200, await cache.clear())
           return
         }
+        if (subpath === '/_handover' && method === 'POST') {
+          const grant = await client.readGrant()
+          if (!grant) {
+            sendJson(res, 401, { error: { code: 'unauthorized', message: 'Please sign in to Infinite Reader first.' } })
+            return
+          }
+          if (!handover) {
+            throw new HandoverUnavailableError('Session handover is not configured on this host.')
+          }
+          const body = await readJsonBody(req)
+          const bookId = typeof body.bookId === 'string' ? body.bookId.trim() : ''
+          const bookTitle = typeof body.bookTitle === 'string' ? body.bookTitle.trim() : ''
+          const author = typeof body.author === 'string' ? body.author.trim() : null
+          const workspaceId = typeof body.workspaceId === 'string' && body.workspaceId.trim() ? body.workspaceId.trim() : undefined
+          const forceNew = body.forceNew === true
+          if (!bookId || !/^[A-Za-z0-9_-]{1,100}$/.test(bookId) || !bookTitle) {
+            throw new HarnessError('Valid bookId and bookTitle are required.', 'INVALID_REQUEST')
+          }
+          sendJson(
+            res,
+            200,
+            await handover.handoverBook(
+              grant.userId,
+              { bookId, bookTitle: bookTitle.slice(0, 300), author, workspaceId, forceNew },
+              abort.signal,
+            ),
+          )
+          return
+        }
 
         // ---- Same-origin embedded full 3D SPA shell (/api/infinite-reader/app/*) ----
         if (subpath === '/app' || subpath.startsWith('/app/')) {
@@ -390,7 +430,9 @@ export function registerWebProxy(
               signal: cache?.enabled ? combineTimeout(abort.signal, SHELL_TIMEOUT_MS) : abort.signal,
             })
             if (upstream.ok) {
-              const html = rewriteAppShellHtml(await upstream.text(), PROXY_PREFIX)
+              const html = rewriteAppShellHtml(await upstream.text(), PROXY_PREFIX, {
+                askHandover: Boolean(handover?.isAvailable()),
+              })
               await cache?.writeShell(client.config.baseUrl, html).catch(() => undefined)
               res.writeHead(200, {
                 'content-type': 'text/html; charset=utf-8',
