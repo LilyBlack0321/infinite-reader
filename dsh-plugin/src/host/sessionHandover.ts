@@ -12,6 +12,7 @@ import type {
 import type { InfiniteReaderClient } from './client.ts'
 
 export const SESSION_FORMAT_VERSION = 4
+export const READING_WORKSPACE_TITLE = 'Infinite Reader'
 const MAX_TITLE_CHARS = 60
 const MAX_SELECTION_QUOTE_CHARS = 2400
 const HISTORY_FETCH_TIMEOUT_MS = 8000
@@ -87,7 +88,9 @@ interface MinimalSessionController {
 
 interface MinimalWorkspace {
   readonly id: string
-  readonly defaultEnvironmentId: string
+  readonly title?: string
+  readonly path?: string
+  readonly defaultEnvironmentId?: string
   readonly sessionIds?: readonly string[]
   attachSession(sessionId: string): Promise<void>
 }
@@ -99,6 +102,7 @@ interface MinimalWorkspaceRegistry {
   }
   get?(id: string): MinimalWorkspace | undefined
   list?(): readonly MinimalWorkspace[]
+  create?(path: string, title?: string): Promise<MinimalWorkspace>
 }
 
 interface MinimalFsService {
@@ -119,11 +123,9 @@ export function defaultStateRoot(dshHomePath?: (...segments: string[]) => string
 }
 
 export function formatBookSessionTitle(bookTitle: string): string {
-  const cleaned = bookTitle.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Infinite Reader'
-  const base = `《${cleaned}》· 伴读`
-  if (base.length <= MAX_TITLE_CHARS) return base
-  const maxInner = Math.max(4, MAX_TITLE_CHARS - '《…》· 伴读'.length)
-  return `《${cleaned.slice(0, maxInner)}…》· 伴读`
+  const cleaned = bookTitle.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim() || READING_WORKSPACE_TITLE
+  if (cleaned.length <= MAX_TITLE_CHARS) return cleaned
+  return `${cleaned.slice(0, Math.max(4, MAX_TITLE_CHARS - 1))}…`
 }
 
 function formatCitationsFooter(citations: readonly HandoverCitation[] | undefined): string {
@@ -449,6 +451,7 @@ export class SessionHandoverManager {
   private readonly syncInFlight = new Map<string, Promise<void>>()
   private readonly syncListeners = new Set<(event: ChatSyncedEvent) => void>()
   private readonly backfilled = new Set<string>()
+  private workspaceInFlight: Promise<MinimalWorkspace | undefined> | null = null
   private reverseLoaded = false
   private writeChain: Promise<void> = Promise.resolve()
 
@@ -719,41 +722,84 @@ export class SessionHandoverManager {
     }
   }
 
+  private rawWorkspaceCwd(
+    workspaceRegistry: MinimalWorkspaceRegistry | undefined,
+    workspace: MinimalWorkspace | undefined,
+  ): string | undefined {
+    if (!workspace) return undefined
+    if (workspace.defaultEnvironmentId && workspaceRegistry?.environments?.mainDirectory) {
+      try {
+        const dir = workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId)
+        if (dir && dir.trim()) return dir.trim()
+      } catch {
+        /* try legacy workspace.path */
+      }
+    }
+    if (typeof workspace.path === 'string' && workspace.path.trim()) {
+      return workspace.path.trim()
+    }
+    return undefined
+  }
+
+  private async canonicalizeDir(dir: string): Promise<string> {
+    await fs.mkdir(dir, { recursive: true, mode: 0o700 })
+    const fsService = this.getService<MinimalFsService>('fs')
+    try {
+      return fsService ? fsService.processPath(await fsService.resolve(dir)) : await fs.realpath(dir)
+    } catch {
+      return dir
+    }
+  }
+
+  private async ensureReadingWorkspace(
+    workspaceRegistry: MinimalWorkspaceRegistry,
+    defaultDir: string,
+  ): Promise<MinimalWorkspace | undefined> {
+    if (this.workspaceInFlight) return this.workspaceInFlight
+    const task = (async (): Promise<MinimalWorkspace | undefined> => {
+      const existingList = workspaceRegistry.list?.() ?? []
+      for (const ws of existingList) {
+        const rawDir = this.rawWorkspaceCwd(workspaceRegistry, ws)
+        if (rawDir) {
+          const canonical = await fs.realpath(rawDir).catch(() => rawDir)
+          if (canonical === defaultDir) return ws
+        }
+      }
+      const byTitle = existingList.find((ws) => ws.title === READING_WORKSPACE_TITLE)
+      if (byTitle) return byTitle
+      if (typeof workspaceRegistry.create === 'function') {
+        try {
+          return await workspaceRegistry.create(defaultDir, READING_WORKSPACE_TITLE)
+        } catch {
+          /* fall back to existing workspace if host denies workspace creation */
+        }
+      }
+      return existingList[0]
+    })().finally(() => {
+      this.workspaceInFlight = null
+    })
+    this.workspaceInFlight = task
+    return task
+  }
+
   private async resolveTargetWorkspaceAndCwd(requestedWorkspaceId?: string): Promise<{
     workspace: MinimalWorkspace | undefined
     cwd: string
   }> {
     const workspaceRegistry = this.getService<MinimalWorkspaceRegistry>('workspaceRegistry')
+    const defaultDir = await this.canonicalizeDir(path.join(this.stateDir, 'reading-workspace'))
     let workspace: MinimalWorkspace | undefined
     if (workspaceRegistry) {
       if (requestedWorkspaceId) {
         workspace = workspaceRegistry.get?.(requestedWorkspaceId)
       }
-      if (!workspace && workspaceRegistry.list) {
-        workspace = workspaceRegistry.list()[0]
+      if (!workspace) {
+        workspace = await this.ensureReadingWorkspace(workspaceRegistry, defaultDir)
       }
     }
 
-    let cwd: string | undefined
-    if (workspace && workspaceRegistry?.environments?.mainDirectory) {
-      try {
-        cwd = workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId)
-      } catch {
-        cwd = undefined
-      }
-    }
-
-    if (!cwd) {
-      cwd = path.join(this.stateDir, 'reading-workspace')
-    }
-    await fs.mkdir(cwd, { recursive: true, mode: 0o700 })
-
-    const fsService = this.getService<MinimalFsService>('fs')
-    try {
-      cwd = fsService ? fsService.processPath(await fsService.resolve(cwd)) : await fs.realpath(cwd)
-    } catch {
-      /* keep mkdir'd absolute path */
-    }
+    const wsCwd = this.rawWorkspaceCwd(workspaceRegistry, workspace)
+    const cwd = wsCwd ? await this.canonicalizeDir(wsCwd) : defaultDir
     return { workspace, cwd }
   }
 

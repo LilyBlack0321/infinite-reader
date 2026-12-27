@@ -5,13 +5,12 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
-import { useEffect, useState } from 'react'
-import { PANEL_ID, PLUGIN_ID, RIGHT_TAB_KIND, type HandoverAskResponse } from '../types.ts'
+import { PANEL_ID, PLUGIN_ID, RIGHT_TAB_KIND } from '../types.ts'
 import { readerClientApi } from './api.ts'
 import { en, zh, type InfiniteReaderLocaleKey } from './locales.ts'
 import './panel.css'
 import { ReaderIcon } from './ReaderIcon.tsx'
-import { ReaderPanel, type HandoverAskEvent } from './ReaderPanel.tsx'
+import { ReaderPanel, type HandoverAskEvent, type HandoverAskResult } from './ReaderPanel.tsx'
 
 const NS = 'infiniteReader'
 
@@ -36,8 +35,12 @@ interface MaybeUiWorkspace {
 }
 
 interface MaybeSidebarRight {
+  readonly mounted?: { getSnapshot?(): string | undefined }
   openTab?(kind: string): void
-  openTabIn?(sessionId: string, kind: string): string | undefined
+}
+
+interface MaybeLayout {
+  readonly panelInfo?: { getSnapshot?(): { readonly activePanelId?: string | null } }
 }
 
 interface MaybeSessionBinding {
@@ -108,91 +111,41 @@ function formatHandoverPrompt(payload: HandoverAskEvent): string {
   return sections.join('\n\n')
 }
 
-function openSidebarTabWithRetry(
-  sidebarRight: MaybeSidebarRight | undefined,
-  sessionId: string,
-  kind: string,
-): void {
-  if (!sidebarRight) return
-  if (sidebarRight.openTabIn) {
-    const delays = [0, 60, 180, 400, 800, 1400]
-    let attempt = 0
-    const tryOpen = () => {
-      try {
-        const opened = sidebarRight.openTabIn?.(sessionId, kind)
-        if (opened) return
-      } catch {
-        /* wait for sidebar store adoption after openSession */
-      }
-      attempt += 1
-      if (attempt < delays.length) {
-        setTimeout(tryOpen, delays[attempt])
-      } else {
-        try {
-          sidebarRight.openTab?.(kind)
-        } catch {
-          /* ignore */
-        }
-      }
-    }
-    tryOpen()
-    return
-  }
-  try {
-    sidebarRight.openTab?.(kind)
-  } catch {
-    /* ignore */
-  }
-}
-
 export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'infinite-reader: locale')
   const t = ctx.locale.bind(NS)
-
-  let pendingSidebarBookUrl: string | null = null
-  const pendingListeners = new Set<(url: string) => void>()
-
-  const pushSidebarBookUrl = (bookId: string) => {
-    const url = `/api/infinite-reader/app/book/${encodeURIComponent(bookId)}`
-    pendingSidebarBookUrl = url
-    for (const listener of pendingListeners) listener(url)
-  }
-
-  const consumePendingSidebarBookUrl = (): string | null => {
-    const next = pendingSidebarBookUrl
-    pendingSidebarBookUrl = null
-    return next
-  }
 
   const openInSidebar = () => {
     const sidebarRight = ctx.get('sidebarRight') as MaybeSidebarRight | undefined
     sidebarRight?.openTab?.(RIGHT_TAB_KIND)
   }
 
+  const openSession = (sessionId: string) => {
+    const uiWorkspace = ctx.get('uiWorkspace') as MaybeUiWorkspace | undefined
+    uiWorkspace?.openSession?.(sessionId)
+  }
+
+  const isSessionOnScreen = (sessionId: string): boolean => {
+    const layout = ctx.get('layout') as MaybeLayout | undefined
+    const sidebarRight = ctx.get('sidebarRight') as MaybeSidebarRight | undefined
+    const activePanelId = layout?.panelInfo?.getSnapshot?.().activePanelId
+    if (activePanelId !== null && activePanelId !== undefined) return false
+    return sidebarRight?.mounted?.getSnapshot?.() === sessionId
+  }
+
   const handleHandoverAsk = async (
     payload: HandoverAskEvent,
-    options: { fromMainPanel: boolean },
-  ): Promise<{ response: HandoverAskResponse; promptError?: string }> => {
+  ): Promise<HandoverAskResult> => {
     const response = await readerClientApi.handoverAsk({
       bookId: payload.bookId,
       bookTitle: payload.bookTitle,
       author: payload.author ?? null,
     })
 
-    const uiWorkspace = ctx.get('uiWorkspace') as MaybeUiWorkspace | undefined
-    const sidebarRight = ctx.get('sidebarRight') as MaybeSidebarRight | undefined
     const sessions = ctx.get('sessions') as MaybeSessions | undefined
-
-    if (options.fromMainPanel) {
-      pushSidebarBookUrl(payload.bookId)
-    }
-
-    uiWorkspace?.openSession?.(response.sessionId)
-
-    if (options.fromMainPanel) {
-      openSidebarTabWithRetry(sidebarRight, response.sessionId, RIGHT_TAB_KIND)
-    }
-
+    // Keep the user's current reading page, selection, and question untouched:
+    // submit directly into the book's native workspace session without forcing a view switch or iframe reload.
+    const alreadyOpen = isSessionOnScreen(response.sessionId)
     const promptText = formatHandoverPrompt(payload)
     let promptError: string | undefined
     try {
@@ -212,7 +165,7 @@ export function apply(ctx: ClientContext): void {
         })
       } else {
         const conversation = ctx.get('conversation') as MaybeConversation | undefined
-        if (conversation?.send) {
+        if (conversation?.send && alreadyOpen) {
           await conversation.send(promptText)
         } else {
           promptError = 'DSH session prompt API is unavailable.'
@@ -222,7 +175,7 @@ export function apply(ctx: ClientContext): void {
       promptError = err instanceof Error ? err.message : String(err)
     }
 
-    return { response, ...(promptError ? { promptError } : {}) }
+    return { response, alreadyOpen, ...(promptError ? { promptError } : {}) }
   }
 
   function MainPanel({ t: slotT }: LocalizedProps) {
@@ -231,26 +184,13 @@ export function apply(ctx: ClientContext): void {
         compact={false}
         t={makeTranslate(slotT)}
         onOpenInSidebar={ctx.get('sidebarRight') ? openInSidebar : undefined}
-        onHandoverAsk={(payload) => handleHandoverAsk(payload, { fromMainPanel: true })}
+        onOpenSession={ctx.get('uiWorkspace') ? openSession : undefined}
+        onHandoverAsk={handleHandoverAsk}
       />
     )
   }
 
   function SidebarTabBody({ t: slotT, inputActions }: MaybeChatProps) {
-    const [initialUrl] = useState<string>(() => consumePendingSidebarBookUrl() ?? '/api/infinite-reader/app/shelf')
-    const [overrideUrl, setOverrideUrl] = useState<string | null>(null)
-
-    useEffect(() => {
-      const listener = (url: string) => {
-        pendingSidebarBookUrl = null
-        setOverrideUrl(url)
-      }
-      pendingListeners.add(listener)
-      return () => {
-        pendingListeners.delete(listener)
-      }
-    }, [])
-
     const onQuoteInChat = inputActions?.insertQuote
       ? (text: string, label: string) => {
           try {
@@ -264,10 +204,10 @@ export function apply(ctx: ClientContext): void {
     return (
       <ReaderPanel
         compact
-        initialAppUrl={overrideUrl ?? initialUrl}
         t={makeTranslate(slotT)}
+        onOpenSession={ctx.get('uiWorkspace') ? openSession : undefined}
         onQuoteInChat={onQuoteInChat}
-        onHandoverAsk={(payload) => handleHandoverAsk(payload, { fromMainPanel: false })}
+        onHandoverAsk={handleHandoverAsk}
       />
     )
   }

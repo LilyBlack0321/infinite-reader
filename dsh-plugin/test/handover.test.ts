@@ -99,11 +99,11 @@ function makeMockClient(opts: {
 }
 
 test('formatBookSessionTitle sanitizes whitespace and clamps length', () => {
-  assert.equal(formatBookSessionTitle('  Alice\n in   Wonderland  '), '《Alice in Wonderland》· 伴读')
+  assert.equal(formatBookSessionTitle('  Alice\n in   Wonderland  '), 'Alice in Wonderland')
   const long = formatBookSessionTitle('A'.repeat(120))
   assert.ok(long.length <= 60)
-  assert.ok(long.startsWith('《') && long.endsWith('…》· 伴读'))
-  assert.equal(formatBookSessionTitle('   '), '《Infinite Reader》· 伴读')
+  assert.ok(long.endsWith('…'))
+  assert.equal(formatBookSessionTitle('   '), 'Infinite Reader')
 })
 
 test('buildNativeHandoverSeed passes strict DSH v4 checkSessionLog validation', () => {
@@ -473,5 +473,121 @@ test('extractSyncMessageFromEvent and session/event listener mirror only new DSH
     assert.equal(syncedEvents[0]!.userId, 'u1')
     assert.equal(syncedEvents[0]!.bookId, 'book-sync')
     assert.equal(syncedEvents[0]!.origin, 'https://ereader.space')
+  })
+})
+
+test('SessionHandoverManager auto-creates and reuses the Infinite Reader workspace', async () => {
+  await withTempDir(async (root) => {
+    const stateDir = path.join(root, 'state')
+    const otherWsDir = path.join(root, 'other')
+    await fs.mkdir(otherWsDir, { recursive: true })
+    const workspaces: Array<{ id: string; title: string; path: string; attachSession: (sid: string) => Promise<void> }> = [
+      { id: 'ws-other', title: 'Coding', path: otherWsDir, async attachSession() { throw new Error('must not attach to Coding workspace') } },
+    ]
+    const attached: Array<{ ws: string; sid: string; cwd: string }> = []
+    let createCalls = 0
+    let lastCwd = ''
+    let lastTitle = ''
+
+    const services: Record<string, unknown> = {
+      sessionData: {
+        async create(_id: string, meta: { cwd: string }, opts: { seed: Array<{ type: string; data?: { title?: string } }> }) {
+          lastCwd = meta.cwd
+          const titleEv = opts.seed.find((e) => e.type === 'session/title')
+          lastTitle = titleEv?.data?.title ?? ''
+          return { async flush() {}, async close() {} }
+        },
+      },
+      sessionController: {
+        async resolveAgent() {
+          return { agent: {} }
+        },
+      },
+      workspaceRegistry: {
+        archivedSessionIds: [],
+        list: () => workspaces,
+        async create(dir: string, title?: string) {
+          createCalls += 1
+          const ws = {
+            id: `ws-ir-${createCalls}`,
+            title: title ?? '',
+            path: dir,
+            async attachSession(sid: string) {
+              attached.push({ ws: ws.id, sid, cwd: lastCwd })
+            },
+          }
+          workspaces.unshift(ws)
+          return ws
+        },
+      },
+    }
+    const client = {
+      config: { baseUrl: 'https://ereader.space' },
+      requestJson: async () => ({ messages: [] }),
+      readGrant: async () => ({ userId: 'u1' }),
+    } as unknown as InfiniteReaderClient
+    const ctx = { get: (name: string) => services[name] } as unknown as Context
+
+    const mgr = new SessionHandoverManager({ ctx, client, stateDir })
+    const first = await mgr.handoverBook('u1', { bookId: 'book-1', bookTitle: 'Burning Oceans' })
+    const second = await mgr.handoverBook('u1', { bookId: 'book-2', bookTitle: 'Dune' })
+
+    assert.equal(createCalls, 1)
+    assert.equal(workspaces[0]!.title, 'Infinite Reader')
+    assert.equal(first.title, 'Burning Oceans')
+    assert.equal(second.title, 'Dune')
+    assert.equal(lastTitle, 'Dune')
+    assert.equal(attached.length, 2)
+    assert.equal(attached[0]!.ws, 'ws-ir-1')
+    assert.equal(attached[1]!.ws, 'ws-ir-1')
+    assert.equal(attached[0]!.cwd, attached[1]!.cwd)
+  })
+})
+
+test('SessionHandoverManager falls back to workspace.path on DSH 0.3 hosts without environments.mainDirectory', async () => {
+  await withTempDir(async (root) => {
+    const stateDir = path.join(root, 'state')
+    const wsDir = path.join(root, 'ws')
+    await fs.mkdir(wsDir, { recursive: true })
+    const realWsDir = await fs.realpath(wsDir)
+
+    let createdCwd = ''
+    let attached = false
+    const services: Record<string, unknown> = {
+      sessionData: {
+        async create(_id: string, meta: { cwd: string }) {
+          createdCwd = meta.cwd
+          return { async flush() {}, async close() {} }
+        },
+      },
+      sessionController: {
+        async resolveAgent() {
+          return { agent: {} }
+        },
+      },
+      workspaceRegistry: {
+        archivedSessionIds: [],
+        list: () => [{
+          id: 'ws-03',
+          path: wsDir,
+          async attachSession() {
+            assert.equal(createdCwd, realWsDir)
+            attached = true
+          },
+        }],
+      },
+    }
+    const client = {
+      config: { baseUrl: 'https://ereader.space' },
+      requestJson: async () => ({ messages: [] }),
+      readGrant: async () => ({ userId: 'u1' }),
+    } as unknown as InfiniteReaderClient
+    const ctx = { get: (name: string) => services[name] } as unknown as Context
+
+    const mgr = new SessionHandoverManager({ ctx, client, stateDir })
+    const res = await mgr.handoverBook('u1', { bookId: 'book-03', bookTitle: 'Legacy WS' })
+    assert.equal(createdCwd, realWsDir)
+    assert.equal(attached, true)
+    assert.equal(res.warning, undefined)
   })
 })

@@ -199,6 +199,10 @@
     "正在思考…",
     "Thinking…"
   ],
+  "Sent to DSH workspace session, waiting for reply…": [
+    "已发送至 DSH 工作区会话，等待回复…",
+    "Sent to DSH workspace session, waiting for reply…"
+  ],
   "Could not stop the response. Please try Stop again.": [
     "未能停止回答，请再次点击停止。",
     "Could not stop the response. Please try Stop again."

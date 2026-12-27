@@ -15,13 +15,20 @@ export interface HandoverAskEvent {
   readonly readingPosition?: { readonly chapter: number; readonly start: number; readonly chapterHref?: string; readonly chapterTitle?: string }
 }
 
+export interface HandoverAskResult {
+  readonly response: HandoverAskResponse
+  readonly alreadyOpen?: boolean
+  readonly promptError?: string
+}
+
 export interface ReaderPanelProps {
   readonly compact: boolean
   readonly t: TranslateFn
   readonly initialAppUrl?: string
   readonly onOpenInSidebar?: () => void
+  readonly onOpenSession?: (sessionId: string) => void
   readonly onQuoteInChat?: (text: string, label: string) => boolean
-  readonly onHandoverAsk?: (payload: HandoverAskEvent) => Promise<{ response: HandoverAskResponse; promptError?: string }>
+  readonly onHandoverAsk?: (payload: HandoverAskEvent) => Promise<HandoverAskResult>
 }
 
 const EMBEDDED_APP_URL = '/api/infinite-reader/app/shelf'
@@ -48,11 +55,12 @@ function BrandMark() {
  * Unified Infinite Reader panel used in both the left main slot and the right sidebar tab.
  * Both surfaces render the same full 3D app via the Host's persistent same-origin Bearer proxy.
  */
-export function ReaderPanel({ compact, t, initialAppUrl, onHandoverAsk }: ReaderPanelProps) {
+export function ReaderPanel({ compact, t, initialAppUrl, onOpenSession, onHandoverAsk }: ReaderPanelProps) {
   const [status, setStatus] = useState<PluginStatusResponse | null>(null)
   const [loadingStatus, setLoadingStatus] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [sessionNotice, setSessionNotice] = useState<{ sessionId: string; text: string } | null>(null)
   const appUrl = initialAppUrl || EMBEDDED_APP_URL
 
   const [loginModalOpen, setLoginModalOpen] = useState(false)
@@ -217,6 +225,8 @@ export function ReaderPanel({ compact, t, initialAppUrl, onHandoverAsk }: Reader
     }
     const onMessage = (event: MessageEvent) => {
       if (!allowedOrigins.has(event.origin)) return
+      // Only handle messages posted by THIS panel's iframe; background retained sessions share window.parent.
+      if (!frameRef.current?.contentWindow || event.source !== frameRef.current.contentWindow) return
       const data = event.data as { source?: unknown; type?: unknown; payload?: unknown } | null
       if (!data || data.source !== 'infinite-reader') return
       if (data.type === 'request-login') {
@@ -236,6 +246,7 @@ export function ReaderPanel({ compact, t, initialAppUrl, onHandoverAsk }: Reader
           return
         }
         setError(null)
+        setSessionNotice(null)
         flashNotice(t('handoverInProgress'))
         void onHandoverAsk({
           bookId: payload.bookId.trim(),
@@ -245,20 +256,24 @@ export function ReaderPanel({ compact, t, initialAppUrl, onHandoverAsk }: Reader
           selection: payload.selection,
           context: payload.context,
           readingPosition: payload.readingPosition,
-        }).then(({ response, promptError }) => {
+        }).then(({ response, alreadyOpen, promptError }) => {
           if (promptError) {
             setError(t('handoverPromptFailed', { reason: promptError }))
             return
           }
-          if (response.reused) {
-            flashNotice(t('handoverReused', { title: response.title }))
-          } else if (response.warning?.includes('cloud_history_unavailable')) {
-            flashNotice(t('handoverHistoryWarning'))
-          } else if (response.importedCount > 0) {
-            flashNotice(t('handoverCreated', { title: response.title, count: response.importedCount }))
-          } else {
-            flashNotice(t('handoverCreatedEmpty', { title: response.title }))
+          if (alreadyOpen) {
+            flashNotice(t('handoverSentAlreadyOpen', { title: response.title }))
+            return
           }
+          const text = response.reused
+            ? t('handoverSentInWorkspaceReused', { title: response.title })
+            : response.warning?.includes('cloud_history_unavailable')
+              ? t('handoverHistoryWarning')
+              : response.importedCount > 0
+                ? t('handoverSentInWorkspace', { title: response.title, count: response.importedCount })
+                : t('handoverSentInWorkspaceEmpty', { title: response.title })
+          setNotice(null)
+          setSessionNotice({ sessionId: response.sessionId, text })
         }).catch((err: unknown) => {
           setError(t('handoverFailed', { reason: err instanceof Error ? err.message : String(err) }))
         })
@@ -382,7 +397,35 @@ export function ReaderPanel({ compact, t, initialAppUrl, onHandoverAsk }: Reader
       )}
 
       {error && !loginModalOpen && <div className="ir-error" style={{ margin: '8px 12px 0' }}>{error}</div>}
-      {notice && !loginModalOpen && <div className="ir-notice" style={{ margin: '8px 12px 0' }}>{notice}</div>}
+      {sessionNotice && !loginModalOpen && (
+        <div className="ir-notice ir-notice--action" style={{ margin: '8px 12px 0' }} role="status">
+          <span>{sessionNotice.text}</span>
+          <div className="ir-notice-actions">
+            {onOpenSession && (
+              <button
+                type="button"
+                className="ir-btn ir-btn--sm ir-btn--primary"
+                onClick={() => {
+                  const sid = sessionNotice.sessionId
+                  setSessionNotice(null)
+                  onOpenSession(sid)
+                }}
+              >
+                {t('handoverOpenSession')}
+              </button>
+            )}
+            <button
+              type="button"
+              className="ir-modal-close"
+              aria-label={t('closeModal')}
+              onClick={() => setSessionNotice(null)}
+            >
+              ×
+            </button>
+          </div>
+        </div>
+      )}
+      {notice && !sessionNotice && !loginModalOpen && <div className="ir-notice" style={{ margin: '8px 12px 0' }}>{notice}</div>}
 
       <div className="ir-shelf-embed">
         {!shelfFrameLoaded && (

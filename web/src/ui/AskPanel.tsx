@@ -10,23 +10,13 @@ import { getStorageMode } from '../storage/mode'
 import { useReader, type CurrentBook } from '../store/useReader'
 import { citationLocator, isSameBookCitation } from './citationTarget'
 import { askReadingPosition } from './askReadingPosition'
-import { historyMessagesToUi, isDshChatSyncedEvent, sameAskMessages } from './askHistorySync'
+import { historyMessagesToUi, isDshChatSyncedEvent, sameAskMessages, shouldApplySyncedHistory, type AskMsgSnapshot } from './askHistorySync'
 import { Icon } from './icons'
 import './ask.css'
 
 const AnswerText = lazy(() => import('./AnswerText').then(module => ({ default: module.AnswerText })))
 
-interface Msg {
-  id: string
-  role: 'user' | 'ai'
-  text: string
-  selection?: string
-  streaming?: boolean
-  error?: boolean
-  interrupted?: boolean
-  citations?: Citation[]
-  status?: string
-}
+type Msg = AskMsgSnapshot
 
 const PASSAGE_QUESTIONS = ['Explain this passage', 'What does it mean here?', 'Summarize in one line']
 const BOOK_QUESTIONS = ['What is this book about?', 'What are the key ideas?', 'Introduce the main people and places']
@@ -66,6 +56,7 @@ function BookChat({ current }: { current: CurrentBook }) {
   const [historyAttempt, setHistoryAttempt] = useState(0)
   const historyReqId = useRef(0)
   const wasChatOpen = useRef(false)
+  const handoverBaselineRef = useRef<number | null>(null)
   const silentCtl = useRef<AbortController | null>(null)
   const abort = useRef<AbortController | null>(null)
   const operation = useRef<AskOperation | null>(null)
@@ -129,6 +120,7 @@ function BookChat({ current }: { current: CurrentBook }) {
     const ctl = new AbortController()
     void getAskHistory(current.meta.id, ctl.signal).then((history) => {
       if (ctl.signal.aborted || reqId !== historyReqId.current) return
+      handoverBaselineRef.current = null
       const restored: Msg[] = historyMessagesToUi(history.messages)
       if (history.pending && !restored.some(m => m.id === history.pending!.messageId)) restored.push({ id: history.pending.messageId, role: 'ai', text: '', streaming: true, status: t("Reconnecting…") })
       setMsgs(restored)
@@ -152,6 +144,8 @@ function BookChat({ current }: { current: CurrentBook }) {
     void getAskHistory(current.meta.id, ctl.signal).then((history) => {
       if (ctl.signal.aborted || reqId !== historyReqId.current || abort.current) return
       const restored: Msg[] = historyMessagesToUi(history.messages)
+      if (!shouldApplySyncedHistory(restored.length, handoverBaselineRef.current)) return
+      handoverBaselineRef.current = null
       setMsgs((prev) => {
         if (prev.some((m) => m.streaming)) return prev
         return sameAskMessages(prev, restored) ? prev : restored
@@ -238,8 +232,21 @@ function BookChat({ current }: { current: CurrentBook }) {
     if (aiLocked) { openBilling({ tab: 'plans' }); return }
     const request = buildRequest(question)
     if (handoverAsk) {
+      followBottom.current = true
       setQ('')
-      collapse()
+      // Keep the popup and selected passage visible so the user never loses context
+      // while DSH executes the turn inside the book's native workspace session.
+      setMsgs((prev) => {
+        if (handoverBaselineRef.current === null) {
+          handoverBaselineRef.current = prev.filter((m) => !m.handoverPending).length
+        }
+        const cleaned = prev.filter((m) => !(m.handoverPending && m.role === 'ai'))
+        return [
+          ...cleaned,
+          { id: `handover-u-${crypto.randomUUID()}`, role: 'user', text: question, selection: passage?.text, handoverPending: true },
+          { id: `handover-s-${crypto.randomUUID()}`, role: 'ai', text: '', status: t('Sent to DSH workspace session, waiting for reply…'), handoverPending: true },
+        ]
+      })
       await flushStorage().catch(() => undefined)
       requestDshAskHandover({
         bookId: request.bookId,
@@ -346,10 +353,12 @@ function BookChat({ current }: { current: CurrentBook }) {
           <div key={m.id} className={'msg ' + m.role + (m.error ? ' err' : '')}>
             {m.role === 'ai' ? (
               <>
-                {m.streaming && m.status && <span className="ask-thinking" role="status">{t(m.status)}</span>}
-                <Suspense fallback={<p className="ask-thinking">{t("Formatting response…")}</p>}>
-                  <AnswerText streaming={m.streaming} interrupted={m.interrupted} text={m.text} citations={m.citations} book={current} onNavigate={revealPassage} />
-                </Suspense>
+                {(m.streaming || m.handoverPending) && m.status && <span className="ask-thinking" role="status">{t(m.status)}</span>}
+                {(!m.handoverPending || m.text) && (
+                  <Suspense fallback={<p className="ask-thinking">{t("Formatting response…")}</p>}>
+                    <AnswerText streaming={m.streaming} interrupted={m.interrupted} text={m.text} citations={m.citations} book={current} onNavigate={revealPassage} />
+                  </Suspense>
+                )}
                 {m.streaming && <span className="caret" />}
                 {!!m.citations?.length && (
                   <div className="cites">

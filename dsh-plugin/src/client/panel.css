@@ -484,6 +484,21 @@ html[data-platform='darwin'] .ir-root--main .ir-header {
   color: var(--dsw-alias-state-business-primary, #4176e6);
 }
 
+.ir-notice--action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ir-notice-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
 .ir-row {
   display: flex;
   align-items: center;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { historyMessagesToUi, isDshChatSyncedEvent, sameAskMessages } from './askHistorySync.ts'
+import { historyMessagesToUi, isDshChatSyncedEvent, sameAskMessages, shouldApplySyncedHistory } from './askHistorySync.ts'
 
 test('historyMessagesToUi maps cloud roles and compares snapshots accurately', () => {
   const base = historyMessagesToUi([
@@ -29,4 +29,11 @@ test('isDshChatSyncedEvent matches only the active book from the hosting DSH fra
   assert.equal(isDshChatSyncedEvent({ source: 'infinite-reader', type: 'chat-synced', bookId: 'b1' }, 'b1'), false)
   assert.equal(isDshChatSyncedEvent({ source: 'infinite-reader-host', type: 'other', bookId: 'b1' }, 'b1'), false)
   assert.equal(isDshChatSyncedEvent(null, 'b1'), false)
+})
+
+test('shouldApplySyncedHistory keeps optimistic handover prompt until D1 advances past baseline', () => {
+  assert.equal(shouldApplySyncedHistory(2, null), true)
+  assert.equal(shouldApplySyncedHistory(2, 2), false)
+  assert.equal(shouldApplySyncedHistory(1, 2), false)
+  assert.equal(shouldApplySyncedHistory(3, 2), true)
 })

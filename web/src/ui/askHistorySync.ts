@@ -6,6 +6,7 @@ export interface AskMsgSnapshot {
   text: string
   selection?: string
   streaming?: boolean
+  handoverPending?: boolean
   error?: boolean
   interrupted?: boolean
   citations?: Citation[]
@@ -35,6 +36,7 @@ export function sameAskMessages(a: readonly AskMsgSnapshot[], b: readonly AskMsg
       || Boolean(x.interrupted) !== Boolean(y.interrupted)
       || (x.selection ?? '') !== (y.selection ?? '')
       || Boolean(x.streaming) !== Boolean(y.streaming)
+      || Boolean(x.handoverPending) !== Boolean(y.handoverPending)
       || Boolean(x.error) !== Boolean(y.error)
       || JSON.stringify(x.citations ?? []) !== JSON.stringify(y.citations ?? [])
     ) {
@@ -53,4 +55,16 @@ export function isDshChatSyncedEvent(
   if (ev.source !== 'infinite-reader-host' || ev.type !== 'chat-synced') return false
   if (typeof ev.bookId !== 'string' || !ev.bookId) return false
   return ev.bookId === currentBookId
+}
+
+/**
+ * Avoid clearing an optimistic DSH handover question if D1 has not yet committed
+ * the newly sent turn when a silent refresh runs.
+ */
+export function shouldApplySyncedHistory(
+  restoredCount: number,
+  handoverBaseline: number | null,
+): boolean {
+  if (handoverBaseline === null) return true
+  return restoredCount > handoverBaseline
 }
