@@ -58,6 +58,7 @@ export function assetUrl(path: string): string {
   const raw = getIrAppConfig().assetBase
   if (!raw) return path
   const base = trimTrailingSlash(raw)
+  if (!path) return base
   return `${base}${path.startsWith('/') ? path : `/${path}`}`
 }
 
