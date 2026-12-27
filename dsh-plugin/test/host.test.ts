@@ -347,4 +347,72 @@ describe('web proxy and DSH tool registration', () => {
     dispose()
     assert.equal(tools.length, 0)
   })
+
+  it('streams chat-synced SSE events only for the authenticated user and origin, and cleans up on dispose', async () => {
+    const token = 'd'.repeat(43)
+    const creds = makeMemoryCredentials()
+    let registeredRoute: { handler(req: IncomingMessage, res: ServerResponse): Promise<void> } | undefined
+    const client = new InfiniteReaderClient({
+      config: resolvePluginConfig({ baseUrl: 'https://ereader.space' }),
+      credentials: creds as never,
+    })
+    const fakeCtx = {
+      webServer: {
+        register(route: { handler(req: IncomingMessage, res: ServerResponse): Promise<void> }) {
+          registeredRoute = route
+          return () => {}
+        },
+      },
+    }
+    let emit: ((ev: { origin: string; userId: string; bookId: string; syncedAt: number }) => void) | undefined
+    let unsubscribed = false
+    const fakeHandover = {
+      onChatSynced(listener: (ev: { origin: string; userId: string; bookId: string; syncedAt: number }) => void) {
+        emit = listener
+        return () => {
+          unsubscribed = true
+          emit = undefined
+        }
+      },
+    }
+    const dispose = registerWebProxy(fakeCtx as never, client, globalThis.fetch, undefined, fakeHandover as never)
+
+    // Unauthenticated requests are rejected.
+    const unauth = makeFakeRes()
+    await registeredRoute!.handler(makeFakeReq('GET', '/api/infinite-reader/_events'), unauth.res)
+    assert.equal(unauth.read().statusCode, 401)
+
+    await client.saveGrant({
+      baseUrl: 'https://ereader.space',
+      token,
+      userId: 'u-sse',
+      email: 'sse@example.com',
+      name: null,
+      avatarUrl: null,
+      expiresAt: Date.now() + 3600_000,
+      savedAt: Date.now(),
+    })
+
+    const sse = makeFakeRes()
+    await registeredRoute!.handler(makeFakeReq('GET', '/api/infinite-reader/_events'), sse.res)
+    assert.equal(sse.read().statusCode, 200)
+    assert.equal(sse.read().headers['content-type'], 'text/event-stream; charset=utf-8')
+    assert.ok(sse.read().text.includes(': connected'))
+
+    // Other users and origins must be filtered out.
+    emit?.({ origin: 'https://ereader.space', userId: 'other-user', bookId: 'b-other', syncedAt: 100 })
+    emit?.({ origin: 'https://other.example', userId: 'u-sse', bookId: 'b-origin', syncedAt: 101 })
+    emit?.({ origin: 'https://ereader.space', userId: 'u-sse', bookId: 'b-mine', syncedAt: 102 })
+
+    const text = sse.read().text
+    assert.ok(!text.includes('b-other'))
+    assert.ok(!text.includes('b-origin'))
+    assert.ok(text.includes('event: chat-synced'))
+    assert.ok(text.includes('"bookId":"b-mine"'))
+    assert.equal(sse.read().ended, false)
+
+    dispose()
+    assert.equal(unsubscribed, true)
+    assert.equal(sse.read().ended, true)
+  })
 })

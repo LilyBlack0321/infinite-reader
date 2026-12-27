@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
-import type { CacheStatusResponse, HandoverAskResponse, PluginStatusResponse } from '../types.ts'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { PROXY_PREFIX, type CacheStatusResponse, type HandoverAskResponse, type PluginStatusResponse } from '../types.ts'
 import { ProxyApiError, readerClientApi } from './api.ts'
 import type { InfiniteReaderLocaleKey } from './locales.ts'
 
@@ -61,6 +61,7 @@ export function ReaderPanel({ compact, t, initialAppUrl, onHandoverAsk }: Reader
   const [cacheBusy, setCacheBusy] = useState(false)
   const [shelfFrameLoaded, setShelfFrameLoaded] = useState(false)
   const [frameKey, setFrameKey] = useState(0)
+  const frameRef = useRef<HTMLIFrameElement | null>(null)
 
   const [email, setEmail] = useState('')
   const [code, setCode] = useState('')
@@ -268,6 +269,28 @@ export function ReaderPanel({ compact, t, initialAppUrl, onHandoverAsk }: Reader
   }, [baseUrl, flashNotice, onHandoverAsk, onSignOut, status?.connected, t])
 
   useEffect(() => {
+    if (!status?.connected || typeof EventSource === 'undefined') return
+    const es = new EventSource(`${PROXY_PREFIX}/_events`)
+    const onChatSynced = (event: MessageEvent) => {
+      try {
+        const parsed = JSON.parse(String(event.data)) as { bookId?: unknown } | null
+        if (!parsed || typeof parsed.bookId !== 'string' || !parsed.bookId) return
+        frameRef.current?.contentWindow?.postMessage(
+          { source: 'infinite-reader-host', type: 'chat-synced', bookId: parsed.bookId },
+          window.location.origin,
+        )
+      } catch {
+        /* ignore malformed event */
+      }
+    }
+    es.addEventListener('chat-synced', onChatSynced)
+    return () => {
+      es.removeEventListener('chat-synced', onChatSynced)
+      es.close()
+    }
+  }, [status?.connected])
+
+  useEffect(() => {
     if (!loginModalOpen) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setLoginModalOpen(false)
@@ -366,6 +389,7 @@ export function ReaderPanel({ compact, t, initialAppUrl, onHandoverAsk }: Reader
           <div className="ir-shelf-embed-loading">{t('loadingShelf')}</div>
         )}
         <iframe
+          ref={frameRef}
           key={frameKey}
           className="ir-shelf-frame"
           src={appUrl}

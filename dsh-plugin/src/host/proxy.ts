@@ -18,6 +18,7 @@ import { matchLocalAiRoute, type LocalAiRunner } from './localAi.ts'
 
 const MAX_CONTROL_BODY_BYTES = 16 * 1024
 const MAX_LOCAL_AI_BODY_BYTES = 64 * 1024
+const SSE_KEEPALIVE_MS = 25_000
 const ASSET_ROOTS = ['assets/', 'atlas/', 'pdfjs/', 'fonts/', 'samples/', 'pwa/'] as const
 const EXACT_ASSETS = new Set(['favicon.svg', 'manifest.webmanifest'])
 const FORWARD_REQUEST_HEADERS = [
@@ -318,7 +319,8 @@ export function registerWebProxy(
   handover?: SessionHandoverManager,
   localAi?: LocalAiRunner,
 ): () => void {
-  return ctx.webServer.register({
+  const closeSseStreams = new Set<() => void>()
+  const disposeRoute = ctx.webServer.register({
     kind: 'prefix',
     path: PROXY_PREFIX,
     auth: 'required',
@@ -382,6 +384,48 @@ export function registerWebProxy(
             return
           }
           sendJson(res, 200, await cache.clear())
+          return
+        }
+        if (subpath === '/_events' && method === 'GET') {
+          const grant = await client.readGrant()
+          if (!grant) {
+            sendJson(res, 401, { error: { code: 'unauthorized', message: 'Please sign in to Infinite Reader first.' } })
+            return
+          }
+          res.writeHead(200, {
+            'content-type': 'text/event-stream; charset=utf-8',
+            'cache-control': 'no-cache, no-store, must-revalidate',
+            connection: 'keep-alive',
+            'x-accel-buffering': 'no',
+            'x-content-type-options': 'nosniff',
+          })
+          ;(res as ServerResponse & { flushHeaders?: () => void }).flushHeaders?.()
+          res.write(': connected\n\n')
+          let closed = false
+          const streamOrigin = client.config.baseUrl
+          const streamUserId = grant.userId
+          const unsubscribe = handover?.onChatSynced((event) => {
+            if (closed || res.writableEnded) return
+            if (event.origin !== streamOrigin || event.userId !== streamUserId) return
+            const data = JSON.stringify({ bookId: event.bookId, syncedAt: event.syncedAt })
+            res.write(`event: chat-synced\ndata: ${data}\n\n`)
+          })
+          const pingTimer = setInterval(() => {
+            if (closed || res.writableEnded) return
+            res.write(': ping\n\n')
+          }, SSE_KEEPALIVE_MS)
+          if (typeof pingTimer.unref === 'function') pingTimer.unref()
+          const cleanup = () => {
+            if (closed) return
+            closed = true
+            clearInterval(pingTimer)
+            unsubscribe?.()
+            closeSseStreams.delete(cleanup)
+            if (!res.writableEnded) res.end()
+          }
+          closeSseStreams.add(cleanup)
+          req.once?.('close', cleanup)
+          res.once('close', cleanup)
           return
         }
         if (subpath === '/_handover' && method === 'POST') {
@@ -713,6 +757,10 @@ export function registerWebProxy(
       }
     },
   })
+  return () => {
+    for (const close of [...closeSseStreams]) close()
+    disposeRoute()
+  }
 }
 
 function forwardHeadersFromReq(req: IncomingMessage, bearerToken: string | undefined): Headers {

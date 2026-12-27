@@ -19,6 +19,13 @@ const SYNC_DEBOUNCE_MS = 350
 const SYNC_BATCH_SIZE = 50
 const HANDOVER_CONTEXT_PREFIX = '[Infinite Reader 伴读上下文]\n'
 
+export interface ChatSyncedEvent {
+  readonly origin: string
+  readonly userId: string
+  readonly bookId: string
+  readonly syncedAt: number
+}
+
 export interface SyncChatMessage {
   readonly id: string
   readonly role: 'user' | 'assistant'
@@ -440,6 +447,7 @@ export class SessionHandoverManager {
   private readonly pendingSync = new Map<string, Map<string, SyncChatMessage>>()
   private readonly syncTimers = new Map<string, ReturnType<typeof setTimeout>>()
   private readonly syncInFlight = new Map<string, Promise<void>>()
+  private readonly syncListeners = new Set<(event: ChatSyncedEvent) => void>()
   private readonly backfilled = new Set<string>()
   private reverseLoaded = false
   private writeChain: Promise<void> = Promise.resolve()
@@ -464,6 +472,23 @@ export class SessionHandoverManager {
     const sessionData = this.getService<MinimalSessionDataService>('sessionData')
     const sessionController = this.getService<MinimalSessionController>('sessionController')
     return Boolean(sessionData && sessionController)
+  }
+
+  onChatSynced(listener: (event: ChatSyncedEvent) => void): () => void {
+    this.syncListeners.add(listener)
+    return () => {
+      this.syncListeners.delete(listener)
+    }
+  }
+
+  private emitChatSynced(event: ChatSyncedEvent): void {
+    for (const listener of this.syncListeners) {
+      try {
+        listener(event)
+      } catch {
+        /* ignore subscriber errors so sync never breaks */
+      }
+    }
   }
 
   private mappingKey(origin: string, userId: string, bookId: string): string {
@@ -562,7 +587,7 @@ export class SessionHandoverManager {
       }
       const batch = [...bucket.values()].sort((a, b) => a.createdAt - b.createdAt).slice(0, SYNC_BATCH_SIZE)
       try {
-        await this.client.requestJson<{ ok: true; synced: number }>(
+        const res = await this.client.requestJson<{ ok: true; synced?: number }>(
           `/api/books/${encodeURIComponent(bookId)}/chat/sync`,
           {
             method: 'POST',
@@ -573,6 +598,9 @@ export class SessionHandoverManager {
         for (const msg of batch) bucket.delete(msg.id)
         if (bucket.size === 0) this.pendingSync.delete(mapKey)
         else this.scheduleImmediateFlush(mapKey, origin, userId, bookId)
+        if (batch.length > 0 && (res?.synced ?? batch.length) > 0) {
+          this.emitChatSynced({ origin, userId, bookId, syncedAt: Date.now() })
+        }
       } catch {
         /* best effort: keep DSH conversation unaffected when offline or server unavailable */
       }

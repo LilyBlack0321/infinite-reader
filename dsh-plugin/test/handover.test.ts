@@ -405,6 +405,8 @@ test('extractSyncMessageFromEvent and session/event listener mirror only new DSH
     } as unknown as Context
 
     const mgr = new SessionHandoverManager({ ctx, client, stateDir })
+    const syncedEvents: Array<{ origin: string; userId: string; bookId: string; syncedAt: number }> = []
+    const offSynced = mgr.onChatSynced((ev) => syncedEvents.push(ev))
     const dispose = mgr.attachSessionSyncListener()
     const created = await mgr.handoverBook('u1', { bookId: 'book-sync', bookTitle: 'Dune' })
 
@@ -456,6 +458,7 @@ test('extractSyncMessageFromEvent and session/event listener mirror only new DSH
     })
 
     await mgr.flushPendingSync()
+    offSynced()
     dispose()
 
     assert.equal(syncCalls.length, 1)
@@ -466,5 +469,9 @@ test('extractSyncMessageFromEvent and session/event listener mirror only new DSH
     assert.equal(syncCalls[0]!.body.messages[1]!.role, 'assistant')
     assert.equal(syncCalls[0]!.body.messages[1]!.content, '新的回答')
     assert.equal(syncCalls[0]!.body.messages[1]!.model, 'minimax-m4')
+    assert.equal(syncedEvents.length, 1)
+    assert.equal(syncedEvents[0]!.userId, 'u1')
+    assert.equal(syncedEvents[0]!.bookId, 'book-sync')
+    assert.equal(syncedEvents[0]!.origin, 'https://ereader.space')
   })
 })

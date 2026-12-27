@@ -1,7 +1,7 @@
 import { t } from '../i18n'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { askClient, getAskHistory, type AskRequest, type AskOperation, type AskEvent, type Citation, type BookCitation } from '../api/ask'
-import { isDshAskHandoverEnabled, requestDshAskHandover } from '../embed'
+import { isDshAskHandoverEnabled, isDshSameOriginEmbedded, requestDshAskHandover } from '../embed'
 import { webSourceUrl } from '../../../shared/citations'
 import type { Locator } from '../book/annotations'
 import { pathForCrossBookCitation, validatePassage } from '../route/passage'
@@ -10,6 +10,7 @@ import { getStorageMode } from '../storage/mode'
 import { useReader, type CurrentBook } from '../store/useReader'
 import { citationLocator, isSameBookCitation } from './citationTarget'
 import { askReadingPosition } from './askReadingPosition'
+import { historyMessagesToUi, isDshChatSyncedEvent, sameAskMessages } from './askHistorySync'
 import { Icon } from './icons'
 import './ask.css'
 
@@ -63,6 +64,9 @@ function BookChat({ current }: { current: CurrentBook }) {
   const [historyStatus, setHistoryStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const composerReady = handoverAsk || historyStatus === 'ready'
   const [historyAttempt, setHistoryAttempt] = useState(0)
+  const historyReqId = useRef(0)
+  const wasChatOpen = useRef(false)
+  const silentCtl = useRef<AbortController | null>(null)
   const abort = useRef<AbortController | null>(null)
   const operation = useRef<AskOperation | null>(null)
   const scroller = useRef<HTMLDivElement>(null)
@@ -121,10 +125,11 @@ function BookChat({ current }: { current: CurrentBook }) {
 
   useEffect(() => {
     if (!canAsk) return
+    const reqId = ++historyReqId.current
     const ctl = new AbortController()
     void getAskHistory(current.meta.id, ctl.signal).then((history) => {
-      if (ctl.signal.aborted) return
-      const restored: Msg[] = history.messages.map((m) => ({ id: m.id, role: m.role === 'assistant' ? 'ai' : 'user', text: m.content, interrupted: m.interrupted, selection: m.selection?.text, citations: m.citations }))
+      if (ctl.signal.aborted || reqId !== historyReqId.current) return
+      const restored: Msg[] = historyMessagesToUi(history.messages)
       if (history.pending && !restored.some(m => m.id === history.pending!.messageId)) restored.push({ id: history.pending.messageId, role: 'ai', text: '', streaming: true, status: t("Reconnecting…") })
       setMsgs(restored)
       setHistoryStatus('ready')
@@ -133,10 +138,53 @@ function BookChat({ current }: { current: CurrentBook }) {
         void follow(history.pending.messageId, op, signal => askClient.resume(op, signal))
       }
     }).catch(() => {
-      if (!ctl.signal.aborted) setHistoryStatus('error')
+      if (!ctl.signal.aborted && reqId === historyReqId.current) setHistoryStatus('error')
     })
     return () => ctl.abort()
   }, [canAsk, current.meta.id, historyAttempt])
+
+  const refreshHistorySilent = useCallback(() => {
+    if (!canAsk || historyStatus === 'loading' || abort.current) return
+    silentCtl.current?.abort()
+    const ctl = new AbortController()
+    silentCtl.current = ctl
+    const reqId = ++historyReqId.current
+    void getAskHistory(current.meta.id, ctl.signal).then((history) => {
+      if (ctl.signal.aborted || reqId !== historyReqId.current || abort.current) return
+      const restored: Msg[] = historyMessagesToUi(history.messages)
+      setMsgs((prev) => {
+        if (prev.some((m) => m.streaming)) return prev
+        return sameAskMessages(prev, restored) ? prev : restored
+      })
+      setHistoryStatus('ready')
+    }).catch(() => {
+      /* keep currently rendered messages on transient silent-refresh errors */
+    }).finally(() => {
+      if (silentCtl.current === ctl) silentCtl.current = null
+    })
+  }, [canAsk, current.meta.id, historyStatus])
+
+  useEffect(() => () => silentCtl.current?.abort(), [canAsk, current.meta.id])
+
+  // Refresh quietly whenever the panel is reopened so messages synced from DSH Agent (or another tab) appear.
+  useEffect(() => {
+    const isOpen = Boolean(ask && !showLogin && !loading)
+    const reopened = isOpen && !wasChatOpen.current
+    wasChatOpen.current = isOpen
+    if (reopened) refreshHistorySilent()
+  }, [ask, showLogin, loading, refreshHistorySilent])
+
+  // Live update while embedded in DSH when the host finishes mirroring DSH Agent messages into D1.
+  useEffect(() => {
+    if (!canAsk || !isDshSameOriginEmbedded()) return
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin || event.source !== window.parent) return
+      if (!isDshChatSyncedEvent(event.data, current.meta.id)) return
+      refreshHistorySilent()
+    }
+    window.addEventListener('message', onMessage)
+    return () => window.removeEventListener('message', onMessage)
+  }, [canAsk, current.meta.id, refreshHistorySilent])
 
   // Disconnecting the view keeps the durable operation alive; only Stop cancels it.
   useEffect(() => () => abort.current?.abort(), [canAsk])
