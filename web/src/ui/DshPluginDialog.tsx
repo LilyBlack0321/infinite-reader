@@ -6,7 +6,6 @@ import './dsh-plugin.css'
 
 const PLUGIN_TARBALL_PATH = '/downloads/dsh-plugin-infinite-reader.tgz'
 const PLUGIN_TARBALL_URL = `https://ereader.space${PLUGIN_TARBALL_PATH}`
-const PLUGIN_DESKTOP_CMD = `"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add ${PLUGIN_TARBALL_URL}`
 const PLUGIN_WEB_CMD = `dsh plugin --profile web add ${PLUGIN_TARBALL_URL}`
 const PLUGIN_SOURCE_URL = 'https://github.com/dracohu2025-cloud/infinite-reader/tree/main/dsh-plugin'
 
@@ -19,7 +18,7 @@ export function DshPluginDialog({ onClose }: { onClose: () => void }) {
   const [target, setTarget] = useState<InstallTarget>('desktop')
   const [copied, setCopied] = useState(false)
 
-  const installCmd = target === 'desktop' ? PLUGIN_DESKTOP_CMD : PLUGIN_WEB_CMD
+  const copyValue = target === 'desktop' ? PLUGIN_TARBALL_URL : PLUGIN_WEB_CMD
 
   useEffect(() => {
     const el = dialog.current
@@ -41,7 +40,7 @@ export function DshPluginDialog({ onClose }: { onClose: () => void }) {
 
   const copyCommand = async () => {
     try {
-      await navigator.clipboard.writeText(installCmd)
+      await navigator.clipboard.writeText(copyValue)
       setCopied(true)
       if (copyTimer.current !== null) window.clearTimeout(copyTimer.current)
       copyTimer.current = window.setTimeout(() => setCopied(false), 2000)
@@ -113,10 +112,10 @@ export function DshPluginDialog({ onClose }: { onClose: () => void }) {
       </div>
 
       <span className="dsh-dialog-label">
-        {target === 'desktop' ? t("桌面版终端安装（先退出 App）") : t("终端一键安装")}
+        {target === 'desktop' ? t("插件安装包地址") : t("终端一键安装")}
       </span>
       <div className="dsh-dialog-cmd">
-        <code>{installCmd}</code>
+        <code>{copyValue}</code>
         <button type="button" className="dsh-dialog-copy" onClick={() => void copyCommand()}>
           {copied ? <Icon.checkCircle size={14} /> : <Icon.copy size={14} />}
           <span>{copied ? t("已复制") : t("复制")}</span>
@@ -125,9 +124,9 @@ export function DshPluginDialog({ onClose }: { onClose: () => void }) {
 
       {target === 'desktop' ? (
         <ol className="dsh-dialog-steps">
-          <li>{t("先完全退出 DeepSeek Harness 桌面版，再运行上方命令（也可在桌面版「插件」页直接粘贴安装包 URL 安装）。")}</li>
-          <li>{t("重新打开桌面版，在左侧栏「自动化任务」下方或右侧栏标签页指南中打开 Infinite Reader。")}</li>
-          <li>{t("使用邮箱验证码登录并同意服务条款，之后即可在对话中检索书架或引用原文。")}</li>
+          <li>{t("打开 DeepSeek Harness 桌面端「插件 → 添加插件」，粘贴上方安装包地址并点击安装（已预构建，无需额外批准构建脚本）。")}</li>
+          <li>{t("安装后在左侧栏打开 Infinite Reader，使用邮箱验证码登录并同意服务条款；更新时先卸载旧版再重新安装。")}</li>
+          <li>{t("之后即可在对话中检索书架或引用原文；阅读时向 AI 提问会自动归入左侧 Infinite Reader 工作区。")}</li>
         </ol>
       ) : (
         <ol className="dsh-dialog-steps">
