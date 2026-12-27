@@ -6,3 +6,5 @@
         baseUrl: https://ereader.space
         allowLoopbackHttp: false
         requestTimeoutMs: 30000
+        cacheEnabled: true
+        maxCacheMb: 1024

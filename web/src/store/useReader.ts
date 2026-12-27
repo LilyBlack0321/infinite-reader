@@ -11,7 +11,7 @@ import { DEFAULT_NOTE_FONT, noteFontIdOf, type NoteFontId } from '../book/noteFo
 import { readerFontIdOf, quoteFontIdOf, type ReaderFontId, type QuoteFontId } from '../book/fontCatalog'
 import { create } from 'zustand'
 import { ApiError, onBillingError } from '../api/http'
-import { assetUrl, requestDshHostLogin, requestDshHostLogout, stripAppBase, withAppBase } from '../embed'
+import { assetUrl, isDshSameOriginEmbedded, requestDshHostLogin, requestDshHostLogout, stripAppBase, withAppBase } from '../embed'
 import { authApi, type User } from '../api/auth'
 import { billingApi, formatBillingNotice } from '../api/billing'
 import type { BillingStatus } from '../../../shared/billing'
@@ -490,7 +490,7 @@ export const useReader = create<ReaderState>((set, get) => ({
         await get().resolveRoute()
       }
       const cachedUser = loadOfflineUser()
-      if (!isBrowserOnline() && cachedUser) {
+      if (!isBrowserOnline() && !isDshSameOriginEmbedded() && cachedUser) {
         await enterOfflineUser(cachedUser)
         return
       }

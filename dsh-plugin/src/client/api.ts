@@ -3,6 +3,7 @@ import {
   type BookOutlineResponse,
   type BookPassageResponse,
   type BookSearchResponse,
+  type CacheStatusResponse,
   type PluginStatusResponse,
   type ReaderBookItem,
   type ReadingNotesResponse,
@@ -59,6 +60,8 @@ export const readerClientApi = {
       body: JSON.stringify(payload),
     }),
   logout: () => request<PluginStatusResponse>('/_auth/logout', { method: 'POST' }),
+  cacheStatus: () => request<CacheStatusResponse>('/_cache'),
+  clearCache: () => request<CacheStatusResponse>('/_cache/clear', { method: 'POST' }),
   listBooks: (query?: string) => {
     const qs = query?.trim() ? `?query=${encodeURIComponent(query.trim())}` : ''
     return request<{ totalBooks: number; books: ReaderBookItem[] }>(`/api/agent-tools/books${qs}`)

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type {
   BookOutlineResponse,
+  CacheStatusResponse,
   PassageChunk,
   PluginStatusResponse,
   ReaderBookItem,
@@ -28,9 +29,11 @@ export function ReaderPanel({ compact, t, onOpenInSidebar, onQuoteInChat }: Read
 
   // Auth form state
   const [loginModalOpen, setLoginModalOpen] = useState(false)
+  const [cacheOpen, setCacheOpen] = useState(false)
+  const [cacheInfo, setCacheInfo] = useState<CacheStatusResponse | null>(null)
+  const [cacheBusy, setCacheBusy] = useState(false)
   const [shelfFrameLoaded, setShelfFrameLoaded] = useState(false)
   const [frameKey, setFrameKey] = useState(0)
-  const [viewMode, setViewMode] = useState<'reader' | 'companion'>('reader')
   const [email, setEmail] = useState('')
   const [code, setCode] = useState('')
   const [codeSent, setCodeSent] = useState(false)
@@ -267,7 +270,6 @@ export function ReaderPanel({ compact, t, onOpenInSidebar, onQuoteInChat }: Read
       setCodeSent(false)
       if (next.connected) {
         setLoginModalOpen(false)
-        setViewMode('reader')
         setShelfFrameLoaded(false)
         setFrameKey((k) => k + 1)
         await loadBooks()
@@ -293,6 +295,37 @@ export function ReaderPanel({ compact, t, onOpenInSidebar, onQuoteInChat }: Read
       handleApiError(err)
     } finally {
       setAuthBusy(false)
+    }
+  }
+
+  const formatBytes = (bytes: number) => {
+    if (bytes < 1024) return `${bytes} B`
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  }
+
+  const toggleCachePanel = async () => {
+    const next = !cacheOpen
+    setCacheOpen(next)
+    if (next) {
+      try {
+        setCacheInfo(await readerClientApi.cacheStatus())
+      } catch {
+        setCacheInfo(null)
+      }
+    }
+  }
+
+  const onClearCache = async () => {
+    setCacheBusy(true)
+    try {
+      const next = await readerClientApi.clearCache()
+      setCacheInfo(next)
+      flashNotice(t('cacheCleared'))
+    } catch (err) {
+      handleApiError(err)
+    } finally {
+      setCacheBusy(false)
     }
   }
 
@@ -359,57 +392,64 @@ export function ReaderPanel({ compact, t, onOpenInSidebar, onQuoteInChat }: Read
               {t('emailSignInCta')}
             </button>
           )}
-          {!compact && status?.connected && (
-            <div className="ir-mode-switch" role="tablist" aria-label={t('panelTitle')}>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={viewMode === 'reader'}
-                className={viewMode === 'reader' ? 'ir-mode-btn is-active' : 'ir-mode-btn'}
-                onClick={() => setViewMode('reader')}
-              >
-                {t('view3d')}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={viewMode === 'companion'}
-                className={viewMode === 'companion' ? 'ir-mode-btn is-active' : 'ir-mode-btn'}
-                onClick={() => setViewMode('companion')}
-              >
-                {t('viewCompanion')}
-              </button>
-            </div>
-          )}
-          {!compact && onOpenInSidebar && (
-            <button type="button" className="ir-btn ir-btn--sm" onClick={onOpenInSidebar}>
-              {t('openInSidebar')}
+          {!compact && (
+            <button
+              type="button"
+              className="ir-btn ir-btn--sm"
+              aria-expanded={cacheOpen}
+              onClick={() => void toggleCachePanel()}
+            >
+              {t('cacheButton')}
             </button>
           )}
-          <a className="ir-btn ir-btn--sm" href={`${baseUrl}/shelf`} target="_blank" rel="noopener noreferrer">
-            {t('openWeb')}
-          </a>
           {status?.connected && (
+            <button
+              type="button"
+              className="ir-btn ir-btn--sm"
+              onClick={() => {
+                setShelfFrameLoaded(false)
+                setFrameKey((k) => k + 1)
+                void loadStatus()
+              }}
+              disabled={loadingStatus}
+            >
+              {t('refresh')}
+            </button>
+          )}
+        </div>
+      </header>
+
+      {cacheOpen && (
+        <div className="ir-cache-pop" role="dialog" aria-label={t('cacheTitle')}>
+          <div className="ir-row" style={{ justifyContent: 'space-between' }}>
+            <strong>{t('cacheTitle')}</strong>
+            <button type="button" className="ir-modal-close" aria-label={t('closeModal')} onClick={() => setCacheOpen(false)}>×</button>
+          </div>
+          {cacheInfo && !cacheInfo.enabled ? (
+            <p className="ir-muted" style={{ margin: 0 }}>{t('cacheDisabled')}</p>
+          ) : (
             <>
+              <div className="ir-muted">
+                {cacheInfo
+                  ? t('cacheUsage', { used: formatBytes(cacheInfo.totalBytes), limit: formatBytes(cacheInfo.maxBytes) })
+                  : t('loading')}
+              </div>
+              {cacheInfo && (
+                <div className="ir-muted">{t('cacheFiles', { count: cacheInfo.entryCount })}</div>
+              )}
+              <p className="ir-muted" style={{ margin: 0 }}>{t('cacheNote')}</p>
               <button
                 type="button"
                 className="ir-btn ir-btn--sm"
-                onClick={() => {
-                  setShelfFrameLoaded(false)
-                  setFrameKey((k) => k + 1)
-                  void loadStatus()
-                }}
-                disabled={loadingStatus}
+                disabled={cacheBusy || !cacheInfo || cacheInfo.entryCount === 0}
+                onClick={() => void onClearCache()}
               >
-                {t('refresh')}
-              </button>
-              <button type="button" className="ir-btn ir-btn--sm" onClick={() => void onSignOut()} disabled={authBusy}>
-                {t('signOut')}
+                {cacheBusy ? t('cacheClearing') : t('cacheClear')}
               </button>
             </>
           )}
         </div>
-      </header>
+      )}
 
       {error && !loginModalOpen && <div className="ir-error" style={{ margin: '8px 12px 0' }}>{error}</div>}
       {notice && !loginModalOpen && <div className="ir-notice" style={{ margin: '8px 12px 0' }}>{notice}</div>}
@@ -638,7 +678,7 @@ export function ReaderPanel({ compact, t, onOpenInSidebar, onQuoteInChat }: Read
             </div>
           )}
         </>
-      ) : !compact && viewMode === 'reader' ? (
+      ) : !compact ? (
         <div className="ir-shelf-embed">
           {!shelfFrameLoaded && (
             <div className="ir-shelf-embed-loading">{t('loadingShelf')}</div>

@@ -1,3 +1,4 @@
+import { createReadStream } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { Readable } from 'node:stream'
 import type { Context } from '@deepseek-ai/cordis'
@@ -5,6 +6,13 @@ import type {} from '@deepseek-ai/dsh-host-webserver'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { PROXY_PREFIX } from '../types.ts'
 import { InfiniteReaderApiError, type InfiniteReaderClient } from './client.ts'
+import {
+  classifyUserApiCache,
+  isImmutableAssetKey,
+  parseByteRange,
+  type CachedEntry,
+  type PersistentDiskCache,
+} from './diskCache.ts'
 
 const MAX_CONTROL_BODY_BYTES = 16 * 1024
 const ASSET_ROOTS = ['assets/', 'atlas/', 'pdfjs/', 'fonts/', 'samples/', 'pwa/'] as const
@@ -141,10 +149,160 @@ async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknow
   return parsed as Record<string, unknown>
 }
 
+const SHELL_TIMEOUT_MS = 3500
+const AUTH_ME_TIMEOUT_MS = 4000
+const DYNAMIC_API_TIMEOUT_MS = 8000
+const RETRYABLE_UPSTREAM_STATUSES = new Set([502, 503, 504])
+
+function combineTimeout(signal: AbortSignal, timeoutMs: number): AbortSignal {
+  return AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
+}
+
+function collectResponseHeaders(headers: Headers): Record<string, string> {
+  const out: Record<string, string> = {}
+  headers.forEach((value, key) => {
+    const lower = key.toLowerCase()
+    if (!BLOCKED_RESPONSE_HEADERS.has(lower)) out[lower] = value
+  })
+  return out
+}
+
+async function readUpstreamBufferCapped(
+  upstream: Response,
+  maxBytes: number,
+): Promise<{ full: Buffer } | { stream: Readable }> {
+  const declared = Number(upstream.headers.get('content-length'))
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    if (!upstream.body) return { full: Buffer.alloc(0) }
+    return { stream: Readable.fromWeb(upstream.body as Parameters<typeof Readable.fromWeb>[0]) }
+  }
+  if (!upstream.body) return { full: Buffer.alloc(0) }
+  const reader = upstream.body.getReader()
+  const chunks: Buffer[] = []
+  let total = 0
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    const buf = Buffer.from(value)
+    total += buf.byteLength
+    if (total > maxBytes) {
+      const rest = Readable.from(
+        (async function* () {
+          for (const c of chunks) yield c
+          yield buf
+          while (true) {
+            const nxt = await reader.read()
+            if (nxt.done) break
+            yield Buffer.from(nxt.value)
+          }
+        })(),
+      )
+      return { stream: rest }
+    }
+    chunks.push(buf)
+  }
+  return { full: Buffer.concat(chunks) }
+}
+
+async function serveCachedEntry(
+  req: IncomingMessage,
+  res: ServerResponse,
+  entry: CachedEntry,
+  method: string,
+  cacheTag: 'hit' | 'hit-stale' | 'stale-offline',
+): Promise<number> {
+  const ifNoneMatch = typeof req.headers['if-none-match'] === 'string' ? req.headers['if-none-match'] : undefined
+  if (ifNoneMatch && entry.meta.etag && ifNoneMatch === entry.meta.etag) {
+    res.writeHead(304, {
+      etag: entry.meta.etag,
+      'x-content-type-options': 'nosniff',
+      'x-ir-cache': cacheTag,
+    })
+    res.end()
+    return 304
+  }
+
+  const outHeaders: Record<string, string> = {
+    ...entry.meta.headers,
+    'x-content-type-options': 'nosniff',
+    'x-ir-cache': cacheTag,
+    'accept-ranges': 'bytes',
+  }
+  if (cacheTag === 'stale-offline') {
+    outHeaders['cache-control'] = 'no-store'
+  } else if (!outHeaders['cache-control']) {
+    outHeaders['cache-control'] = 'no-cache'
+  }
+
+  const rangeHeader = typeof req.headers.range === 'string' ? req.headers.range : undefined
+  if (rangeHeader && entry.meta.status === 200) {
+    const range = parseByteRange(rangeHeader, entry.meta.size)
+    if (!range) {
+      res.writeHead(416, {
+        'content-range': `bytes */${entry.meta.size}`,
+        'x-content-type-options': 'nosniff',
+        'x-ir-cache': cacheTag,
+      })
+      res.end()
+      return 416
+    }
+    outHeaders['content-range'] = `bytes ${range.start}-${range.end}/${entry.meta.size}`
+    outHeaders['content-length'] = String(range.end - range.start + 1)
+    res.writeHead(206, outHeaders)
+    if (method === 'HEAD') {
+      res.end()
+      return 206
+    }
+    await new Promise<void>((resolve, reject) => {
+      const rs = createReadStream(entry.bodyPath, { start: range.start, end: range.end })
+      rs.on('error', reject)
+      res.on('error', reject)
+      res.on('finish', resolve)
+      rs.pipe(res)
+    })
+    return 206
+  }
+
+  outHeaders['content-length'] = String(entry.meta.size)
+  res.writeHead(entry.meta.status, outHeaders)
+  if (method === 'HEAD' || entry.meta.size === 0) {
+    res.end()
+    return entry.meta.status
+  }
+  await new Promise<void>((resolve, reject) => {
+    const rs = createReadStream(entry.bodyPath)
+    rs.on('error', reject)
+    res.on('error', reject)
+    res.on('finish', resolve)
+    rs.pipe(res)
+  })
+  return entry.meta.status
+}
+
+function writeBufferResponse(
+  res: ServerResponse,
+  status: number,
+  headers: Record<string, string>,
+  body: Buffer,
+  method: string,
+  cacheTag: 'miss' | 'bypass',
+): void {
+  const outHeaders: Record<string, string> = {
+    ...headers,
+    'x-content-type-options': 'nosniff',
+    'x-ir-cache': cacheTag,
+    'content-length': String(body.byteLength),
+  }
+  if (!outHeaders['cache-control']) outHeaders['cache-control'] = 'no-store'
+  res.writeHead(status, outHeaders)
+  res.end(method === 'HEAD' ? undefined : body)
+}
+
 export function registerWebProxy(
   ctx: Context,
   client: InfiniteReaderClient,
   fetchImpl: typeof fetch = globalThis.fetch,
+  cache?: PersistentDiskCache,
 ): () => void {
   return ctx.webServer.register({
     kind: 'prefix',
@@ -196,6 +354,22 @@ export function registerWebProxy(
           sendJson(res, 200, await client.status(abort.signal))
           return
         }
+        if (subpath === '/_cache' && method === 'GET') {
+          if (!cache) {
+            sendJson(res, 200, { enabled: false, totalBytes: 0, assetBytes: 0, userBytes: 0, shellBytes: 0, entryCount: 0, maxBytes: 0 })
+            return
+          }
+          sendJson(res, 200, await cache.stats())
+          return
+        }
+        if (subpath === '/_cache/clear' && method === 'POST') {
+          if (!cache) {
+            sendJson(res, 200, { enabled: false, totalBytes: 0, assetBytes: 0, userBytes: 0, shellBytes: 0, entryCount: 0, maxBytes: 0 })
+            return
+          }
+          sendJson(res, 200, await cache.clear())
+          return
+        }
 
         // ---- Same-origin embedded full 3D SPA shell (/api/infinite-reader/app/*) ----
         if (subpath === '/app' || subpath.startsWith('/app/')) {
@@ -208,36 +382,104 @@ export function registerWebProxy(
             sendJson(res, 400, { error: { code: 'invalid_path', message: 'Invalid app path' } })
             return
           }
-          const upstream = await fetchImpl(`${client.config.baseUrl}/shelf`, {
-            method: 'GET',
-            headers: { accept: 'text/html' },
-            redirect: 'error',
-            signal: abort.signal,
-          })
-          if (!upstream.ok) {
+          try {
+            const upstream = await fetchImpl(`${client.config.baseUrl}/shelf`, {
+              method: 'GET',
+              headers: { accept: 'text/html' },
+              redirect: 'error',
+              signal: cache?.enabled ? combineTimeout(abort.signal, SHELL_TIMEOUT_MS) : abort.signal,
+            })
+            if (upstream.ok) {
+              const html = rewriteAppShellHtml(await upstream.text(), PROXY_PREFIX)
+              await cache?.writeShell(client.config.baseUrl, html).catch(() => undefined)
+              res.writeHead(200, {
+                'content-type': 'text/html; charset=utf-8',
+                'cache-control': 'no-store',
+                'x-content-type-options': 'nosniff',
+                'x-ir-cache': 'miss',
+              })
+              res.end(method === 'HEAD' ? undefined : html)
+              return
+            }
+            if (RETRYABLE_UPSTREAM_STATUSES.has(upstream.status)) {
+              const cachedShell = await cache?.readShell(client.config.baseUrl)
+              if (cachedShell) {
+                await serveCachedEntry(req, res, cachedShell, method, 'stale-offline')
+                return
+              }
+            }
             sendJson(res, upstream.status >= 400 ? upstream.status : 502, {
               error: { code: 'IR_APP_SHELL_FAILED', message: `Failed to load Infinite Reader app (${upstream.status})` },
             })
             return
+          } catch (err) {
+            if (abort.signal.aborted) throw err
+            const cachedShell = await cache?.readShell(client.config.baseUrl)
+            if (cachedShell) {
+              await serveCachedEntry(req, res, cachedShell, method, 'stale-offline')
+              return
+            }
+            throw err
           }
-          const html = rewriteAppShellHtml(await upstream.text(), PROXY_PREFIX)
-          res.writeHead(200, {
-            'content-type': 'text/html; charset=utf-8',
-            'cache-control': 'no-store',
-            'x-content-type-options': 'nosniff',
-          })
-          res.end(method === 'HEAD' ? undefined : html)
-          return
         }
 
-        // ---- Static asset pass-through (assets/atlas/pdfjs/fonts/samples/pwa, unauthenticated) ----
+        // ---- Static asset pass-through with persistent disk cache ----
         const assetPath = resolveAssetTarget(subpath)
         if (assetPath) {
           if (method !== 'GET' && method !== 'HEAD') {
             sendJson(res, 405, { error: { code: 'method_not_allowed', message: 'Method not allowed' } })
             return
           }
-          await pipeUpstream(fetchImpl, `${client.config.baseUrl}${assetPath}${parsed.search}`, undefined, req, res, method, abort.signal)
+          const assetKey = `${assetPath}${parsed.search}`
+          const targetUrl = `${client.config.baseUrl}${assetKey}`
+          if (cache?.enabled && method === 'GET') {
+            const cachedAsset = await cache.readAsset(client.config.baseUrl, assetKey)
+            if (cachedAsset) {
+              const isImm = Boolean(cachedAsset.meta.immutable || isImmutableAssetKey(assetPath, cachedAsset.meta.headers['cache-control']))
+              await serveCachedEntry(req, res, cachedAsset, method, isImm ? 'hit' : 'hit-stale')
+              if (!isImm && cache.shouldRevalidate(`asset:${client.config.baseUrl}:${assetKey}`)) {
+                void revalidateAsset(fetchImpl, cache, client.config.baseUrl, assetKey, targetUrl, cachedAsset.meta.etag)
+              }
+              return
+            }
+          }
+          if (cache?.enabled && method === 'GET' && !req.headers.range) {
+            const upstream = await fetchImpl(targetUrl, {
+              method: 'GET',
+              headers: forwardHeadersFromReq(req, undefined),
+              redirect: 'error',
+              signal: abort.signal,
+            })
+            if (upstream.status === 200) {
+              const outHeaders = collectResponseHeaders(upstream.headers)
+              const read = await readUpstreamBufferCapped(upstream, cache.maxEntryBytes)
+              if ('full' in read) {
+                const immutable = isImmutableAssetKey(assetPath, outHeaders['cache-control'])
+                await cache.writeAsset(client.config.baseUrl, assetKey, {
+                  status: 200,
+                  headers: outHeaders,
+                  ...(outHeaders.etag ? { etag: outHeaders.etag } : {}),
+                  immutable,
+                }, read.full).catch(() => undefined)
+                writeBufferResponse(res, 200, outHeaders, read.full, method, 'miss')
+                return
+              }
+              if (!outHeaders['cache-control']) outHeaders['cache-control'] = 'no-store'
+              outHeaders['x-content-type-options'] = 'nosniff'
+              outHeaders['x-ir-cache'] = 'bypass'
+              res.writeHead(200, outHeaders)
+              await pipeNodeReadable(read.stream, res)
+              return
+            }
+            const outHeaders = collectResponseHeaders(upstream.headers)
+            if (!outHeaders['cache-control']) outHeaders['cache-control'] = 'no-store'
+            outHeaders['x-content-type-options'] = 'nosniff'
+            res.writeHead(upstream.status, outHeaders)
+            if (!upstream.body) { res.end(); return }
+            await pipeNodeReadable(Readable.fromWeb(upstream.body as Parameters<typeof Readable.fromWeb>[0]), res)
+            return
+          }
+          await pipeUpstream(fetchImpl, targetUrl, undefined, req, res, method, abort.signal)
           return
         }
 
@@ -253,9 +495,122 @@ export function registerWebProxy(
             sendJson(res, 401, { error: { code: 'IR_NOT_CONNECTED', message: 'Sign in to Infinite Reader first.' } })
             return
           }
+          const targetUrl = `${client.config.baseUrl}/api/${relApi}${parsed.search}`
+          const apiKey = `${relApi}${parsed.search}`
+          const cacheKind = cache?.enabled && (method === 'GET' || method === 'HEAD') ? classifyUserApiCache(relApi) : null
+
+          if (cache && cacheKind === 'immutable') {
+            const cached = await cache.readUserApi(client.config.baseUrl, grant.userId, apiKey)
+            if (cached) {
+              await serveCachedEntry(req, res, cached, method, 'hit')
+              return
+            }
+            if (method === 'GET' && !req.headers.range) {
+              const upstream = await fetchImpl(targetUrl, {
+                method: 'GET',
+                headers: forwardHeadersFromReq(req, grant.token),
+                redirect: 'error',
+                signal: abort.signal,
+              })
+              if (upstream.status === 401) {
+                await client.revokeGrantIfMatching(grant.token)
+              }
+              if (upstream.status === 200) {
+                const outHeaders = collectResponseHeaders(upstream.headers)
+                const read = await readUpstreamBufferCapped(upstream, cache.maxEntryBytes)
+                if ('full' in read) {
+                  await cache.writeUserApi(client.config.baseUrl, grant.userId, apiKey, {
+                    status: 200,
+                    headers: outHeaders,
+                    ...(outHeaders.etag ? { etag: outHeaders.etag } : {}),
+                    immutable: true,
+                  }, read.full).catch(() => undefined)
+                  writeBufferResponse(res, 200, outHeaders, read.full, method, 'miss')
+                  return
+                }
+                if (!outHeaders['cache-control']) outHeaders['cache-control'] = 'no-store'
+                outHeaders['x-content-type-options'] = 'nosniff'
+                outHeaders['x-ir-cache'] = 'bypass'
+                res.writeHead(200, outHeaders)
+                await pipeNodeReadable(read.stream, res)
+                return
+              }
+              const outHeaders = collectResponseHeaders(upstream.headers)
+              if (!outHeaders['cache-control']) outHeaders['cache-control'] = 'no-store'
+              outHeaders['x-content-type-options'] = 'nosniff'
+              res.writeHead(upstream.status, outHeaders)
+              if (!upstream.body) { res.end(); return }
+              await pipeNodeReadable(Readable.fromWeb(upstream.body as Parameters<typeof Readable.fromWeb>[0]), res)
+              return
+            }
+          }
+
+          if (cache && cacheKind === 'dynamic') {
+            const timeoutMs = relApi.replace(/\/+$/, '') === 'auth/me' ? AUTH_ME_TIMEOUT_MS : DYNAMIC_API_TIMEOUT_MS
+            try {
+              const upstream = await fetchImpl(targetUrl, {
+                method,
+                headers: forwardHeadersFromReq(req, grant.token),
+                redirect: 'error',
+                signal: combineTimeout(abort.signal, timeoutMs),
+              })
+              if (upstream.status === 401) {
+                await client.revokeGrantIfMatching(grant.token)
+                // Never serve cached user data when the server explicitly rejects the session.
+                const outHeaders = collectResponseHeaders(upstream.headers)
+                if (!outHeaders['cache-control']) outHeaders['cache-control'] = 'no-store'
+                outHeaders['x-content-type-options'] = 'nosniff'
+                res.writeHead(401, outHeaders)
+                if (!upstream.body || method === 'HEAD') { res.end(); return }
+                await pipeNodeReadable(Readable.fromWeb(upstream.body as Parameters<typeof Readable.fromWeb>[0]), res)
+                return
+              }
+              if (RETRYABLE_UPSTREAM_STATUSES.has(upstream.status)) {
+                const cached = await cache.readUserApi(client.config.baseUrl, grant.userId, apiKey)
+                if (cached) {
+                  await serveCachedEntry(req, res, cached, method, 'stale-offline')
+                  return
+                }
+              }
+              const outHeaders = collectResponseHeaders(upstream.headers)
+              if (upstream.status === 200 && method === 'GET' && !req.headers.range) {
+                const read = await readUpstreamBufferCapped(upstream, cache.maxEntryBytes)
+                if ('full' in read) {
+                  await cache.writeUserApi(client.config.baseUrl, grant.userId, apiKey, {
+                    status: 200,
+                    headers: outHeaders,
+                    ...(outHeaders.etag ? { etag: outHeaders.etag } : {}),
+                  }, read.full).catch(() => undefined)
+                  writeBufferResponse(res, 200, outHeaders, read.full, method, 'miss')
+                  return
+                }
+                if (!outHeaders['cache-control']) outHeaders['cache-control'] = 'no-store'
+                outHeaders['x-content-type-options'] = 'nosniff'
+                outHeaders['x-ir-cache'] = 'bypass'
+                res.writeHead(200, outHeaders)
+                await pipeNodeReadable(read.stream, res)
+                return
+              }
+              if (!outHeaders['cache-control']) outHeaders['cache-control'] = 'no-store'
+              outHeaders['x-content-type-options'] = 'nosniff'
+              res.writeHead(upstream.status, outHeaders)
+              if (!upstream.body || method === 'HEAD') { res.end(); return }
+              await pipeNodeReadable(Readable.fromWeb(upstream.body as Parameters<typeof Readable.fromWeb>[0]), res)
+              return
+            } catch (err) {
+              if (abort.signal.aborted) throw err
+              const cached = await cache.readUserApi(client.config.baseUrl, grant.userId, apiKey)
+              if (cached) {
+                await serveCachedEntry(req, res, cached, method, 'stale-offline')
+                return
+              }
+              throw err
+            }
+          }
+
           const status = await pipeUpstream(
             fetchImpl,
-            `${client.config.baseUrl}/api/${relApi}${parsed.search}`,
+            targetUrl,
             grant.token,
             req,
             res,
@@ -264,6 +619,8 @@ export function registerWebProxy(
           )
           if (status === 401) {
             await client.revokeGrantIfMatching(grant.token)
+          } else if (cache && status >= 200 && status < 300 && method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') {
+            await cache.invalidateUserMutation(client.config.baseUrl, grant.userId, relApi).catch(() => undefined)
           }
           return
         }
@@ -280,6 +637,59 @@ export function registerWebProxy(
   })
 }
 
+function forwardHeadersFromReq(req: IncomingMessage, bearerToken: string | undefined): Headers {
+  const headers = new Headers()
+  for (const name of FORWARD_REQUEST_HEADERS) {
+    const val = req.headers[name]
+    if (typeof val === 'string') headers.set(name, val)
+    else if (Array.isArray(val) && val.length > 0) headers.set(name, val.join(', '))
+  }
+  if (bearerToken) headers.set('authorization', `Bearer ${bearerToken}`)
+  return headers
+}
+
+async function pipeNodeReadable(readable: Readable, res: ServerResponse): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    readable.on('error', reject)
+    res.on('error', reject)
+    res.on('finish', resolve)
+    readable.pipe(res)
+  })
+}
+
+async function revalidateAsset(
+  fetchImpl: typeof fetch,
+  cache: PersistentDiskCache,
+  origin: string,
+  assetKey: string,
+  targetUrl: string,
+  etag?: string,
+): Promise<void> {
+  try {
+    const headers: Record<string, string> = {}
+    if (etag) headers['if-none-match'] = etag
+    const upstream = await fetchImpl(targetUrl, {
+      method: 'GET',
+      headers,
+      redirect: 'error',
+      signal: AbortSignal.timeout(8000),
+    })
+    if (upstream.status !== 200) return
+    const outHeaders = collectResponseHeaders(upstream.headers)
+    const read = await readUpstreamBufferCapped(upstream, cache.maxEntryBytes)
+    if ('full' in read) {
+      await cache.writeAsset(origin, assetKey, {
+        status: 200,
+        headers: outHeaders,
+        ...(outHeaders.etag ? { etag: outHeaders.etag } : {}),
+        immutable: isImmutableAssetKey(assetKey, outHeaders['cache-control']),
+      }, read.full)
+    }
+  } catch {
+    /* keep existing cached asset on background revalidation failure */
+  }
+}
+
 async function pipeUpstream(
   fetchImpl: typeof fetch,
   targetUrl: string,
@@ -289,13 +699,7 @@ async function pipeUpstream(
   method: string,
   signal: AbortSignal,
 ): Promise<number> {
-  const headers = new Headers()
-  for (const name of FORWARD_REQUEST_HEADERS) {
-    const val = req.headers[name]
-    if (typeof val === 'string') headers.set(name, val)
-    else if (Array.isArray(val) && val.length > 0) headers.set(name, val.join(', '))
-  }
-  if (bearerToken) headers.set('authorization', `Bearer ${bearerToken}`)
+  const headers = forwardHeadersFromReq(req, bearerToken)
 
   const hasBody = method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS'
   const upstream = await fetchImpl(targetUrl, {
@@ -311,25 +715,14 @@ async function pipeUpstream(
       : {}),
   } as RequestInit)
 
-  const outHeaders: Record<string, string> = {
-    'x-content-type-options': 'nosniff',
-  }
-  upstream.headers.forEach((value, key) => {
-    const lower = key.toLowerCase()
-    if (!BLOCKED_RESPONSE_HEADERS.has(lower)) outHeaders[lower] = value
-  })
+  const outHeaders = collectResponseHeaders(upstream.headers)
+  outHeaders['x-content-type-options'] = 'nosniff'
   if (!outHeaders['cache-control']) outHeaders['cache-control'] = 'no-store'
   res.writeHead(upstream.status, outHeaders)
   if (!upstream.body || method === 'HEAD') {
     res.end()
     return upstream.status
   }
-  const readable = Readable.fromWeb(upstream.body as Parameters<typeof Readable.fromWeb>[0])
-  await new Promise<void>((resolve, reject) => {
-    readable.on('error', reject)
-    res.on('error', reject)
-    res.on('finish', resolve)
-    readable.pipe(res)
-  })
+  await pipeNodeReadable(Readable.fromWeb(upstream.body as Parameters<typeof Readable.fromWeb>[0]), res)
   return upstream.status
 }

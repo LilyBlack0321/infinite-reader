@@ -43,9 +43,16 @@ export function resolvePluginConfig(raw: Partial<PluginConfig> | undefined): Plu
   if (!Number.isFinite(timeout) || timeout < 1000 || timeout > 300_000) {
     throw new HarnessError('Infinite Reader requestTimeoutMs must be between 1000 and 300000.', 'INVALID_CONFIG')
   }
+  const cacheEnabled = raw?.cacheEnabled ?? true
+  const maxCacheMb = raw?.maxCacheMb ?? 1024
+  if (!Number.isFinite(maxCacheMb) || maxCacheMb < 64 || maxCacheMb > 10_240) {
+    throw new HarnessError('Infinite Reader maxCacheMb must be between 64 and 10240.', 'INVALID_CONFIG')
+  }
   return {
     baseUrl,
     allowLoopbackHttp,
     requestTimeoutMs: Math.floor(timeout),
+    cacheEnabled: Boolean(cacheEnabled),
+    maxCacheMb: Math.floor(maxCacheMb),
   }
 }

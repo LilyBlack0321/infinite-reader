@@ -43,6 +43,8 @@ dsh plugin --profile web add https://ereader.space/downloads/dsh-plugin-infinite
     baseUrl: https://ereader.space
     allowLoopbackHttp: false
     requestTimeoutMs: 30000
+    cacheEnabled: true
+    maxCacheMb: 1024
 ```
 
 本地调试 `wrangler dev` 时，可将 `baseUrl` 设为 `http://127.0.0.1:8787` 并显式开启 `allowLoopbackHttp: true`。

@@ -3,7 +3,7 @@ import { isCanonicalDocV1 } from '../../../shared/canonicalDoc.ts'
 import { isPdfCropAssetId } from '../../../shared/pdfCrop.ts'
 import type { BookFormat, PdfMeta, PdfProfile, ReadingMode } from '../../../shared/pdfProfile.ts'
 import type { DoubanSummary } from '../../../shared/douban.ts'
-import { apiUrl } from '../embed.ts'
+import { apiUrl, isDshSameOriginEmbedded } from '../embed.ts'
 import { t } from '../i18n/runtime.ts'
 import { getStorageMode } from './mode.ts'
 import { AnnotationSaveStateStore } from './annotationSaveState.ts'
@@ -227,15 +227,17 @@ export async function uploadPdfCover(bookId: string, coverBlob: Blob): Promise<v
   }).catch(() => undefined)
 }
 
+const canReadApi = () => isBrowserOnline() || isDshSameOriginEmbedded()
+
 export async function fetchBookCanonicalDoc(
   bookId: string,
   opts: { userId?: string | null; forceNetwork?: boolean; signal?: AbortSignal } = {},
 ): Promise<CanonicalDocV1 | null> {
   const uid = opts.userId ?? null
-  if (!opts.forceNetwork && uid && !isBrowserOnline()) {
+  if (!opts.forceNetwork && uid && !canReadApi()) {
     return cloudOfflineCache.getCanonicalDoc(uid, bookId)
   }
-  if (isBrowserOnline()) {
+  if (canReadApi()) {
     try {
       const res = await fetch(apiUrl(`/books/${enc(bookId)}/doc`), { credentials: 'include', signal: opts.signal })
       if (res.ok) {
@@ -264,7 +266,7 @@ export async function fetchBookDocAsset(
     const cached = await cloudOfflineCache.getDocAsset(uid, bookId, assetId)
     if (cached) return cached
   }
-  if (!isBrowserOnline()) return null
+  if (!canReadApi()) return null
   try {
     const res = await fetch(apiUrl(`/books/${enc(bookId)}/doc/assets/${enc(assetId)}`), {
       credentials: 'include',
@@ -363,7 +365,7 @@ export class ApiAdapter implements StorageAdapter {
 
   async listBooks() {
     const uid = this.userId
-    if (!isBrowserOnline() && uid && (await this.offlineCache.hasLibrarySnapshot(uid))) {
+    if (!canReadApi() && uid && (await this.offlineCache.hasLibrarySnapshot(uid))) {
       return this.offlineCache.listBooks(uid)
     }
     try {
@@ -407,7 +409,7 @@ export class ApiAdapter implements StorageAdapter {
       const cached = await this.offlineCache.getBookFile(uid, id)
       if (cached) return cached
     }
-    if (!isBrowserOnline()) {
+    if (!canReadApi()) {
       throw new ApiError(0, 'offline_not_cached', t("当前处于离线状态，这本书尚未缓存到本地。"))
     }
     let res: Response
@@ -597,7 +599,7 @@ export class ApiAdapter implements StorageAdapter {
 
   async listAnnotations(bookId: string) {
     const uid = this.userId
-    if (!isBrowserOnline() && uid) {
+    if (!canReadApi() && uid) {
       return this.loadCachedAnnotations(bookId)
     }
     await this.replay(bookId).catch(() => undefined)

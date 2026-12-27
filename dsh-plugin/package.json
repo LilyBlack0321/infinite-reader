@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-infinite-reader",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Connect DeepSeek Harness (Desktop & Web) to Infinite Reader (ereader.space): account-backed tools, authenticated same-origin proxy, left-sidebar reading panel, and right-sidebar companion.",
   "homepage": "https://ereader.space",
   "repository": {

@@ -15,6 +15,20 @@ export interface PluginConfig {
   allowLoopbackHttp: boolean
   /** Request timeout in milliseconds for API and proxy control calls. */
   requestTimeoutMs: number
+  /** Enable persistent Host-side disk caching for offline reading across restarts (default: true). */
+  cacheEnabled: boolean
+  /** Maximum persistent disk cache budget in MiB (default: 1024). */
+  maxCacheMb: number
+}
+
+export interface CacheStatusResponse {
+  readonly enabled: boolean
+  readonly totalBytes: number
+  readonly assetBytes: number
+  readonly userBytes: number
+  readonly shellBytes: number
+  readonly entryCount: number
+  readonly maxBytes: number
 }
 
 export interface StoredAccountGrant {
