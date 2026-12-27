@@ -265,13 +265,15 @@ export function ReaderPanel({ compact, t, initialAppUrl, onOpenSession, onHandov
             flashNotice(t('handoverSentAlreadyOpen', { title: response.title }))
             return
           }
-          const text = response.reused
+          const baseText = response.reused
             ? t('handoverSentInWorkspaceReused', { title: response.title })
             : response.warning?.includes('cloud_history_unavailable')
               ? t('handoverHistoryWarning')
               : response.importedCount > 0
                 ? t('handoverSentInWorkspace', { title: response.title, count: response.importedCount })
                 : t('handoverSentInWorkspaceEmpty', { title: response.title })
+          const wsWarn = response.warning?.split(',').find((w) => w.startsWith('workspace_'))
+          const text = wsWarn ? `${baseText} (${wsWarn})` : baseText
           setNotice(null)
           setSessionNotice({ sessionId: response.sessionId, text })
         }).catch((err: unknown) => {

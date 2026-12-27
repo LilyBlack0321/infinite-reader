@@ -285,7 +285,7 @@ test('SessionHandoverManager degrades gracefully on history failure and rejects 
     const res = await mgr.handoverBook('user-1', { bookId: 'b1', bookTitle: 'Offline Book' })
     assert.equal(res.reused, false)
     assert.equal(res.importedCount, 0)
-    assert.equal(res.warning, 'cloud_history_unavailable')
+    assert.equal(res.warning, 'cloud_history_unavailable,workspace_registry_unavailable')
   })
 })
 
@@ -544,6 +544,93 @@ test('SessionHandoverManager auto-creates and reuses the Infinite Reader workspa
   })
 })
 
+test('SessionHandoverManager creates Infinite Reader workspace and moves reused DSH 0.4 sessions into it', async () => {
+  await withTempDir(async (root) => {
+    const stateDir = path.join(root, 'state')
+    const defaultDir = path.join(root, 'default')
+    await fs.mkdir(defaultDir, { recursive: true })
+    const defaultMembers = new Set<string>()
+    const irMembers = new Set<string>()
+    const envDirs = new Map<string, string>([['env-default', defaultDir]])
+    let irCreated = 0
+
+    const defaultWs = {
+      id: 'ws-default',
+      title: '默认工作区',
+      defaultEnvironmentId: 'env-default',
+      get sessionIds() { return [...defaultMembers] },
+      async attachSession(sid: string) { defaultMembers.add(sid) },
+      async detachSession(sid: string) { defaultMembers.delete(sid) },
+    }
+    const workspaces: Array<typeof defaultWs> = [defaultWs]
+
+    const services: Record<string, unknown> = {
+      sessionData: {
+        async create() { return { async flush() {}, async close() {} } },
+      },
+      sessionController: {
+        async resolveAgent() { return { agent: {} } },
+      },
+      workspaceRegistry: {
+        archivedSessionIds: [],
+        environments: { mainDirectory: (id: string) => envDirs.get(id) ?? defaultDir },
+        list: () => workspaces,
+        resolveBySession: (sid: string) => workspaces.find((w) => w.sessionIds.includes(sid)),
+        async create(dir: string, title?: string) {
+          irCreated += 1
+          const envId = `env-ir-${irCreated}`
+          envDirs.set(envId, dir)
+          const ws = {
+            id: `ws-ir-${irCreated}`,
+            title: title ?? '',
+            defaultEnvironmentId: envId,
+            get sessionIds() { return [...irMembers] },
+            async attachSession(sid: string) { irMembers.add(sid) },
+            async detachSession(sid: string) { irMembers.delete(sid) },
+          }
+          workspaces.unshift(ws)
+          return ws
+        },
+      },
+    }
+    const client = {
+      config: { baseUrl: 'https://ereader.space' },
+      requestJson: async () => ({ messages: [] }),
+      readGrant: async () => ({ userId: 'u1' }),
+    } as unknown as InfiniteReaderClient
+    const ctx = { get: (name: string) => services[name] } as unknown as Context
+
+    // Simulate a legacy mapping pointing to a session living inside 默认工作区.
+    await fs.mkdir(stateDir, { recursive: true })
+    await fs.writeFile(
+      path.join(stateDir, 'sessions.json'),
+      JSON.stringify({
+        version: 1,
+        entries: {
+          'https://ereader.space\0u1\0book-legacy': {
+            sessionId: 'session-legacy-1',
+            bookId: 'book-legacy',
+            bookTitle: '燃烧的大洋',
+            createdAt: 1,
+            updatedAt: 1,
+            importedCount: 0,
+            seededEventCount: 1,
+          },
+        },
+      }),
+    )
+    defaultMembers.add('session-legacy-1')
+
+    const mgr = new SessionHandoverManager({ ctx, client, stateDir })
+    const res = await mgr.handoverBook('u1', { bookId: 'book-legacy', bookTitle: '燃烧的大洋' })
+    assert.equal(res.reused, true)
+    assert.equal(res.warning, undefined)
+    assert.equal(irCreated, 1)
+    assert.equal(defaultMembers.has('session-legacy-1'), false)
+    assert.equal(irMembers.has('session-legacy-1'), true)
+  })
+})
+
 test('SessionHandoverManager falls back to workspace.path on DSH 0.3 hosts without environments.mainDirectory', async () => {
   await withTempDir(async (root) => {
     const stateDir = path.join(root, 'state')
@@ -588,6 +675,6 @@ test('SessionHandoverManager falls back to workspace.path on DSH 0.3 hosts witho
     const res = await mgr.handoverBook('u1', { bookId: 'book-03', bookTitle: 'Legacy WS' })
     assert.equal(createdCwd, realWsDir)
     assert.equal(attached, true)
-    assert.equal(res.warning, undefined)
+    assert.equal(res.warning, 'workspace_create_unavailable')
   })
 })

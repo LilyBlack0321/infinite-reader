@@ -93,6 +93,7 @@ interface MinimalWorkspace {
   readonly defaultEnvironmentId?: string
   readonly sessionIds?: readonly string[]
   attachSession(sessionId: string): Promise<void>
+  detachSession?(sessionId: string): Promise<void>
 }
 
 interface MinimalWorkspaceRegistry {
@@ -102,6 +103,7 @@ interface MinimalWorkspaceRegistry {
   }
   get?(id: string): MinimalWorkspace | undefined
   list?(): readonly MinimalWorkspace[]
+  resolveBySession?(sessionId: string): MinimalWorkspace | undefined
   create?(path: string, title?: string): Promise<MinimalWorkspace>
 }
 
@@ -754,6 +756,7 @@ export class SessionHandoverManager {
   private async ensureReadingWorkspace(
     workspaceRegistry: MinimalWorkspaceRegistry,
     defaultDir: string,
+    warnings: string[],
   ): Promise<MinimalWorkspace | undefined> {
     if (this.workspaceInFlight) return this.workspaceInFlight
     const task = (async (): Promise<MinimalWorkspace | undefined> => {
@@ -770,9 +773,11 @@ export class SessionHandoverManager {
       if (typeof workspaceRegistry.create === 'function') {
         try {
           return await workspaceRegistry.create(defaultDir, READING_WORKSPACE_TITLE)
-        } catch {
-          /* fall back to existing workspace if host denies workspace creation */
+        } catch (err) {
+          warnings.push(`workspace_create_failed:${err instanceof Error ? err.message : String(err)}`)
         }
+      } else {
+        warnings.push('workspace_create_unavailable')
       }
       return existingList[0]
     })().finally(() => {
@@ -782,7 +787,10 @@ export class SessionHandoverManager {
     return task
   }
 
-  private async resolveTargetWorkspaceAndCwd(requestedWorkspaceId?: string): Promise<{
+  private async resolveTargetWorkspaceAndCwd(
+    requestedWorkspaceId?: string,
+    warnings: string[] = [],
+  ): Promise<{
     workspace: MinimalWorkspace | undefined
     cwd: string
   }> {
@@ -794,13 +802,60 @@ export class SessionHandoverManager {
         workspace = workspaceRegistry.get?.(requestedWorkspaceId)
       }
       if (!workspace) {
-        workspace = await this.ensureReadingWorkspace(workspaceRegistry, defaultDir)
+        workspace = await this.ensureReadingWorkspace(workspaceRegistry, defaultDir, warnings)
       }
+    } else {
+      warnings.push('workspace_registry_unavailable')
     }
 
     const wsCwd = this.rawWorkspaceCwd(workspaceRegistry, workspace)
     const cwd = wsCwd ? await this.canonicalizeDir(wsCwd) : defaultDir
     return { workspace, cwd }
+  }
+
+  private findOwningWorkspace(
+    workspaceRegistry: MinimalWorkspaceRegistry | undefined,
+    sessionId: string,
+  ): MinimalWorkspace | undefined {
+    if (!workspaceRegistry) return undefined
+    const direct = workspaceRegistry.resolveBySession?.(sessionId)
+    if (direct) return direct
+    return workspaceRegistry.list?.().find((ws) => ws.sessionIds?.includes(sessionId))
+  }
+
+  private async ensureSessionInWorkspace(
+    workspaceRegistry: MinimalWorkspaceRegistry | undefined,
+    targetWorkspace: MinimalWorkspace | undefined,
+    sessionId: string,
+    warnings: string[],
+  ): Promise<void> {
+    if (!targetWorkspace) return
+    const owner = this.findOwningWorkspace(workspaceRegistry, sessionId)
+    if (owner?.id === targetWorkspace.id) return
+    if (!owner) {
+      try {
+        await targetWorkspace.attachSession(sessionId)
+      } catch (err) {
+        warnings.push(`workspace_attach_failed:${err instanceof Error ? err.message : String(err)}`)
+      }
+      return
+    }
+    // DSH 0.4+ decouples workspace membership from session cwd, so moving legacy
+    // sessions into the Infinite Reader workspace preserves their full log safely.
+    if (workspaceRegistry?.environments && typeof owner.detachSession === 'function') {
+      try {
+        await owner.detachSession(sessionId)
+      } catch (err) {
+        warnings.push(`workspace_move_failed:${err instanceof Error ? err.message : String(err)}`)
+        return
+      }
+      try {
+        await targetWorkspace.attachSession(sessionId)
+      } catch (err) {
+        await owner.attachSession(sessionId).catch(() => undefined)
+        warnings.push(`workspace_move_failed:${err instanceof Error ? err.message : String(err)}`)
+      }
+    }
   }
 
   async handoverBook(
@@ -838,6 +893,9 @@ export class SessionHandoverManager {
       if (!archived) {
         const resolved = await sessionController.resolveAgent(existing.sessionId)
         if ('agent' in resolved) {
+          const reuseWarnings: string[] = []
+          const { workspace } = await this.resolveTargetWorkspaceAndCwd(request.workspaceId, reuseWarnings)
+          await this.ensureSessionInWorkspace(workspaceRegistry, workspace, existing.sessionId, reuseWarnings)
           const updated: StoredSessionMapping = {
             ...existing,
             bookTitle: request.bookTitle || existing.bookTitle,
@@ -850,6 +908,7 @@ export class SessionHandoverManager {
             reused: true,
             importedCount: 0,
             title: formatBookSessionTitle(updated.bookTitle),
+            ...(reuseWarnings.length > 0 ? { warning: reuseWarnings.join(',') } : {}),
           }
         }
         if (resolved.error?.code && resolved.error.code !== 'session/not-found') {
@@ -878,7 +937,7 @@ export class SessionHandoverManager {
     }
 
     const title = formatBookSessionTitle(request.bookTitle)
-    const { workspace, cwd } = await this.resolveTargetWorkspaceAndCwd(request.workspaceId)
+    const { workspace, cwd } = await this.resolveTargetWorkspaceAndCwd(request.workspaceId, warnings)
     const now = Date.now()
     const { seed, importedCount } = buildNativeHandoverSeed(cloudMessages, title, now)
     const sessionId = `session-${crypto.randomUUID()}`
@@ -901,8 +960,8 @@ export class SessionHandoverManager {
     if (workspace) {
       try {
         await workspace.attachSession(sessionId)
-      } catch {
-        warnings.push('workspace_attach_failed')
+      } catch (err) {
+        warnings.push(`workspace_attach_failed:${err instanceof Error ? err.message : String(err)}`)
       }
     }
 
