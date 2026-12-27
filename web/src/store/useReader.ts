@@ -11,7 +11,7 @@ import { DEFAULT_NOTE_FONT, noteFontIdOf, type NoteFontId } from '../book/noteFo
 import { readerFontIdOf, quoteFontIdOf, type ReaderFontId, type QuoteFontId } from '../book/fontCatalog'
 import { create } from 'zustand'
 import { ApiError, onBillingError } from '../api/http'
-import { requestDshHostLogin } from '../embed'
+import { assetUrl, requestDshHostLogin, requestDshHostLogout, stripAppBase, withAppBase } from '../embed'
 import { authApi, type User } from '../api/auth'
 import { billingApi, formatBillingNotice } from '../api/billing'
 import type { BillingStatus } from '../../../shared/billing'
@@ -347,7 +347,7 @@ function showUnavailable() {
       error: BOOK_UNAVAILABLE,
       urlLock: 'none',
     })
-    if (bookIdFromPath(location.pathname)) history.replaceState({ bookId: null, open: false }, '', '/shelf')
+    if (bookIdFromPath(location.pathname)) history.replaceState({ bookId: null, open: false }, '', withAppBase('/shelf'))
     st.say(BOOK_UNAVAILABLE)
   })
 }
@@ -453,7 +453,7 @@ export const useReader = create<ReaderState>((set, get) => ({
     const billingSessionId = params.get('session_id')
     if (authError) {
       set({ authError, showLogin: true })
-      history.replaceState(null, '', location.pathname === '/' ? '/shelf' : location.pathname)
+      history.replaceState(null, '', stripAppBase(location.pathname) === '/' ? withAppBase('/shelf') : location.pathname)
     } else if (billingReturn === 'success' || billingReturn === 'canceled') {
       params.delete('billing')
       params.delete('session_id')
@@ -702,6 +702,7 @@ export const useReader = create<ReaderState>((set, get) => ({
     const prevUserId = currentSession.status === 'user' ? currentSession.user.id : null
     if (prevUserId) await drainPendingReadingEvents(prevUserId, { keepalive: true }).catch(() => undefined)
     await flushStorage().catch(() => undefined)
+    if (requestDshHostLogout()) return
     await authApi.logout().catch(() => undefined)
     clearOfflineUser()
     setCloudUserId(null)
@@ -1567,7 +1568,7 @@ export const useReader = create<ReaderState>((set, get) => ({
     set({ loading: { progress: 0, label: t("Loading book") }, error: null })
     const file = name === 'zh' ? 'zh-sample.epub' : 'alice.epub'
     try {
-      const res = await fetch('/samples/' + file)
+      const res = await fetch(assetUrl('/samples/' + file))
       if (!res.ok) throw new Error(t("Could not open the book"))
       await get().openBlob(await res.blob(), file, undefined, { sample: true })
     } catch (error) {

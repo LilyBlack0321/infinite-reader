@@ -4,7 +4,7 @@ import { describe, it } from 'node:test'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { resolveBaseOrigin, resolvePluginConfig } from '../src/host/config.ts'
 import { InfiniteReaderClient } from '../src/host/client.ts'
-import { isSafeSubpath, registerWebProxy, resolveAssetTarget } from '../src/host/proxy.ts'
+import { isSafeSubpath, registerWebProxy, resolveAssetTarget, rewriteAppShellHtml } from '../src/host/proxy.ts'
 import { registerAccountAuthFlow } from '../src/host/authFlow.ts'
 import { registerReaderTools } from '../src/host/tools.ts'
 
@@ -99,8 +99,25 @@ describe('proxy path guards', () => {
     assert.equal(isSafeSubpath('//evil.example/api'), false)
     assert.equal(resolveAssetTarget('/assets/atlas/rivers.json'), '/atlas/rivers.json')
     assert.equal(resolveAssetTarget('/assets/pdfjs/pdf.worker.min.mjs'), '/pdfjs/pdf.worker.min.mjs')
+    assert.equal(resolveAssetTarget('/assets/assets/main-abc123.js'), '/assets/main-abc123.js')
+    assert.equal(resolveAssetTarget('/assets/pwa/favicon-64.png'), '/pwa/favicon-64.png')
+    assert.equal(resolveAssetTarget('/assets/favicon.svg'), '/favicon.svg')
     assert.equal(resolveAssetTarget('/assets/api/auth/me'), null)
     assert.equal(resolveAssetTarget('/assets/atlas/../secret.txt'), null)
+    assert.equal(resolveAssetTarget('/assets/assets/../secret.txt'), null)
+  })
+
+  it('rewrites SPA shell HTML and injects same-origin runtime config', () => {
+    const html = '<!doctype html><html><head><link rel="icon" href="/favicon.svg"><link rel="manifest" href="/manifest.webmanifest"><script type="module" src="/assets/main-1.js"></script><link href="/pwa/a.png"></head><body></body></html>'
+    const out = rewriteAppShellHtml(html, '/api/infinite-reader')
+    assert.ok(out.includes('window.__IR_APP_CONFIG__='))
+    assert.ok(out.includes('"apiBase":"/api/infinite-reader/api"'))
+    assert.ok(out.includes('"assetBase":"/api/infinite-reader/assets"'))
+    assert.ok(out.includes('"appBase":"/api/infinite-reader/app"'))
+    assert.ok(out.includes('src="/api/infinite-reader/assets/assets/main-1.js"'))
+    assert.ok(out.includes('href="/api/infinite-reader/assets/favicon.svg"'))
+    assert.ok(!out.includes('rel="manifest"'))
+    assert.ok(out.includes('href="/api/infinite-reader/assets/pwa/a.png"'))
   })
 })
 

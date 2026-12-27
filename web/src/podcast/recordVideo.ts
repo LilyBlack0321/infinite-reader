@@ -1,3 +1,4 @@
+import { apiUrl } from '../embed'
 import type { PodcastResult, PodcastTurn } from '../../../shared/podcast'
 import type { ChapterSlide, SlidesResult, SlideTheme } from '../../../shared/slides'
 
@@ -1841,7 +1842,7 @@ export async function exportPodcastVideo(opts: {
   let uploadFailed = false
   let uploadError: string | undefined
   try {
-    const uploadUrl = `/api/books/${encodeURIComponent(bookId)}/podcast/video?target=${encodeURIComponent(target)}&op=${encodeURIComponent(podcast.operationId)}`
+    const uploadUrl = apiUrl(`/books/${encodeURIComponent(bookId)}/podcast/video?target=${encodeURIComponent(target)}&op=${encodeURIComponent(podcast.operationId)}`)
     const upRes = await fetch(uploadUrl, {
       method: 'PUT',
       credentials: 'include',

@@ -1,3 +1,4 @@
+import { stripAppBase, withAppBase } from '../embed'
 import { isLandingRoute } from './entry'
 import { bookIdFromPath, navForTransition, type ReaderNav } from './bookPath'
 import { historyLocked, runHistoryNav } from './historyLock'
@@ -28,13 +29,13 @@ export function installBookHistory() {
     const next = snapshot(state)
     last = next
     if (historyLocked()) return
-    const action = navForTransition(prev, next, { pathname: location.pathname, search: location.search })
+    const action = navForTransition(prev, next, { pathname: stripAppBase(location.pathname), search: location.search })
     if (action.type === 'none') return
-    history[action.type === 'push' ? 'pushState' : 'replaceState'](action.state, '', action.path)
+    history[action.type === 'push' ? 'pushState' : 'replaceState'](action.state, '', withAppBase(action.path))
   })
   window.addEventListener('popstate', () => {
     // A history entry from the public site belongs to a separate, lightweight shell.
-    if (isLandingRoute(location.pathname, location.search)) { location.reload(); return }
+    if (isLandingRoute(stripAppBase(location.pathname), location.search)) { location.reload(); return }
     runHistoryNav(() => {
       const id = bookIdFromPath(location.pathname)
       const st = useReader.getState()

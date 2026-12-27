@@ -1,3 +1,4 @@
+import { assetUrl } from '../../embed.ts'
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist'
 import type { CanonicalDocV1 } from '../../../../shared/canonicalDoc'
 import type { PdfPageDimensions } from '../../../../shared/pdfLayout'
@@ -37,7 +38,7 @@ export interface PdfInspection {
 let pdfjsPromise: Promise<typeof import('pdfjs-dist')> | null = null
 
 export function pdfWorkerUrl(version: string): string {
-  return `/pdfjs/pdf.worker.min.mjs?v=${encodeURIComponent(version)}-legacy`
+  return assetUrl(`/pdfjs/pdf.worker.min.mjs?v=${encodeURIComponent(version)}-legacy`)
 }
 
 function ensurePdfJsRuntimePolyfills(): void {
@@ -95,10 +96,10 @@ export async function openPdfDocument(
 ): Promise<PDFDocumentProxy> {
   const pdfjs = await loadPdfJs()
   const baseParams = {
-    cMapUrl: '/pdfjs/cmaps/',
+    cMapUrl: assetUrl('/pdfjs/cmaps/'),
     cMapPacked: true,
-    standardFontDataUrl: '/pdfjs/standard_fonts/',
-    wasmUrl: '/pdfjs/wasm/',
+    standardFontDataUrl: assetUrl('/pdfjs/standard_fonts/'),
+    wasmUrl: assetUrl('/pdfjs/wasm/'),
     useSystemFonts: false,
     isEvalSupported: false,
     password: opts.password,

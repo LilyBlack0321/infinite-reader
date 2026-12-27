@@ -3,6 +3,7 @@ import { isCanonicalDocV1 } from '../../../shared/canonicalDoc.ts'
 import { isPdfCropAssetId } from '../../../shared/pdfCrop.ts'
 import type { BookFormat, PdfMeta, PdfProfile, ReadingMode } from '../../../shared/pdfProfile.ts'
 import type { DoubanSummary } from '../../../shared/douban.ts'
+import { apiUrl } from '../embed.ts'
 import { t } from '../i18n/runtime.ts'
 import { getStorageMode } from './mode.ts'
 import { AnnotationSaveStateStore } from './annotationSaveState.ts'
@@ -131,7 +132,7 @@ export function fromServerBook(b: BookSummary): BookMeta {
     hasTextDoc: b.hasTextDoc ?? undefined,
     hasOcrDoc: b.hasOcrDoc ?? undefined,
     defaultView: b.defaultView ?? undefined,
-    coverDataUrl: b.hasCover ? `/api/books/${enc(b.id)}/cover` : undefined,
+    coverDataUrl: b.hasCover ? apiUrl(`/books/${enc(b.id)}/cover`) : undefined,
     lastLeaf: typeof leaf === 'number' ? leaf : undefined,
     lastPercent: b.progress?.percent,
     // progress.updatedAt is refreshed by every progress PUT, so it doubles as the last-read time.
@@ -218,7 +219,7 @@ interface Pending {
  */
 export async function uploadPdfCover(bookId: string, coverBlob: Blob): Promise<void> {
   if (!isBrowserOnline()) return
-  await fetch(`/api/books/${enc(bookId)}/cover`, {
+  await fetch(apiUrl(`/books/${enc(bookId)}/cover`), {
     method: 'PUT',
     credentials: 'include',
     headers: { 'content-type': coverBlob.type || 'image/jpeg' },
@@ -236,7 +237,7 @@ export async function fetchBookCanonicalDoc(
   }
   if (isBrowserOnline()) {
     try {
-      const res = await fetch(`/api/books/${enc(bookId)}/doc`, { credentials: 'include', signal: opts.signal })
+      const res = await fetch(apiUrl(`/books/${enc(bookId)}/doc`), { credentials: 'include', signal: opts.signal })
       if (res.ok) {
         const data: unknown = await res.json()
         if (isCanonicalDocV1(data)) {
@@ -265,7 +266,7 @@ export async function fetchBookDocAsset(
   }
   if (!isBrowserOnline()) return null
   try {
-    const res = await fetch(`/api/books/${enc(bookId)}/doc/assets/${enc(assetId)}`, {
+    const res = await fetch(apiUrl(`/books/${enc(bookId)}/doc/assets/${enc(assetId)}`), {
       credentials: 'include',
       signal: opts.signal,
     })
@@ -411,7 +412,7 @@ export class ApiAdapter implements StorageAdapter {
     }
     let res: Response
     try {
-      res = await fetch(`/api/books/${enc(id)}/file`, { credentials: 'include' })
+      res = await fetch(apiUrl(`/books/${enc(id)}/file`), { credentials: 'include' })
     } catch (err) {
       throw new ApiError(0, 'network', err instanceof Error ? err.message : t('Network error'))
     }
@@ -428,7 +429,7 @@ export class ApiAdapter implements StorageAdapter {
   /** Fetch and store a book's cover thumbnail as a compact data URL for offline shelf rendering. */
   async cacheBookCover(userId: string, id: string, signal?: AbortSignal): Promise<void> {
     if (await this.offlineCache.getCover(userId, id)) return
-    const res = await fetch(`/api/books/${enc(id)}/cover`, { credentials: 'include', signal })
+    const res = await fetch(apiUrl(`/books/${enc(id)}/cover`), { credentials: 'include', signal })
     if (!res.ok) return
     const blob = await res.blob()
     if (!blob.size || blob.size > MAX_CACHED_COVER_BYTES) return
@@ -452,7 +453,7 @@ export class ApiAdapter implements StorageAdapter {
     if (!blob) {
       let res: Response
       try {
-        res = await fetch(`/api/books/${enc(id)}/file`, { credentials: 'include', signal: opts?.signal })
+        res = await fetch(apiUrl(`/books/${enc(id)}/file`), { credentials: 'include', signal: opts?.signal })
       } catch (err) {
         if (opts?.signal?.aborted) throw err
         throw new ApiError(0, 'network', err instanceof Error ? err.message : t('Network error'))

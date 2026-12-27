@@ -1,3 +1,4 @@
+import { assetUrl } from '../embed'
 import { NoteSaveStatus } from './NoteSaveStatus'
 import { NoteResizeHandle } from './NoteResizeHandle'
 import { LiveNoteEditor, type LiveNoteEditorHandle } from './LiveNoteEditor'
@@ -570,7 +571,7 @@ function InlineNoteEditor() {
                 setFontBusy(true)
                 void updateNoteFont(a.id, font.id).finally(() => setFontBusy(false))
               }}><span>{t(font.label)}</span><small>{t(font.detail)}</small></button>)}
-            <a href={localeUrl('/fonts/licenses.html')} target="_blank" rel="noopener noreferrer">{t("字体许可 · SIL OFL 1.1")}</a>
+            <a href={assetUrl(localeUrl('/fonts/licenses.html'))} target="_blank" rel="noopener noreferrer">{t("字体许可 · SIL OFL 1.1")}</a>
           </div>}
           <div className="note-color">
             <button

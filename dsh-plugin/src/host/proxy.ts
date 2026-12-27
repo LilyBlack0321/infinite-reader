@@ -7,7 +7,8 @@ import { PROXY_PREFIX } from '../types.ts'
 import { InfiniteReaderApiError, type InfiniteReaderClient } from './client.ts'
 
 const MAX_CONTROL_BODY_BYTES = 16 * 1024
-const ASSET_ROOTS = ['atlas/', 'pdfjs/', 'fonts/', 'samples/'] as const
+const ASSET_ROOTS = ['assets/', 'atlas/', 'pdfjs/', 'fonts/', 'samples/', 'pwa/'] as const
+const EXACT_ASSETS = new Set(['favicon.svg', 'manifest.webmanifest'])
 const FORWARD_REQUEST_HEADERS = [
   'accept',
   'accept-language',
@@ -52,8 +53,37 @@ export function resolveAssetTarget(subpath: string): string | null {
   if (!subpath.startsWith('/assets/')) return null
   const rel = subpath.slice('/assets/'.length)
   if (!isSafeSubpath(rel)) return null
+  if (EXACT_ASSETS.has(rel)) return `/${rel}`
   if (!ASSET_ROOTS.some((prefix) => rel.startsWith(prefix))) return null
   return `/${rel}`
+}
+
+/**
+ * Rewrite root-relative asset tags in the fetched SPA HTML shell and inject
+ * `window.__IR_APP_CONFIG__` so the full 3D Infinite Reader runs same-origin inside DSH
+ * with Bearer auth injected exclusively by the Host proxy.
+ */
+export function rewriteAppShellHtml(html: string, prefix = PROXY_PREFIX): string {
+  const cfg = JSON.stringify({
+    appBase: `${prefix}/app`,
+    apiBase: `${prefix}/api`,
+    assetBase: `${prefix}/assets`,
+    embed: 'dsh-same-origin',
+  }).replace(/</g, '\\u003c')
+  const script = `<script>window.__IR_APP_CONFIG__=${cfg};</script>`
+  let out = html.replace(/<link\b[^>]*rel\s*=\s*["']manifest["'][^>]*>\s*/gi, '')
+  out = out.replace(
+    /((?:href|src)\s*=\s*["'])\/(assets|pwa|atlas|pdfjs|fonts|samples)\//gi,
+    `$1${prefix}/assets/$2/`,
+  )
+  out = out.replace(
+    /((?:href|src)\s*=\s*["'])\/(favicon\.svg)(["'])/gi,
+    `$1${prefix}/assets/$2$3`,
+  )
+  if (/<head[^>]*>/i.test(out)) {
+    return out.replace(/<head([^>]*)>/i, `<head$1>${script}`)
+  }
+  return `${script}${out}`
 }
 
 function sendJson(res: ServerResponse, status: number, payload: unknown): void {
@@ -167,7 +197,40 @@ export function registerWebProxy(
           return
         }
 
-        // ---- Static asset pass-through (atlas/pdfjs/fonts/samples, unauthenticated) ----
+        // ---- Same-origin embedded full 3D SPA shell (/api/infinite-reader/app/*) ----
+        if (subpath === '/app' || subpath.startsWith('/app/')) {
+          if (method !== 'GET' && method !== 'HEAD') {
+            sendJson(res, 405, { error: { code: 'method_not_allowed', message: 'Method not allowed' } })
+            return
+          }
+          const relApp = subpath === '/app' ? '/' : subpath.slice('/app'.length)
+          if (!isSafeSubpath(relApp)) {
+            sendJson(res, 400, { error: { code: 'invalid_path', message: 'Invalid app path' } })
+            return
+          }
+          const upstream = await fetchImpl(`${client.config.baseUrl}/shelf`, {
+            method: 'GET',
+            headers: { accept: 'text/html' },
+            redirect: 'error',
+            signal: abort.signal,
+          })
+          if (!upstream.ok) {
+            sendJson(res, upstream.status >= 400 ? upstream.status : 502, {
+              error: { code: 'IR_APP_SHELL_FAILED', message: `Failed to load Infinite Reader app (${upstream.status})` },
+            })
+            return
+          }
+          const html = rewriteAppShellHtml(await upstream.text(), PROXY_PREFIX)
+          res.writeHead(200, {
+            'content-type': 'text/html; charset=utf-8',
+            'cache-control': 'no-store',
+            'x-content-type-options': 'nosniff',
+          })
+          res.end(method === 'HEAD' ? undefined : html)
+          return
+        }
+
+        // ---- Static asset pass-through (assets/atlas/pdfjs/fonts/samples/pwa, unauthenticated) ----
         const assetPath = resolveAssetTarget(subpath)
         if (assetPath) {
           if (method !== 'GET' && method !== 'HEAD') {

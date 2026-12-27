@@ -1,3 +1,4 @@
+import { apiUrl } from '../embed.ts'
 import { t, errorText } from '../i18n/runtime.ts'
 export class ApiError extends Error {
   status: number
@@ -21,7 +22,7 @@ export function onBillingError(listener: (err: ApiError) => void): () => void {
 }
 const BILLING_ERROR_CODES = new Set(['insufficient_credits'])
 
-const BASE = '/api'
+const apiBase = () => apiUrl('')
 
 /** Turns any failed response into an ApiError using the backend's `{ error: { code, message } }` envelope. */
 export async function toApiError(res: Response): Promise<ApiError> {
@@ -59,7 +60,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (init.body && typeof init.body === 'string' && !headers.has('content-type')) headers.set('content-type', 'application/json')
   let res: Response
   try {
-    res = await fetch(BASE + path, { credentials: 'include', ...init, headers })
+    res = await fetch(apiBase() + path, { credentials: 'include', ...init, headers })
   } catch (err) {
     throw new ApiError(0, 'network', err instanceof Error ? errorText(err.message, 'Network error') : t('Network error'))
   }
@@ -86,7 +87,7 @@ const keepaliveOk = typeof Request !== 'undefined' && 'keepalive' in Request.pro
  * `Origin` header the Worker's CSRF check requires. Returns false when nothing could be sent.
  */
 export function sendKeepalive(method: string, path: string, body?: string): boolean {
-  const url = BASE + path
+  const url = apiBase() + path
   if (keepaliveOk) {
     try {
       void fetch(url, {

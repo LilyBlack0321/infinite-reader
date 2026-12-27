@@ -10,6 +10,19 @@ export default defineConfig(({ mode }) => {
   const target = env.API_PROXY || DEFAULT_API
   return {
     plugins: [react()],
+    experimental: {
+      renderBuiltUrl(filename, { hostType }) {
+        if (hostType === 'js') {
+          return {
+            runtime: `(globalThis.__IR_APP_CONFIG__?.assetBase ? globalThis.__IR_APP_CONFIG__.assetBase + '/' + ${JSON.stringify(filename)} : '/' + ${JSON.stringify(filename)})`,
+          }
+        }
+        if (hostType === 'css') {
+          return { relative: true }
+        }
+        return { relative: false }
+      },
+    },
     build: { manifest: true, rolldownOptions: { input: {
       main: fileURLToPath(new URL('./index.html', import.meta.url)),
       licenses: fileURLToPath(new URL('./fonts/licenses.html', import.meta.url)),

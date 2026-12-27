@@ -1,3 +1,4 @@
+import { isDshSameOriginEmbedded } from '../embed'
 interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>
@@ -68,7 +69,7 @@ export function initPwa(): void {
     notifyInstallListeners()
   })
 
-  if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return
+  if (!import.meta.env.PROD || !('serviceWorker' in navigator) || isDshSameOriginEmbedded()) return
 
   const register = () => {
     navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {

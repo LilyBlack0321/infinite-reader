@@ -29,6 +29,8 @@ export function ReaderPanel({ compact, t, onOpenInSidebar, onQuoteInChat }: Read
   // Auth form state
   const [loginModalOpen, setLoginModalOpen] = useState(false)
   const [shelfFrameLoaded, setShelfFrameLoaded] = useState(false)
+  const [frameKey, setFrameKey] = useState(0)
+  const [viewMode, setViewMode] = useState<'reader' | 'companion'>('reader')
   const [email, setEmail] = useState('')
   const [code, setCode] = useState('')
   const [codeSent, setCodeSent] = useState(false)
@@ -265,6 +267,9 @@ export function ReaderPanel({ compact, t, onOpenInSidebar, onQuoteInChat }: Read
       setCodeSent(false)
       if (next.connected) {
         setLoginModalOpen(false)
+        setViewMode('reader')
+        setShelfFrameLoaded(false)
+        setFrameKey((k) => k + 1)
         await loadBooks()
       }
     } catch (err) {
@@ -283,6 +288,7 @@ export function ReaderPanel({ compact, t, onOpenInSidebar, onQuoteInChat }: Read
       setBooks([])
       setSelectedBook(null)
       setShelfFrameLoaded(false)
+      setFrameKey((k) => k + 1)
     } catch (err) {
       handleApiError(err)
     } finally {
@@ -292,26 +298,30 @@ export function ReaderPanel({ compact, t, onOpenInSidebar, onQuoteInChat }: Read
 
   const baseUrl = status?.baseUrl ?? 'https://ereader.space'
   const showShelfOnly = compact && (selectedBook !== null || shelfSearchMode)
-  const embeddedShelfUrl = useMemo(() => `${baseUrl.replace(/\/+$/, '')}/shelf?embed=dsh`, [baseUrl])
+  const embeddedAppUrl = '/api/infinite-reader/app/shelf'
 
   useEffect(() => {
-    if (status?.connected) return
-    let expectedOrigin = ''
+    const allowedOrigins = new Set<string>()
+    if (typeof window !== 'undefined' && window.location?.origin) allowedOrigins.add(window.location.origin)
     try {
-      expectedOrigin = new URL(baseUrl).origin
+      allowedOrigins.add(new URL(baseUrl).origin)
     } catch {
-      return
+      /* ignore invalid baseUrl */
     }
     const onMessage = (event: MessageEvent) => {
-      if (event.origin !== expectedOrigin) return
+      if (!allowedOrigins.has(event.origin)) return
       const data = event.data as { source?: unknown; type?: unknown } | null
-      if (data && data.source === 'infinite-reader' && data.type === 'request-login') {
+      if (!data || data.source !== 'infinite-reader') return
+      if (data.type === 'request-login') {
         setError(null)
         setLoginModalOpen(true)
+      } else if (data.type === 'request-logout' && status?.connected) {
+        void onSignOut()
       }
     }
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [baseUrl, status?.connected])
 
   useEffect(() => {
@@ -349,6 +359,28 @@ export function ReaderPanel({ compact, t, onOpenInSidebar, onQuoteInChat }: Read
               {t('emailSignInCta')}
             </button>
           )}
+          {!compact && status?.connected && (
+            <div className="ir-mode-switch" role="tablist" aria-label={t('panelTitle')}>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === 'reader'}
+                className={viewMode === 'reader' ? 'ir-mode-btn is-active' : 'ir-mode-btn'}
+                onClick={() => setViewMode('reader')}
+              >
+                {t('view3d')}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === 'companion'}
+                className={viewMode === 'companion' ? 'ir-mode-btn is-active' : 'ir-mode-btn'}
+                onClick={() => setViewMode('companion')}
+              >
+                {t('viewCompanion')}
+              </button>
+            </div>
+          )}
           {!compact && onOpenInSidebar && (
             <button type="button" className="ir-btn ir-btn--sm" onClick={onOpenInSidebar}>
               {t('openInSidebar')}
@@ -359,7 +391,16 @@ export function ReaderPanel({ compact, t, onOpenInSidebar, onQuoteInChat }: Read
           </a>
           {status?.connected && (
             <>
-              <button type="button" className="ir-btn ir-btn--sm" onClick={() => void loadStatus()} disabled={loadingStatus}>
+              <button
+                type="button"
+                className="ir-btn ir-btn--sm"
+                onClick={() => {
+                  setShelfFrameLoaded(false)
+                  setFrameKey((k) => k + 1)
+                  void loadStatus()
+                }}
+                disabled={loadingStatus}
+              >
                 {t('refresh')}
               </button>
               <button type="button" className="ir-btn ir-btn--sm" onClick={() => void onSignOut()} disabled={authBusy}>
@@ -383,11 +424,11 @@ export function ReaderPanel({ compact, t, onOpenInSidebar, onQuoteInChat }: Read
                 <div className="ir-shelf-embed-loading">{t('loadingShelf')}</div>
               )}
               <iframe
+                key={frameKey}
                 className="ir-shelf-frame"
-                src={embeddedShelfUrl}
+                src={embeddedAppUrl}
                 title={t('shelfPreviewTitle')}
-                sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads"
-                allow="clipboard-read; clipboard-write"
+                allow="clipboard-read; clipboard-write; fullscreen"
                 onLoad={() => setShelfFrameLoaded(true)}
               />
             </div>
@@ -597,6 +638,20 @@ export function ReaderPanel({ compact, t, onOpenInSidebar, onQuoteInChat }: Read
             </div>
           )}
         </>
+      ) : !compact && viewMode === 'reader' ? (
+        <div className="ir-shelf-embed">
+          {!shelfFrameLoaded && (
+            <div className="ir-shelf-embed-loading">{t('loadingShelf')}</div>
+          )}
+          <iframe
+            key={frameKey}
+            className="ir-shelf-frame"
+            src={embeddedAppUrl}
+            title={t('shelfPreviewTitle')}
+            allow="clipboard-read; clipboard-write; fullscreen"
+            onLoad={() => setShelfFrameLoaded(true)}
+          />
+        </div>
       ) : (
         <div className="ir-body">
           {!showShelfOnly && (

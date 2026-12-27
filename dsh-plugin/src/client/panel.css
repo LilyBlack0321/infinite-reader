@@ -56,6 +56,33 @@ html[data-platform='darwin'] .ir-root--main .ir-header {
   -webkit-app-region: no-drag;
 }
 
+.ir-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 7px;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.24));
+  background: var(--dsw-alias-bg-layer-1, rgba(128, 128, 128, 0.08));
+}
+
+.ir-mode-btn {
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 5px;
+  border: none;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, #8b929e);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ir-mode-btn.is-active {
+  background: var(--dsw-alias-bg-layer-2, rgba(255, 255, 255, 0.14));
+  color: var(--dsw-alias-label-primary, #f3f4f6);
+}
+
 .ir-pill {
   display: inline-flex;
   align-items: center;

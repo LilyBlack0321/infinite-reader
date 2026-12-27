@@ -10,6 +10,7 @@ import {
   type PlanCode,
   type TopupCode,
 } from '../../../shared/billing'
+import { isDshSameOriginEmbedded, stripAppBase } from '../embed'
 import { billingApi } from '../api/billing'
 import { getLocale, t } from '../i18n'
 import { useReader } from '../store/useReader'
@@ -184,9 +185,14 @@ function BillingDialogInner() {
       const { url } = await billingApi.checkout({
         sku,
         paymentChannel,
-        returnPath: location.pathname || '/shelf',
+        returnPath: stripAppBase(location.pathname) || '/shelf',
       })
-      location.assign(url)
+      if (isDshSameOriginEmbedded()) {
+        window.open(url, '_blank', 'noopener,noreferrer')
+        setBusySku(null)
+      } else {
+        location.assign(url)
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : t('Could not start checkout. Please try again.'))
       setBusySku(null)
@@ -198,8 +204,13 @@ function BillingDialogInner() {
     setBusySku('portal')
     setError(null)
     try {
-      const { url } = await billingApi.portal(location.pathname || '/shelf')
-      location.assign(url)
+      const { url } = await billingApi.portal(stripAppBase(location.pathname) || '/shelf')
+      if (isDshSameOriginEmbedded()) {
+        window.open(url, '_blank', 'noopener,noreferrer')
+        setBusySku(null)
+      } else {
+        location.assign(url)
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : t('Could not open billing portal.'))
       setBusySku(null)

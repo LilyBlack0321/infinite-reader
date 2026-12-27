@@ -1,3 +1,4 @@
+import { assetUrl } from '../embed'
 import { t, localeUrl } from '../i18n'
 import { useId } from 'react'
 import { READER_FONTS, readerFontIdOf, quoteFontIdOf } from '../book/fontCatalog'
@@ -23,6 +24,6 @@ export function FontOptions() {
       <option value="inherit">{t("跟随正文")}</option>
     </select>
     <p>{t("为书中引文选择独立字体，或跟随正文。")}</p>
-    <a href={localeUrl('/fonts/licenses.html')} target="_blank" rel="noreferrer">{t("开源字体与许可 ↗")}</a>
+    <a href={assetUrl(localeUrl('/fonts/licenses.html'))} target="_blank" rel="noreferrer">{t("开源字体与许可 ↗")}</a>
   </section>
 }

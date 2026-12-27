@@ -1,11 +1,13 @@
 import { lazy, StrictMode, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
+import { stripAppBase, withAppBase } from './embed'
 import { isLandingRoute } from './route/entry'
 import { initPwa } from './pwa/register'
 import { t } from './i18n'
 import './index.css'
 
-const isSharedPodcast = location.pathname.startsWith('/s/')
+const currentPath = stripAppBase(location.pathname)
+const isSharedPodcast = currentPath.startsWith('/s/')
 if (!isSharedPodcast) initPwa()
 
 function applyReaderShellMeta() {
@@ -14,7 +16,7 @@ function applyReaderShellMeta() {
 }
 
 // Public share pages and the landing page stay isolated from reader storage and account initialization.
-const landing = !isSharedPodcast && isLandingRoute(location.pathname, location.search)
+const landing = !isSharedPodcast && isLandingRoute(currentPath, location.search)
 if (!landing && !isSharedPodcast) applyReaderShellMeta()
 const render = (Page: React.ComponentType) => createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -29,7 +31,7 @@ if (isSharedPodcast) {
   // Keep the complete prerendered page visible while the interactive bundle loads.
   // If the user visits `/` while offline without the landing bundle cached, enter the offline shelf seamlessly.
   void import('./ui/Landing').then(({ default: Page }) => render(Page)).catch(() => {
-    history.replaceState(null, '', '/shelf')
+    history.replaceState(null, '', withAppBase('/shelf'))
     applyReaderShellMeta()
     render(lazy(() => import('./App')))
   })

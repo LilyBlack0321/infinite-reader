@@ -94,6 +94,7 @@ dsh plugin --profile web add ./dsh-plugin
 
 ## 已知限制
 
+- **完整 3D 书架与 3D 仿真翻页阅读**已通过同源 `/api/infinite-reader/app/*` 代理直接运行在 DSH 主面板内（Host 自动注入 Bearer 令牌，零明文 token 泄漏、零跨站 Cookie 依赖），并可一键切换至「伴读列表」或右侧停靠栏引用到对话。
 - 兼容 DSH `0.3.0-rc.5` 及 `0.4.0-alpha.x`（`>=0.3.0-rc.5 <0.4.0 || >=0.4.0-alpha.1 <0.5.0`；开发者预览期 API 仍可能随版本变化）。
-- 完整 3D 翻页书桌、OCR/播客录制与 Stripe 结算仍通过「打开 3D 阅读器」跳转至 `ereader.space` 完成（后续阶段可逐步迁入内嵌视图）。
+- Stripe 结算/订阅管理页面会在外部系统浏览器中打开，完成后回到 DSH 点「刷新」即可同步 Credits。
 - DeepSeek 官方账号登录（`ctx.deepseekAccount`）仅服务于 DeepSeek 自有域名，本插件使用 DSH 通用授权框架 `ctx.authorization` 连接 `ereader.space` 账号。

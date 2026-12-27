@@ -1,3 +1,4 @@
+import { apiUrl } from '../embed.ts'
 import { t, errorText } from '../i18n/runtime.ts'
 import { api, toApiError, ApiError } from './http.ts'
 import { getStorageMode } from '../storage/mode.ts'
@@ -88,7 +89,7 @@ export async function* parseSse(body: ReadableStream<Uint8Array>): AsyncGenerato
 
 export class HttpAskClient implements AskClient {
   private url: string
-  constructor(url = '/api/ask') { this.url = url }
+  constructor(url = apiUrl('/ask')) { this.url = url }
   ask(req: AskRequest, signal?: AbortSignal) {
     const input = { ...req, operationId: req.operationId ?? crypto.randomUUID() }
     return this.stream(input, signal, input)

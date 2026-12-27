@@ -1,3 +1,4 @@
+import { assetUrl } from '../embed'
 import { getLocale, useT } from '../i18n'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import * as maplibregl from 'maplibre-gl'
@@ -84,7 +85,7 @@ export default function AtlasMap({ atlas, selected, onSelect, compact = false, r
     let onZoomDetail: (() => void) | undefined
     const buttons = markers.current
     try {
-      const spec = progressiveAtlasStyle(location.origin, getLocale())
+      const spec = progressiveAtlasStyle(`${location.origin}${assetUrl('')}`, getLocale())
       const restore = !requestedFocus.current ? initialViewRef.current : undefined
       terrainSourceRef.current = spec.terrain.source
       map = new maplibregl.Map({

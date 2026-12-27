@@ -1,3 +1,4 @@
+import { stripAppBase } from '../embed.ts'
 /** Client routes for the open book. The id is the one already stored for the book. */
 
 const BOOK_PATH = /^\/book\/([^/]+)\/?$/
@@ -25,7 +26,7 @@ export type NavAction = { type: 'none' } | { type: 'push' | 'replace'; path: str
 
 /** Pull a stored book id out of a pathname, or null when the path is not a book route. */
 export function bookIdFromPath(pathname: string): string | null {
-  const m = BOOK_PATH.exec(pathname)
+  const m = BOOK_PATH.exec(stripAppBase(pathname))
   if (!m) return null
   let id: string
   try {
