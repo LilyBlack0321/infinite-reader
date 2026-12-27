@@ -325,7 +325,7 @@ export function ReaderPanel({ compact, t, onOpenInSidebar, onQuoteInChat }: Read
 
   return (
     <div className={compact ? 'ir-root' : 'ir-root ir-root--main'}>
-      <header className="ir-header">
+      <header className="ir-header" {...(!compact ? { 'data-window-drag': '' } : {})}>
         <div className="ir-header-title">
           <span>{t('panelTitle')}</span>
           {status?.billing && (
