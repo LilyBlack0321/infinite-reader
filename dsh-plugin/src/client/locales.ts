@@ -2,7 +2,7 @@
 
 export const en = {
   panelTitle: 'Infinite Reader',
-  guideDescription: 'Browse your ereader.space library, notes, and passages alongside chat',
+  guideDescription: 'Open the full 3D Infinite Reader library and reader beside chat',
   loading: 'Loading…',
   refresh: 'Refresh',
   retry: 'Retry',
@@ -98,7 +98,7 @@ export type InfiniteReaderLocaleKey = keyof typeof en
 
 export const zh: Record<InfiniteReaderLocaleKey, string> = {
   panelTitle: 'Infinite Reader',
-  guideDescription: '在对话旁浏览 ereader.space 云端书库、划线笔记与原文段落',
+  guideDescription: '在对话旁打开完整 3D Infinite Reader 书架与仿真翻页阅读器',
   loading: '加载中…',
   refresh: '刷新',
   retry: '重试',
