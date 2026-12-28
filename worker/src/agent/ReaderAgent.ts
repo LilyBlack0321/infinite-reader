@@ -6,7 +6,10 @@ import { createRegistry, Harness, type AgentEvent, type EntryRecord } from "@ear
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { readerModels, type ModelPurpose } from "./model";
 import { readingTools } from "./tools";
-import { LIMITS, READER_PROMPT, messageIds, sse, userPrompt, type AskRequest, type Citation, type BookCitation, type WebCitation, type Operation, type Scope } from "./protocol";
+import { canvasTools } from "./canvasTools";
+import { CANVAS_LIMITS, LIMITS, READER_PROMPT, messageIds, sse, userPrompt, type AskRequest, type Citation, type BookCitation, type WebCitation, type Operation, type Scope } from "./protocol";
+import type { CanvasSceneData, CanvasSpec } from "../../../shared/canvas";
+import { persistCanvasScene } from "../routes/canvas";
 import { requestsWebSearch } from './searchIntent';
 import type { WebSource } from './webSearch';
 import type { RetrievedChunk } from "../rag";
@@ -46,10 +49,12 @@ export class ReaderAgent extends DurableObject<Env> {
           this.ctx.waitUntil(enqueueUnsyncedShelfBooks(this.env, this.ctx, userId).catch(() => undefined));
         },
         modelFailure: (code: string) => this.update(op => { op.errorCode = code; }),
+        saveCanvasCard: (spec: CanvasSpec, scene: CanvasSceneData) => this.saveCanvasCard(spec, scene),
       };
       const registry = createRegistry();
       registry.install({ name: "reader.instructions", sections: [{ key: "preamble", tag: false, render: () => READER_PROMPT }] });
       registry.install(readingTools(host));
+      registry.install(canvasTools(host));
       const models = readerModels(host, this.ctx.storage);
       return Harness.open(storage, {
         models, registry, onWake,
@@ -91,10 +96,34 @@ export class ReaderAgent extends DurableObject<Env> {
       await tx.put(`op:${id}`, op);
     });
   }
+  private async saveCanvasCard(spec: CanvasSpec, scene: CanvasSceneData) {
+    const op = await this.operation();
+    const itemId = op.request.canvasItemId;
+    if (!itemId) return;
+    const citations = await this.citations(op, "", false);
+    await persistCanvasScene(this.env, {
+      userId: op.userId,
+      bookId: op.bookId,
+      itemId,
+      title: spec.title,
+      cardKind: spec.kind,
+      spec,
+      scene,
+      citations,
+      userEdited: false,
+    });
+    await this.update(cur => {
+      cur.canvasSpec = spec;
+      cur.canvasScene = scene;
+    });
+  }
   private async reserve(kind: "modelCalls" | "toolCalls", summary = false, toolName?: string) {
     const scope = await this.authorized();
+    const current = await this.operation();
+    const isCanvas = current.request.mode === "canvas";
+    const activeLimits = isCanvas ? CANVAS_LIMITS : LIMITS;
     if (kind === "modelCalls" || (kind === "toolCalls" && (toolName === "search_book" || toolName === "search_shelf"))) {
-      const feature = kind === "modelCalls" ? (summary ? "ask_summary" : "ask") : "retrieval_embedding";
+      const feature = kind === "modelCalls" ? (summary ? "ask_summary" : isCanvas ? "canvas_agent" : "ask") : "retrieval_embedding";
       try {
         await requireCredits(this.env, { id: scope.userId }, feature, { minCredits: 0.001 });
       } catch (err) {
@@ -107,8 +136,8 @@ export class ReaderAgent extends DurableObject<Env> {
     }
     await this.update(op => {
       if (op.status !== "running") throw new Error("agent_cancelled");
-      if (Date.now() >= op.deadline || op[kind] >= (kind === "modelCalls" ? LIMITS.modelCalls : LIMITS.tools)) throw new Error("agent_budget_exhausted");
-      if (summary && op.modelCalls >= LIMITS.modelCalls - 1) throw new Error("history_summary_incomplete");
+      if (Date.now() >= op.deadline || op[kind] >= (kind === "modelCalls" ? activeLimits.modelCalls : activeLimits.tools)) throw new Error("agent_budget_exhausted");
+      if (summary && op.modelCalls >= activeLimits.modelCalls - 1) throw new Error("history_summary_incomplete");
       op[kind]++;
       if (summary) op.summaryCalls = (op.summaryCalls ?? 0) + 1;
     });
@@ -210,14 +239,14 @@ export class ReaderAgent extends DurableObject<Env> {
       await this.reconcile();
       if (await this.harness.session().busy()) return Response.json({ error: { code: "agent_busy", message: "This conversation is still responding. Please wait or stop it first." } }, { status: 409 });
       try {
-        await requireCredits(this.env, { id: scope.userId }, "ask");
+        await requireCredits(this.env, { id: scope.userId }, request.mode === "canvas" ? "canvas_agent" : "ask");
       } catch (err) {
         if (err instanceof HttpError) {
           return Response.json({ error: { code: err.code, message: err.message, ...err.extra } }, { status: err.status });
         }
         throw err;
       }
-      await this.importHistory(scope);
+      if (request.mode !== "canvas") await this.importHistory(scope);
       const models = this.env.DEEPSEEK_ALLOWED_MODELS.split(",").map(s => s.trim());
       const model = request.model && models.includes(request.model) ? request.model : this.env.DEEPSEEK_MODEL;
       await this.harness.session().setModel({ provider: "deepseek", id: model });
@@ -234,8 +263,10 @@ export class ReaderAgent extends DurableObject<Env> {
   private async ensureSubmitted(op: Operation) {
     if (op.submitted || op.status !== "running") return;
     // Both writes are idempotent, including a crash between admission and Pi's durable receipt.
-    await this.env.DB.prepare(`INSERT OR IGNORE INTO chat_messages (id, book_id, user_id, thread_id, role, content, selection, created_at)
-      VALUES (?, ?, ?, ?, 'user', ?, ?, ?)`).bind(op.userMessageId, op.bookId, op.userId, op.threadId, op.request.question, op.request.selection ? JSON.stringify(op.request.selection) : null, op.startedAt).run();
+    if (op.request.mode !== "canvas") {
+      await this.env.DB.prepare(`INSERT OR IGNORE INTO chat_messages (id, book_id, user_id, thread_id, role, content, selection, created_at)
+        VALUES (?, ?, ?, ?, 'user', ?, ?, ?)`).bind(op.userMessageId, op.bookId, op.userId, op.threadId, op.request.question, op.request.selection ? JSON.stringify(op.request.selection) : null, op.startedAt).run();
+    }
     if (Date.now() >= op.deadline) {
       await this.update(o => { o.status = "error"; o.errorCode = "agent_budget_exhausted"; });
       return;
@@ -261,7 +292,17 @@ export class ReaderAgent extends DurableObject<Env> {
       await this.ctx.storage.put(`op:${id}`, op);
     }
     if (this.clearing || op.projected) return;
-    if (op.text) await this.env.DB.prepare(`INSERT INTO chat_messages (id, book_id, user_id, thread_id, role, content, citations, model, created_at)
+    if (op.request.mode === "canvas") {
+      const itemId = op.request.canvasItemId;
+      if (itemId && !op.canvasScene) {
+        const msg = op.status === "aborted" ? "Cancelled" : failureText(op.errorCode);
+        await this.env.DB.prepare(
+          `UPDATE canvas_items SET status = CASE WHEN scene_json IS NULL AND scene_r2_key IS NULL THEN 'failed' ELSE 'ready' END,
+           error = CASE WHEN scene_json IS NULL AND scene_r2_key IS NULL THEN ?2 ELSE NULL END, updated_at = ?3
+           WHERE id = ?1 AND book_id = ?4 AND user_id = ?5`,
+        ).bind(itemId, msg, Date.now(), op.bookId, op.userId).run().catch(() => undefined);
+      }
+    } else if (op.text) await this.env.DB.prepare(`INSERT INTO chat_messages (id, book_id, user_id, thread_id, role, content, citations, model, created_at)
       VALUES (?, ?, ?, ?, 'assistant', ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET content = excluded.content, citations = excluded.citations`).bind(
       messageIds(op).messageId, op.bookId, op.userId, op.threadId, op.text, JSON.stringify(await this.citations(op, op.text, true)), op.model, op.startedAt + 1,
     ).run();
@@ -291,7 +332,11 @@ export class ReaderAgent extends DurableObject<Env> {
         const send = (name: string, value: unknown) => { if (!closed) controller.enqueue(sse(name, value)); };
         const sendFinal = async (done: Operation) => {
           const text = visibleAnswer(done.text, true);
-          send("meta", { ...messageIds(done), operationId: id, model: done.model, retrieval: done.retrieval, citations: await this.citations(done, text, true) });
+          const cites = await this.citations(done, text, done.request.mode !== "canvas");
+          send("meta", { ...messageIds(done), operationId: id, model: done.model, retrieval: done.retrieval, citations: cites });
+          if (done.request.mode === "canvas" && done.canvasSpec && done.canvasScene) {
+            send("canvas_card", { itemId: done.request.canvasItemId, spec: done.canvasSpec, scene: done.canvasScene, citations: cites });
+          }
           send("answer", { text });
           if (text !== done.text) send("error", { code: "llm_tool_protocol", message: failureText("llm_tool_protocol") });
           else if (done.status === "error") send("error", { code: done.errorCode ?? "agent_failed", message: failureText(done.errorCode) });
@@ -303,11 +348,20 @@ export class ReaderAgent extends DurableObject<Env> {
           const events = await this.harness.session().events();
           stop = async () => { await events.stop(); };
           let text = op.text;
+          let sentCanvasRev = "";
           const render = async (batch: readonly AgentEvent[]) => {
             for (const event of batch) view.apply(event);
             text = view.text;
             const latest = await this.ctx.storage.get<Operation>(`op:${id}`) ?? op;
-            send("meta", { ...messageIds(op), operationId: id, model: op.model, retrieval: latest.retrieval, citations: await this.citations(latest, text) });
+            const cites = await this.citations(latest, text, latest.request.mode !== "canvas");
+            send("meta", { ...messageIds(op), operationId: id, model: op.model, retrieval: latest.retrieval, citations: cites });
+            if (latest.request.mode === "canvas" && latest.canvasSpec && latest.canvasScene) {
+              const rev = `${latest.canvasSpec.title}:${latest.canvasScene.elements.length}`;
+              if (rev !== sentCanvasRev) {
+                sentCanvasRev = rev;
+                send("canvas_card", { itemId: latest.request.canvasItemId, spec: latest.canvasSpec, scene: latest.canvasScene, citations: cites });
+              }
+            }
             send("answer", { text });
             const tool = batch.find(e => e.type === "tool_execution_start");
             if (tool?.type === "tool_execution_start") send("tool", { name: tool.toolName });

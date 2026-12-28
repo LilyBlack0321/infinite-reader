@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { CanvasSceneData, CanvasSpec } from "../../../shared/canvas";
 import { newId } from "../lib/util";
 
 export const askSchema = z.object({
@@ -8,10 +9,14 @@ export const askSchema = z.object({
   threadId: z.string().min(1).max(100).default("default"),
   model: z.string().max(100).optional(),
   topK: z.number().int().min(1).max(12).default(6),
+  mode: z.enum(["ask", "canvas"]).optional(),
+  canvasItemId: z.string().min(4).max(64).optional(),
+  preferredKind: z.enum(["table", "timeline", "diagram", "freeform"]).optional(),
+  existingSpec: z.unknown().optional(),
   selection: z.object({ text: z.string().max(20000).optional(), chapterTitle: z.string().max(500).optional(), anchor: z.unknown().optional() }).nullish(),
   context: z.object({ before: z.string().max(20000).optional(), after: z.string().max(20000).optional(), chapterTitle: z.string().max(500).optional() }).nullish(),
   readingPosition: z.object({ chapter: z.number().int().min(0), start: z.number().int().min(0), chapterHref: z.string().max(2000).optional(), chapterTitle: z.string().max(500).optional() }).optional(),
-}).refine(value => new TextEncoder().encode(JSON.stringify(value)).byteLength <= 60_000, "Question context is too large");
+}).refine(value => new TextEncoder().encode(JSON.stringify(value)).byteLength <= 120_000, "Question context is too large");
 export type AskRequest = z.infer<typeof askSchema>;
 export interface Scope { userId: string; bookId: string; threadId: string }
 export type { Citation, BookCitation, WebCitation } from '../../../shared/citations';
@@ -23,9 +28,18 @@ export interface Operation extends Scope {
   retrieval: "skipped" | "ok" | "failed";
   status: "running" | "done" | "error" | "aborted";
   errorCode?: string; text: string;
+  canvasSpec?: CanvasSpec;
+  canvasScene?: CanvasSceneData;
   submitted?: boolean; projected?: boolean;
 }
 export const LIMITS = { modelCalls: 6, tools: 8, webSearches: 2, durationMs: 180_000, answerTokens: 4096, summaryTokens: 8192 };
+export const CANVAS_LIMITS = { modelCalls: 8, tools: 10, webSearches: 2, durationMs: 180_000, answerTokens: 4096, summaryTokens: 8192 };
+export const CANVAS_PROMPT = `Canvas Drawing Mode is active.
+You are creating or updating a handwritten Excalidraw study card placed on the reader's desk beside the highlighted passage.
+1. Actively search and read the ENTIRE book when the user's instruction asks for a complete timeline, comparison, later/earlier events, cross-chapter facts, or anything beyond the selection. Use get_book_outline, search_book, and read_book_passage before drawing.
+2. When you have verified the evidence, you MUST call exactly one canvas drawing tool (canvas_draw_table, canvas_draw_timeline, canvas_draw_diagram, or canvas_draw_note) to render the card. If preferredKind is provided, prefer that matching tool unless the user explicitly asks for a different format.
+3. Attach exact source citation numbers returned by the retrieval tools inside rowCitations / citationIds so every researched fact is traceable back to the book. Keep cell text crisp, scannable, and accurate (avoid huge paragraphs inside table cells).
+4. Never output raw HTML, SVG, Mermaid, or Excalidraw coordinate JSON in your prose reply. After calling the drawing tool, reply with only 1-2 concise sentences summarizing what you drew and which chapters/sources were checked.`;
 export const agentName = (scope: Scope) => JSON.stringify([scope.userId, scope.bookId, scope.threadId]);
 export const readerAgent = (env: Env, scope: Scope) => env.READER_AGENT.getByName(agentName(scope));
 export const messageIds = (op: Operation) => ({ userMessageId: op.userMessageId, messageId: op.messageId });
@@ -46,6 +60,7 @@ export function userPrompt(request: AskRequest) {
   const range = selectionRange(request.selection?.anchor);
   return JSON.stringify({
     question: request.question,
+    ...(request.mode === "canvas" ? { mode: "canvas", preferredKind: request.preferredKind, existingCardSpec: request.existingSpec ?? undefined } : {}),
     selection: request.selection?.text?.slice(0, 4000),
     selectedChapter: request.selection?.chapterTitle,
     ...(range ? { selectionRange: range } : {}),

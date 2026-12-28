@@ -49,7 +49,8 @@ function isStaticAsset(pathname) {
     pathname.startsWith('/pwa/') ||
     pathname.startsWith('/samples/') ||
     pathname.startsWith('/fonts/') ||
-    pathname.startsWith('/pdfjs/')
+    pathname.startsWith('/pdfjs/') ||
+    pathname.startsWith('/excalidraw-assets/')
   );
 }
 

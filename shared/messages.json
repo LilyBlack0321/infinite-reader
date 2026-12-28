@@ -2931,6 +2931,14 @@
     "划线思维导图",
     "Highlight mind map"
   ],
+  "画布 Agent": [
+    "画布 Agent",
+    "Canvas Agent"
+  ],
+  "Canvas Agent requires a Pro subscription or Credits.": [
+    "画布 Agent 需要 Pro 订阅或 Credits。",
+    "Canvas Agent requires a Pro subscription or Credits."
+  ],
   "生成划线思维导图": [
     "生成划线思维导图",
     "Generate mind map from highlight"

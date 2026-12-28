@@ -36,6 +36,9 @@ export const Icon = {
   mindmap: (p: { size?: number }) => (
     <I {...p}><rect x="2" y="9" width="6" height="6" rx="1.5" /><path d="M8 12h5M13 5v14M13 5h3M13 12h3M13 19h3" /><rect x="16" y="3" width="6" height="4" rx="1" /><rect x="16" y="10" width="6" height="4" rx="1" /><rect x="16" y="17" width="6" height="4" rx="1" /></I>
   ),
+  canvas: (p: { size?: number }) => (
+    <I {...p}><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 9h18M9 9v11M15 9v11M3 14.5h18" /></I>
+  ),
   tilt: (p: { size?: number }) => (
     <I {...p}>
       <path d="M3.5 17.5 7 8h10l3.5 9.5z" />

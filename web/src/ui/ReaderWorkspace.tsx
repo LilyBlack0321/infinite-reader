@@ -1,19 +1,50 @@
-import { DeskView } from './DeskView'
+import { DeskView, type CanvasSceneHandlers } from './DeskView'
 import { PdfScanNotice } from './PdfControls'
 import { Toolbar } from './Toolbar'
 import { PhoneBookmark } from './PhoneBookmark'
 import { LibraryDrawer, TocDrawer } from './Drawers'
 import { MarkPopover, NoteEditor, SelectionPopover } from './Popovers'
 import { AskPanel } from './AskPanel'
+import { CanvasCommandPopover } from './CanvasCommandPopover'
 import { useScreenWakeLock } from './useScreenWakeLock'
 import { useReadingStatsTracker } from '../readingStats/runtime'
-import { isLocalBookId } from '../storage'
+import { flushStorage, isLocalBookId } from '../storage'
+import { getStorageMode } from '../storage/mode'
 import { useReader } from '../store/useReader'
-import { useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AtlasDockHandle } from './AtlasDock'
 import { TextAtlasDialog } from './TextAtlasDialog'
 import { mergeTextLocators, TEXT_ATLAS_MAX_CHARS, type TextAtlasLocator, type TextAtlasResult } from '../../../shared/textAtlas'
+import { canvasKindLabel, type CanvasAnchor, type CanvasCardKind, type CanvasCitation, type CanvasItem, type CanvasSceneData, type CanvasSide } from '../../../shared/canvas'
+import { canvasApi } from '../api/canvas'
+import { askReadingPosition } from './askReadingPosition'
+import { citationLocator } from './citationTarget'
 import { t } from '../i18n'
+import './canvas.css'
+
+const ExcalidrawCardEditor = lazy(() => import('./ExcalidrawCardEditor'))
+
+function toolStatusLabel(name: string): string {
+  switch (name) {
+    case 'get_book_outline': return t('正在查阅全书目录…')
+    case 'search_book': return t('正在检索全书相关段落…')
+    case 'read_book_passage': return t('正在精读原文细节…')
+    case 'get_reading_notes': return t('正在读取你的笔记…')
+    case 'canvas_draw_table': return t('正在绘制手写表格…')
+    case 'canvas_draw_timeline': return t('正在绘制手写时间轴…')
+    case 'canvas_draw_diagram': return t('正在绘制手写关系图…')
+    case 'canvas_draw_note': return t('正在绘制读书要点卡…')
+    default: return t('Agent 正在思考…')
+  }
+}
+
+interface CommandTarget {
+  owner: string
+  rect: { left: number; top: number; width: number; height: number }
+  annotationId: string | null
+  anchor: CanvasAnchor
+  existingItemId?: string
+}
 
 /** Loaded on the first book open, never needed to browse the shelf. */
 export default function ReaderWorkspace() {
@@ -35,15 +66,278 @@ export default function ReaderWorkspace() {
     userId: session.status === 'user' ? session.user.id : null,
   })
   const owner = `${current?.meta.id ?? ''}:${session.status === 'user' ? session.user.id : session.status}`
+  const canUseCanvas = !!current?.meta.status && session.status === 'user' && getStorageMode() === 'api'
   const [textMap, setTextMap] = useState<{ owner: string; text: string; locator?: TextAtlasLocator } | null>(null)
   const [savedTextMap, setSavedTextMap] = useState<{ owner: string; results: TextAtlasResult[] } | null>(null)
   const [excluded, setExcluded] = useState<{ owner: string; ids: string[] } | null>(null)
+  const [canvasState, setCanvasState] = useState<{ owner: string; items: CanvasItem[] }>({ owner: '', items: [] })
+  const [canvasLabels, setCanvasLabels] = useState<Record<string, string>>({})
+  const [commandTarget, setCommandTarget] = useState<CommandTarget | null>(null)
+  const [editingCanvasId, setEditingCanvasId] = useState<string | null>(null)
+  const [mobileSheetOpen, setMobileSheetOpen] = useState(false)
+  const canvasAborts = useRef<Map<string, AbortController>>(new Map())
+  const canvasHandlersRef = useRef<CanvasSceneHandlers | null>(null)
   const atlasDock = useRef<AtlasDockHandle>(null)
+  const canvasItems = useMemo(() => (canvasState.owner === owner ? canvasState.items : []), [canvasState, owner])
   const excludedPlaceIds = excluded?.owner === owner ? excluded.ids : undefined
   const isCurrentOwner = () => {
     const state = useReader.getState()
     return state.current?.meta.id === current?.meta.id && state.session.status === 'user' && session.status === 'user' && state.session.user.id === session.user.id
   }
+
+  // Load persisted canvas cards whenever an uploaded cloud book opens.
+  useEffect(() => {
+    if (!canUseCanvas || !current) return
+    const ctl = new AbortController()
+    const targetOwner = owner
+    const bookId = current.meta.id
+    const aborts = canvasAborts.current
+    void canvasApi.list(bookId, ctl.signal)
+      .then((items) => {
+        if (!ctl.signal.aborted) setCanvasState({ owner: targetOwner, items })
+      })
+      .catch(() => { /* Canvas table may not be migrated yet in dev; leave empty silently. */ })
+    return () => {
+      ctl.abort()
+      for (const ac of aborts.values()) ac.abort()
+      aborts.clear()
+    }
+  }, [canUseCanvas, current, owner])
+
+  // Push live canvas items & status labels into ReaderScene (Three.js desk cards).
+  useEffect(() => {
+    scene?.setCanvasItems(canvasItems, canvasLabels)
+  }, [scene, canvasItems, canvasLabels])
+
+  const upsertCanvasItem = useCallback((targetOwner: string, item: CanvasItem) => {
+    setCanvasState((prev) => {
+      const list = prev.owner === targetOwner ? prev.items : []
+      const idx = list.findIndex((x) => x.id === item.id)
+      const next = idx >= 0 ? list.map((x) => (x.id === item.id ? item : x)) : [...list, item]
+      return { owner: targetOwner, items: next }
+    })
+  }, [])
+
+  const patchLocalItem = useCallback((targetOwner: string, id: string, patch: Partial<CanvasItem>) => {
+    setCanvasState((prev) => {
+      if (prev.owner !== targetOwner) return prev
+      return { owner: targetOwner, items: prev.items.map((x) => (x.id === id ? { ...x, ...patch } : x)) }
+    })
+  }, [])
+
+  const openCanvasForSelection = async () => {
+    const st = useReader.getState()
+    if (!canUseCanvas || !current) {
+      st.say(t('请登录并打开已上传的书籍，再使用 Agent 指令绘制画布。'))
+      return
+    }
+    const pop = st.popover
+    if (!pop || pop.kind !== 'selection' || !pop.locator || !pop.text?.trim()) return
+    const beforeIds = new Set(st.annotations.map((a) => a.id))
+    const quote = pop.text.trim()
+    const rect = { ...pop.rect }
+    await st.mark(st.lastKind, st.lastColor, false)
+    const created = useReader.getState().annotations.find((a) => !beforeIds.has(a.id))
+    if (!created) return
+    void flushStorage().catch(() => undefined)
+    setCommandTarget({
+      owner,
+      rect,
+      annotationId: created.id,
+      anchor: { ...created.locator, quote: created.quote || quote },
+    })
+  }
+
+  const openCanvasForMark = (markId: string) => {
+    const st = useReader.getState()
+    if (!canUseCanvas || !current) {
+      st.say(t('请登录并打开已上传的书籍，再使用 Agent 指令绘制画布。'))
+      return
+    }
+    const a = st.annotations.find((x) => x.id === markId)
+    const pop = st.popover
+    if (!a || !pop) return
+    const rect = { ...pop.rect }
+    st.setPopover(null)
+    setCommandTarget({
+      owner,
+      rect,
+      annotationId: a.id,
+      anchor: { ...a.locator, quote: a.quote },
+    })
+  }
+
+  const runCanvasCommand = async (instruction: string, preferredKind: CanvasCardKind) => {
+    const target = commandTarget
+    if (!target || !current || target.owner !== owner) return
+    const st = useReader.getState()
+    if (st.billing?.mode === 'enforce' && !st.billing.canUseAi) {
+      setCommandTarget(null)
+      st.openBilling({ tab: st.billing.plan === 'pro' ? 'topup' : 'plans', notice: t('Canvas Agent requires a Pro subscription or Credits.') })
+      return
+    }
+    const bookId = current.meta.id
+    const targetOwner = owner
+    setCommandTarget(null)
+
+    let item: CanvasItem
+    const existing = target.existingItemId ? canvasItems.find((x) => x.id === target.existingItemId) : undefined
+    try {
+      if (existing) {
+        item = { ...existing, status: 'running', error: null, updatedAt: Date.now() }
+        upsertCanvasItem(targetOwner, item)
+      } else {
+        const placement = scene?.suggestCanvasPlacement(target.anchor) ?? { side: 'right' as CanvasSide, offsetX: 0.9, offsetY: 0, rotation: -0.022, z: 1 }
+        item = await canvasApi.create(bookId, {
+          annotationId: target.annotationId,
+          anchor: target.anchor,
+          title: instruction.slice(0, 48),
+          cardKind: preferredKind,
+          ...placement,
+          status: 'running',
+        })
+        upsertCanvasItem(targetOwner, item)
+      }
+    } catch (err) {
+      st.say(err instanceof Error ? err.message : t('无法创建画布纸卡'))
+      return
+    }
+
+    setCanvasLabels((prev) => ({ ...prev, [item.id]: t('正在检索全书…') }))
+    if (scene && !scene.phone) {
+      requestAnimationFrame(() => scene.frameCanvasCard(item.id))
+    } else {
+      setMobileSheetOpen(true)
+    }
+
+    canvasAborts.current.get(item.id)?.abort()
+    const ctl = new AbortController()
+    canvasAborts.current.set(item.id, ctl)
+    const chapter = current.parsed.chapters[target.anchor.chapter]
+    const readingPosition = askReadingPosition(current.parsed.chapters, undefined, target.anchor)
+    let drew = false
+    try {
+      for await (const ev of canvasApi.run(bookId, item.id, {
+        instruction,
+        preferredKind,
+        selection: {
+          text: target.anchor.quote,
+          chapterTitle: chapter?.title ?? undefined,
+          anchor: target.anchor as unknown as Record<string, unknown>,
+        },
+        readingPosition,
+      }, ctl.signal)) {
+        if (ctl.signal.aborted) break
+        if (ev.type === 'tool') {
+          setCanvasLabels((prev) => ({ ...prev, [item.id]: toolStatusLabel(ev.name) }))
+        } else if (ev.type === 'canvas_card') {
+          drew = true
+          const updated: CanvasItem = {
+            ...item,
+            title: ev.spec.title,
+            cardKind: ev.spec.kind,
+            spec: ev.spec,
+            scene: ev.scene,
+            citations: ev.citations,
+            status: 'ready',
+            error: null,
+            userEdited: false,
+            updatedAt: Date.now(),
+          }
+          item = updated
+          upsertCanvasItem(targetOwner, updated)
+          if (scene && !scene.phone) {
+            requestAnimationFrame(() => scene.frameCanvasCard(updated.id))
+          }
+        } else if (ev.type === 'error') {
+          throw new Error(ev.message)
+        }
+      }
+      if (!drew && !item.scene) {
+        patchLocalItem(targetOwner, item.id, { status: 'failed', error: t('Agent 未生成图形，请换个指令重试。') })
+      } else if (drew) {
+        st.say(t('已在书桌绘制「{0}」', item.title || canvasKindLabel(item.cardKind)))
+      }
+    } catch (err) {
+      if (!ctl.signal.aborted) {
+        const msg = err instanceof Error ? err.message : t('画布生成失败')
+        if (item.scene) {
+          patchLocalItem(targetOwner, item.id, { status: 'ready', error: null })
+          st.say(msg)
+        } else {
+          patchLocalItem(targetOwner, item.id, { status: 'failed', error: msg })
+        }
+      }
+    } finally {
+      if (canvasAborts.current.get(item.id) === ctl) canvasAborts.current.delete(item.id)
+      void st.refreshBilling()
+    }
+  }
+
+  const jumpToCitation = useCallback((cite: CanvasCitation) => {
+    const st = useReader.getState()
+    if (!current || !scene) return
+    const loc = citationLocator({ kind: 'book', n: cite.n, bookId: cite.bookId ?? current.meta.id, bookTitle: cite.bookTitle ?? current.meta.title, chunkId: '', ordinal: 0, chapterIndex: cite.chapterIndex ?? 0, chapterTitle: cite.chapterTitle ?? null, chapterHref: null, charStart: cite.charStart ?? 0, charEnd: cite.charEnd ?? 0, snippet: cite.snippet ?? '', score: 1 }, current.parsed.chapters)
+    if (loc) {
+      scene.revealLocator(loc)
+    } else {
+      st.say(t('无法在当前版本定位该引用段落'))
+    }
+  }, [current, scene])
+
+  useEffect(() => {
+    canvasHandlersRef.current = {
+      onMoved(id, side: CanvasSide, offsetX, offsetY, rotation) {
+        if (!current) return
+        patchLocalItem(owner, id, { side, offsetX, offsetY, rotation, updatedAt: Date.now() })
+        void canvasApi.patch(current.meta.id, id, { side, offsetX, offsetY, rotation }).catch(() => undefined)
+      },
+      onEdit(id) {
+        setEditingCanvasId(id)
+      },
+      onCommand(id) {
+        const item = canvasItems.find((x) => x.id === id)
+        if (!item) return
+        const rect = scene?.canvasCardScreenRect(id) ?? new DOMRect(window.innerWidth / 2, window.innerHeight / 2, 1, 1)
+        setCommandTarget({
+          owner,
+          rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+          annotationId: item.annotationId,
+          anchor: item.anchor,
+          existingItemId: item.id,
+        })
+      },
+      onPin(id) {
+        if (!current) return
+        const item = canvasItems.find((x) => x.id === id)
+        if (!item) return
+        const next = !item.pinned
+        patchLocalItem(owner, id, { pinned: next, updatedAt: Date.now() })
+        void canvasApi.patch(current.meta.id, id, { pinned: next }).catch(() => undefined)
+        useReader.getState().say(next ? t('已钉住纸卡，跨页常驻桌面') : t('已取消钉住，仅在所属页显示'))
+      },
+      onCollapse(id) {
+        if (!current) return
+        const item = canvasItems.find((x) => x.id === id)
+        if (!item) return
+        const next = !item.collapsed
+        patchLocalItem(owner, id, { collapsed: next, updatedAt: Date.now() })
+        void canvasApi.patch(current.meta.id, id, { collapsed: next }).catch(() => undefined)
+      },
+      onJump(id) {
+        const item = canvasItems.find((x) => x.id === id)
+        if (item && scene) scene.revealLocator(item.anchor)
+      },
+      onDelete(id) {
+        if (!current) return
+        canvasAborts.current.get(id)?.abort()
+        canvasAborts.current.delete(id)
+        setCanvasState((prev) => prev.owner === owner ? { owner, items: prev.items.filter((x) => x.id !== id) } : prev)
+        void canvasApi.remove(current.meta.id, id).catch(() => undefined)
+      },
+    }
+  }, [current, owner, scene, canvasItems, patchLocalItem])
+
   const placeDeleted = (id: string) => {
     if (isCurrentOwner()) setExcluded(previous => ({ owner, ids: [...new Set([...(previous?.owner === owner ? previous.ids : []), id])] }))
   }
@@ -53,16 +347,70 @@ export default function ReaderWorkspace() {
     setTextMap({ owner, text: text.trim(), locator })
     useReader.getState().setPopover(null)
   }
+  const editingCanvasItem = editingCanvasId ? canvasItems.find((x) => x.id === editingCanvasId) ?? null : null
+  const activeCommandExisting = commandTarget?.existingItemId ? canvasItems.find((x) => x.id === commandTarget.existingItemId) : undefined
+
   return <>
     <DeskView excludedPlaceIds={excludedPlaceIds} recentTextMaps={savedTextMap?.owner === owner ? savedTextMap.results : undefined}
-      atlasDockRef={atlasDock} onPlaceDeleted={placeDeleted} />
+      atlasDockRef={atlasDock} canvasHandlersRef={canvasHandlersRef} onPlaceDeleted={placeDeleted} />
     <PdfScanNotice />
     <PhoneBookmark />
     <Toolbar />
     {panel === 'library' && <LibraryDrawer />}
     {panel === 'toc' && <TocDrawer />}
-    <SelectionPopover onTextMap={openTextMap} />
-    <MarkPopover key={owner} onTextMap={openTextMap} />
+    <SelectionPopover onTextMap={openTextMap} onCanvasCommand={() => void openCanvasForSelection()} />
+    <MarkPopover key={owner} onTextMap={openTextMap} onCanvasCommand={openCanvasForMark} />
+    {commandTarget?.owner === owner && (
+      <CanvasCommandPopover
+        rect={commandTarget.rect}
+        quote={commandTarget.anchor.quote}
+        existingTitle={activeCommandExisting?.title}
+        existingKind={activeCommandExisting?.cardKind}
+        userEdited={activeCommandExisting?.userEdited}
+        onSubmit={(instruction, kind) => void runCanvasCommand(instruction, kind)}
+        onClose={() => setCommandTarget(null)}
+      />
+    )}
+    {editingCanvasItem && current && (
+      <Suspense fallback={<div className="excalidraw-card-editor"><div className="ece-loading">{t('正在加载 Excalidraw 编辑器…')}</div></div>}>
+        <ExcalidrawCardEditor
+          item={editingCanvasItem}
+          scene={scene}
+          onJumpCitation={jumpToCitation}
+          onClose={() => setEditingCanvasId(null)}
+          onSave={async (nextScene: CanvasSceneData) => {
+            const updated: CanvasItem = { ...editingCanvasItem, scene: nextScene, userEdited: true, status: 'ready', updatedAt: Date.now() }
+            upsertCanvasItem(owner, updated)
+            try {
+              const saved = await canvasApi.patch(current.meta.id, editingCanvasItem.id, { scene: nextScene, userEdited: true })
+              upsertCanvasItem(owner, saved)
+              useReader.getState().say(t('已保存画布纸卡'))
+            } catch (err) {
+              useReader.getState().say(err instanceof Error ? err.message : t('保存画布失败'))
+            }
+          }}
+        />
+      </Suspense>
+    )}
+    {scene?.phone && mobileSheetOpen && canvasItems.length > 0 && (
+      <div className="canvas-mobile-sheet" data-ui>
+        <div className="canvas-command-head">
+          <strong>{t('画布纸卡')} ({canvasItems.length})</strong>
+          <button type="button" className="ib" onClick={() => setMobileSheetOpen(false)}>{t('收起')}</button>
+        </div>
+        {canvasItems.map((it) => (
+          <div key={it.id} className="canvas-mobile-item">
+            <div>
+              <strong>{it.title || canvasKindLabel(it.cardKind)}</strong>
+              <span>{it.status === 'running' ? (canvasLabels[it.id] ?? t('正在绘制…')) : it.status === 'failed' ? (it.error || t('生成失败')) : canvasKindLabel(it.cardKind)}</span>
+            </div>
+            <button type="button" className="ece-btn primary" disabled={!it.scene} onClick={() => setEditingCanvasId(it.id)}>
+              {t('查看 / 编辑')}
+            </button>
+          </div>
+        ))}
+      </div>
+    )}
     {textMap?.owner === owner && current && <TextAtlasDialog key={owner + ':' + textMap.text} bookId={current.meta.id} text={textMap.text} locator={textMap.locator} scene={scene}
       excludedPlaceIds={excludedPlaceIds}
       onRecognized={(result, present) => {
