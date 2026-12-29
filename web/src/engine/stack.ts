@@ -41,7 +41,7 @@ function edgeMaterial() {
         float fine = seam(layer * 2.0 + 0.5, pixel * 2.0);
         float variation = sin(floor(layer) * 4.13);
         float shade = (0.64 + variation * 0.055) * primary + 0.44 * fine;
-        vec3 ivory = mix(vec3(0.91, 0.89, 0.80), vec3(0.99, 0.982, 0.904), sqrt(depth));
+        vec3 ivory = mix(vec3(0.77, 0.68, 0.52), vec3(0.915, 0.83, 0.65), sqrt(depth));
         ivory *= 1.0 - 0.11 * endWall - 0.09 * smoothstep(0.96, 1.0, depth);
         gl_FragColor = vec4(ivory * uPageTint * (1.0 - shade), 1.0);
         #include <colorspace_fragment>
