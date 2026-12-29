@@ -47,6 +47,11 @@
 .phone-settings { padding: 8px 6px 20px; max-height: 60dvh; overflow-y: auto; overscroll-behavior: contain; }
 .phone-settings header { display: flex; align-items: center; justify-content: space-between; font-size: 14px; }
 .phone-settings .appearance-section h2 { color: #738077; }
+.phone-settings .appearance-options { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.phone-settings .appearance-options button { color: var(--ink); }
+.phone-settings .appearance-options button.on { background: #516d591f; }
+.phone-settings .appearance-options button.on i { outline-color: var(--accent); }
+.phone-settings .surface-swatch { box-shadow: inset 0 0 0 1px var(--hair); }
 .phone-settings .awake-group { background: #29362f0a; }
 .phone-settings .awake-group button { min-height: 38px; }
 .phone-settings .awake-group button.on { background: #516d591f; color: #29362f; box-shadow: inset 0 0 0 1px #516d5940; }

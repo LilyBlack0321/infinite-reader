@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { needsOcrProfile } from '../../../shared/pdfProfile.ts'
 import { t } from '../i18n'
 import { useReader } from '../store/useReader'
+import { PageColorOptions } from './PageColorOptions'
 import { FontOptions } from './FontOptions'
 import { ScreenAwakeOptions } from './ScreenAwakeOptions'
 import { Icon } from './icons'
@@ -53,6 +54,7 @@ export function PhoneToolbar() {
         <div className="phone-type-size"><span>{t('Text size')}</span><button disabled={fontSize <= 16} aria-label={t('Smaller text')} onClick={() => { setFontSize(fontSize - 1); scene.setPhoneFontSize(fontSize - 1) }}>A−</button>
           <output>{fontSize}</output><button disabled={fontSize >= 28} aria-label={t('Larger text')} onClick={() => { setFontSize(fontSize + 1); scene.setPhoneFontSize(fontSize + 1) }}>A+</button></div>
         <ScreenAwakeOptions />
+        <PageColorOptions />
         <FontOptions />
       </section>}
       <div className="phone-progress">
