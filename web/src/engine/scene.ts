@@ -6,7 +6,9 @@ import {
   physicalTurnedToLogical,
 } from '../../../shared/pdfLayout.ts'
 import type { TextAtlasPlace, TextAtlasResult } from '../../../shared/textAtlas'
-import type { Chapter, DesktopView, Footnote } from '../book/types'
+import type { BookSize, Chapter, DesktopView, Footnote } from '../book/types'
+import { bookSize } from '../shelf/bookMetrics'
+import { t } from '../i18n/runtime'
 import { projectAnnotationsForOriginal } from '../book/pdf/annotationBridge'
 import type { PdfBookSession } from '../book/pdf/session'
 import type { PdfPageLink } from '../book/pdf/textNormalize'
@@ -65,6 +67,7 @@ import { CrossPageSelection } from './crossPageSelection'
 import { canPageFrom, pageKeyDirection } from './readerKeyboard'
 
 export interface LoadedBook {
+  bookSize?: BookSize
   viewMemory?: { read(): DesktopView | undefined; save(view: DesktopView): void }
   /** Desktop pagination keeps the existing cloud lastLeaf format device-independent. */
   progressPag?: Paginated
@@ -127,8 +130,14 @@ const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))
 const TILT_PER_PX = (TILT_MAX - TILT_MIN) / 330
 const DRAG_START_PX = 4
 
+interface EdgeTarget {
+  label: string
+  excerpt: string
+  seek(): void
+}
+
 interface DragState {
-  kind: 'pan' | 'page' | 'cover' | 'note' | 'note-tab' | 'canvas-card' | 'bookmark' | 'pinch' | 'tilt'
+  kind: 'pan' | 'page' | 'edge' | 'cover' | 'note' | 'note-tab' | 'canvas-card' | 'bookmark' | 'pinch' | 'tilt'
   id: number
   startX: number
   startY: number
@@ -144,6 +153,8 @@ interface DragState {
   grabDX?: number
   grabDY?: number
   side?: 1 | -1
+  edgeStart?: number
+  edgeAxis?: 'x' | 'y'
 }
 
 /*
@@ -251,6 +262,9 @@ export class ReaderScene {
   private pinch: { dist: number; zoom: number } | null = null
   private nativeGesture: { zoom: number; x: number; y: number } | null = null
   private raycaster = new THREE.Raycaster()
+  private edgeHint = document.createElement('div')
+  private edgeLabel = document.createElement('strong')
+  private edgeExcerpt = document.createElement('span')
   private disposed = false
   private contextLost = false
   private readonly listeners = new AbortController()
@@ -380,6 +394,10 @@ export class ReaderScene {
     this.canvas = this.renderer.domElement
     this.canvas.className = 'desk-canvas'
     container.appendChild(this.canvas)
+    this.edgeHint.className = 'paper-edge-hint'
+    this.edgeHint.append(this.edgeLabel, this.edgeExcerpt)
+    this.edgeHint.hidden = true
+    container.appendChild(this.edgeHint)
 
     this.updatePageTint()
     this.camera = new THREE.PerspectiveCamera(FOV, 1, 4, 900)
@@ -467,6 +485,7 @@ export class ReaderScene {
     this.renderer.dispose()
     this.renderer.forceContextLoss()
     this.canvas.remove()
+    this.edgeHint.remove()
   }
 
   invalidate() {
@@ -570,6 +589,9 @@ export class ReaderScene {
       this.beforeCover = null
     }
     this.reflowAnchor = null
+    this.edgeHint.hidden = true
+    this.edgeLabel.textContent = this.edgeExcerpt.textContent = ''
+    if (this.drag?.kind === 'edge') this.onDragInterrupted()
     this.phoneGestures.cancel(true)
     this.cancelKeyTurns()
     this.crossSelection?.dispose()
@@ -711,17 +733,21 @@ export class ReaderScene {
       if (!this.interactionSuspended && this.book?.fullyOpen && !this.book.busy && !this.drag) this.hooks.onImageClick?.(path, this.loaded?.maps?.get(path) ?? null)
     })
     const aspect = b.pag.config.pageW / Math.max(1, b.pag.config.pageH)
+    const size = bookSize(b.bookSize)
     const pageHeight = this.phone
       ? BOOK.W * b.pag.config.pageH / b.pag.config.pageW
       : b.pag.fixedLayout
         ? bookPageHeightForAspect(BOOK.W, aspect)
-        : undefined
+        : size.height ? BOOK.W / aspect : undefined
+    const paperThickness = size.thickness ? size.thickness / 10 : undefined
     const physicalTurned = logicalTurnedToPhysical(logicalTurned, leafCount, rtl)
     this.book = new BookModel({
+      rtl,
       singlePage: singleSheet,
       desktopSingleSheet: Boolean(!this.phone && b.pag.desktopSingleSheet),
       showThrough: b.pag.showThrough,
       pageHeight,
+      paperThickness: singleSheet ? undefined : paperThickness,
       leafCount,
       turned: physicalTurned,
       open: singleSheet ? true : open,
@@ -868,21 +894,23 @@ export class ReaderScene {
     return v
   }
 
-  setOpen(open: boolean) {
-    if (this.phone) return
+  setOpen(open: boolean, back = false) {
+    if (this.isSingleSheet) return
     const b = this.book
     if (!b) return
+    this.edgeHint.hidden = true
     const want = open ? Math.PI : 0
     // compare the rest angle, not just the side of the midpoint: a half-open target must still be completed
     if (b.isOpen === open && b.psiTarget === want && !b.coverHeld) return
     if (!open) {
       if (!b.busy && this.needsBookmarkReturn()) {
-        this.startBookmarkReturn(() => this.setOpen(false))
+        this.startBookmarkReturn(() => this.setOpen(false, back))
         return
       }
       // collapse free notes into the book
       this.clearSelection()
-      b.setOpen(false)
+      b.setOpen(false, back)
+      if (b.isOpen) return
       this.flyNotesIn()
       this.hooks.onOpenChange(false)
       this.frameBook(true, false)
@@ -900,23 +928,40 @@ export class ReaderScene {
     this.performTurn(dir, count)
   }
 
+  /** Ignore the synthetic padding page after an odd number of typeset pages. */
+  private get lastSpread() {
+    const pag = this.pagination
+    return this.leafCount - (pag?.pages.at(-1)?.special === 'blank' ? 1 : 0)
+  }
+
+  private atCover(dir: 1 | -1) {
+    if (this.isSingleSheet || !this.book || this.book.busy) return false
+    const turned = physicalTurnedToLogical(this.book.settledTurned, this.book.N, this.isRtl)
+    return dir < 0 ? turned === 0 : turned >= this.lastSpread
+  }
+
   /** True means accepted (including reaching a boundary); false means try after animation. */
   private performTurn(dir: 1 | -1, count = 1, quick = false): boolean {
     const b = this.book
     if (!b) return false
     if (this.bookmarkReturn) return false
+    this.edgeHint.hidden = true
     if (!b.isOpen) {
       if (b.busy) return false
-      if (dir === 1) this.setOpen(true)
-      return true
-    }
-    const logicalSettled = physicalTurnedToLogical(b.settledTurned, b.N, this.isRtl)
-    if (dir === -1 && logicalSettled === 0 && !b.busy) {
-      if (this.isSingleSheet) return true
-      this.setOpen(false)
+      if (dir === (b.backFacing ? -1 : 1)) this.setOpen(true)
       return true
     }
     const physDir: 1 | -1 = this.isRtl ? (dir === 1 ? -1 : 1) : dir
+    if (this.atCover(dir)) {
+      this.setOpen(false, dir > 0)
+      return true
+    }
+    if (dir > 0 && !this.isSingleSheet) {
+      // An extra key press while the last leaf is flying should wait for
+      // the cover, never take a synthetic blank sheet along with it.
+      count = Math.min(count, this.lastSpread - this.turnedLeaves)
+      if (count <= 0) return false
+    }
     const canTurn = physDir === 1 ? b.settledTurned < b.N : b.settledTurned > 0
     if (canTurn && this.needsBookmarkReturn()) {
       this.startBookmarkReturn(() => {
@@ -935,10 +980,11 @@ export class ReaderScene {
 
   /** jump to a logical spread, flipping a handful of leaves for the effect */
   goToLeaf(targetTurned: number) {
+    this.edgeHint.hidden = true
     this.cancelKeyTurns()
     const b = this.book
     if (!b) return
-    targetTurned = clamp(targetTurned, 0, this.isSingleSheet ? Math.max(0, b.N - 1) : b.N)
+    targetTurned = clamp(targetTurned, 0, this.isSingleSheet ? Math.max(0, b.N - 1) : this.lastSpread)
     const physTarget = logicalTurnedToPhysical(targetTurned, b.N, this.isRtl)
     if (this.isSingleSheet) {
       // Contents/progress seeking selects a page, rather than fanning several sheets at once.
@@ -1247,7 +1293,7 @@ export class ReaderScene {
   }
 
   private syncBookmark(instant = false) {
-    if (this.phone || !this.book || !this.loaded || !this.bookmark) {
+    if (this.phone || !this.book || !this.loaded || !this.bookmark || (this.book.rightBoardRaised && !this.book.fullyOpen)) {
       if (this.bookmarkObj) this.bookmarkObj.setVisible(false)
       return
     }
@@ -1643,7 +1689,7 @@ export class ReaderScene {
     let z = 0.03
     if (b && b.fullyOpen) {
       const half = NOTE_SIZE * 0.5
-      if (Math.abs(x) < BOOK.W + half && Math.abs(y) < BOOK.H / 2 + half) {
+      if (Math.abs(x) < b.W + half && Math.abs(y) < b.H / 2 + half) {
         const side: 1 | -1 = x >= 0 ? 1 : -1
         z = Math.max(z, b.stackTop(side) + 0.03)
       }
@@ -1684,7 +1730,7 @@ export class ReaderScene {
     const zPage = b.tb + b.t * (b.N - leaf)
     const zTab = Math.min(zPage, b.tb + block - 0.05) - idx * 0.004
     return {
-      x: groupX + Wb + vis - TAB_W / 2 + seed * 0.14,
+      x: (b.rightBoardRaised ? -1 : 1) * (groupX + Wb + vis - TAB_W / 2 + seed * 0.14),
       y: yTop - idx * spacing + seed * 0.08,
       z: zTab,
       rot: seed * 0.07,
@@ -1727,7 +1773,8 @@ export class ReaderScene {
   /** a spot beside the page where a passage lives, for a freshly created sticky note */
   suggestNotePos(loc: Locator): { x: number; y: number; rot: number } {
     const pag = this.loaded?.pag
-    const cfg = DEFAULT_LAYOUT
+    const cfg = pag?.config ?? DEFAULT_LAYOUT
+    const height = this.book?.H ?? BOOK.H
     let x = BOOK.W + NOTE_SIZE * 0.7
     let y = 0
     if (pag) {
@@ -1739,14 +1786,14 @@ export class ReaderScene {
       }
       const rects = rangeRects(page, loc.start, loc.end)
       const o = contentOrigin(page, cfg)
-      if (rects.length) y = BOOK.H / 2 - ((o.y + rects[0].line.y) / cfg.pageH) * BOOK.H
+      if (rects.length) y = height / 2 - ((o.y + rects[0].line.y) / cfg.pageH) * height
       x = (page.index % 2 === 0 ? 1 : -1) * (BOOK.W + NOTE_SIZE * 0.62)
     }
     const side = Math.sign(x) || 1
     const taken = [...this.notes.values()].map((n) => n.freePose)
     const gap = NOTE_SIZE * 1.06
     const free = (cx: number, cy: number) => taken.every((t) => Math.abs(t.x - cx) > gap || Math.abs(t.y - cy) > gap)
-    const yMax = BOOK.H / 2
+    const yMax = height / 2
     const rnd = (Math.sin(taken.length * 12.9898 + y) * 43758.5453) % 1
     let best = { x: x + side * NOTE_SIZE * 0.1, y: clamp(y - 0.6, -yMax, yMax) }
     search: for (let col = 0; col < 4; col++) {
@@ -2003,6 +2050,73 @@ export class ReaderScene {
 
   /* ----------------------------- interaction ----------------------------- */
 
+  /** Pick across the physical sheets. A vertical drag from that depth gives
+   * finer control on a narrow stack without having to keep the mouse on it. */
+  private paperEdge(clientX: number, clientY: number, held?: DragState) {
+    const book = this.book
+    if (!book || book.busy || !book.fullyOpen || this.isSingleSheet || this.bookmarkReturn) return
+    const rect = this.el.getBoundingClientRect()
+    const x = clientX - rect.left, y = clientY - rect.top
+    this.raycaster.setFromCamera(new THREE.Vector2(2 * x / this.w - 1, 1 - 2 * y / this.h), this.camera)
+    const hit = book.pickEdge(this.raycaster)
+    const side = held?.side ?? hit?.side
+    if (!side) return
+    const dir = this.isRtl ? (side === 1 ? -1 : 1) : side
+    let amount = hit?.side === side ? (dir > 0 ? 1 - hit.fraction : hit.fraction) : undefined
+    if (held?.edgeStart !== undefined) {
+      const dx = Math.abs(clientX - held.startX), dy = clientY - held.startY
+      if (!held.edgeAxis && Math.hypot(dx, dy) > DRAG_START_PX) {
+        held.edgeAxis = Math.abs(dy) > dx ? 'y' : 'x'
+      }
+      if (!held.edgeAxis) amount = held.edgeStart
+      if (held.edgeAxis === 'y') {
+        if (dx > 64) return
+        amount = held.edgeStart + dy / this.h
+      }
+    }
+    if (amount === undefined) return
+    amount = clamp(amount, 0, 1)
+    if (this.atCover(dir)) return
+    const target = this.spreadEdge(dir, amount)
+    if (!target) return
+    return { side, amount, target }
+  }
+
+  private spreadEdge(dir: 1 | -1, amount: number): EdgeTarget | undefined {
+    const start = dir < 0 ? 0 : this.turnedLeaves + 1
+    const end = dir < 0 ? this.turnedLeaves - 1 : this.lastSpread
+    if (start > end) return
+    const leaf = Math.round(start + (end - start) * amount)
+    const pages = this.pagination!.pages
+    const spread = [pages[2 * leaf - 1], pages[2 * leaf]]
+    const page = spread.find(p => p?.label && !p.blank) ?? spread.find(Boolean)
+    const folio = page?.label.split(' · ')[0]
+    const percent = Math.round(100 * leaf / Math.max(1, this.lastSpread)) + '%'
+    const text = page?.lines.slice(0, 6).map(line =>
+      line.words.map(word => word.text + (word.space ? ' ' : '')).join('')).join('').trim()
+    return {
+      label: folio ? percent + ' · ' + t('第 {0} 页', folio) : percent,
+      excerpt: text || page?.chapterTitle || this.loaded?.title || '',
+      seek: () => this.goToLeaf(leaf),
+    }
+  }
+
+  private showEdgeHint(clientX: number, clientY: number, side: 1 | -1, { label, excerpt }: EdgeTarget) {
+    const rect = this.el.getBoundingClientRect()
+    const hint = this.edgeHint
+    if (this.edgeLabel.textContent !== label) this.edgeLabel.textContent = label
+    if (this.edgeExcerpt.textContent !== excerpt) this.edgeExcerpt.textContent = excerpt
+    hint.hidden = false
+    const x = clientX - rect.left
+    const width = hint.offsetWidth
+    const outside = side < 0 ? x - width - 14 : x + 14
+    const inside = side < 0 ? x + 14 : x - width - 14
+    const left = outside >= 5 && outside + width <= this.w - 5 ? outside : inside
+    hint.style.left = clamp(left, 5, this.w - width - 5) + 'px'
+    hint.style.top = clamp(clientY - rect.top - 12, 5, this.h - hint.offsetHeight - 5) + 'px'
+    this.canvas.style.cursor = 'default'
+  }
+
   private pickNote(clientX: number, clientY: number): NoteObject | null {
     const b = this.book
     if (!b) return null
@@ -2158,6 +2272,7 @@ export class ReaderScene {
   }
 
   private onPointerDown = (e: PointerEvent) => {
+    this.edgeHint.hidden = true
     if (this.interactionSuspended) return
     if (this.phone) {
       // Admit a second finger even while selection is turning a page, so it can cancel the gesture.
@@ -2299,6 +2414,13 @@ export class ReaderScene {
 
     const b = this.book
     if (b && e.button === 0) {
+      const edge = this.paperEdge(e.clientX, e.clientY)
+      if (edge) {
+        this.clearPageHint()
+        this.drag = { ...base, kind: 'edge', side: edge.side, edgeStart: edge.amount }
+        this.showEdgeHint(e.clientX, e.clientY, edge.side, edge.target)
+        return
+      }
       const p = this.localPoint(e.clientX, e.clientY)
       const zone = b.zoneAt(p.bx, p.by)
       if (zone?.zone === 'cover' && b.psi < 0.05) {
@@ -2309,20 +2431,21 @@ export class ReaderScene {
       }
       if (zone?.zone === 'page' && this.inGrabZone(zone.u, zone.v) && !this.pickImage(e.clientX, e.clientY)) {
         if (this.bookmarkReturn) return
-        if (zone.side === -1 && b.settledTurned === 0 && !b.busy) {
+        const dir = this.isRtl ? (zone.side === 1 ? -1 : 1) : zone.side
+        if (this.atCover(dir)) {
+          const back = dir > 0
           if (this.needsBookmarkReturn()) {
-            this.startBookmarkReturn(() => this.setOpen(false))
+            this.startBookmarkReturn(() => this.setOpen(false, back))
             return
           }
           base.kind = 'cover'
-          base.side = -1
-          b.beginCoverDrag()
+          base.side = zone.side
+          b.beginCoverDrag(back)
           this.drag = base
           return
         }
         const canTurnSide = zone.side === 1 ? b.settledTurned < b.N : b.settledTurned > 0
         if (canTurnSide && !b.busy && this.needsBookmarkReturn()) {
-          const dir: 1 | -1 = this.isRtl ? (zone.side === 1 ? -1 : 1) : zone.side
           this.startBookmarkReturn(() => this.performTurn(dir, 1, true))
           return
         }
@@ -2342,7 +2465,7 @@ export class ReaderScene {
   }
 
   private inGrabZone(u: number, v: number) {
-    const cfg = DEFAULT_LAYOUT
+    const cfg = this.loaded?.bookSize?.height && !this.loaded.pag.fixedLayout ? this.loaded.pag.config : DEFAULT_LAYOUT
     const textL = cfg.marginInner / cfg.pageW
     const textR = 1 - cfg.marginOuter / cfg.pageW
     const textB = cfg.marginBottom / cfg.pageH
@@ -2353,6 +2476,7 @@ export class ReaderScene {
   }
 
   private onPointerLeave = () => {
+    this.edgeHint.hidden = true
     if (this.bookmarkHover) {
       this.bookmarkHover = false
       this.needsRender = true
@@ -2381,6 +2505,12 @@ export class ReaderScene {
       return
     }
     if (e.pointerId !== d.id) return
+    if (d.kind === 'edge') {
+      const edge = this.paperEdge(e.clientX, e.clientY, d)
+      if (edge) this.showEdgeHint(e.clientX, e.clientY, edge.side, edge.target)
+      else this.edgeHint.hidden = true
+      return
+    }
     const now = performance.now()
     const dx = e.clientX - d.lastX
     const dy = e.clientY - d.lastY
@@ -2506,6 +2636,14 @@ export class ReaderScene {
     this.drag = null
     this.canvas.style.cursor = ''
     const b = this.book
+    if (d.kind === 'edge') {
+      this.edgeHint.hidden = true
+      if (e?.type === 'pointerup' && e.button === 0) {
+        const target = this.paperEdge(x, y, d)?.target
+        target?.seek()
+      }
+      return
+    }
     if (d.kind === 'tilt') {
       this.tiltBlockUntil = performance.now() + 500
       if (d.moved) {
@@ -2656,6 +2794,7 @@ export class ReaderScene {
 
   /** the pointer vanished without an up event (alt-tab, context menu, focus stolen): drop whatever is held */
   private onDragInterrupted = () => {
+    this.edgeHint.hidden = true
     this.phoneGestures.cancel(true)
     this.cancelKeyTurns()
     this.mouseDown = false
@@ -2700,6 +2839,7 @@ export class ReaderScene {
   }
 
   private clearPageHint() {
+    this.edgeHint.hidden = true
     this.flutter = null
     this.book?.setPeel(0, 1, 0.5)
     this.canvas.style.cursor = ''
@@ -2716,6 +2856,7 @@ export class ReaderScene {
       return
     }
     if (e.target !== this.canvas) {
+      this.edgeHint.hidden = true
       if (this.bookmarkHover) {
         this.bookmarkHover = false
         this.needsRender = true
@@ -2748,6 +2889,13 @@ export class ReaderScene {
       this.canvas.style.cursor = 'zoom-in'
       return
     }
+    const edge = this.paperEdge(e.clientX, e.clientY)
+    if (edge) {
+      if (b.peelAmount || this.flutter) this.clearPageHint()
+      this.showEdgeHint(e.clientX, e.clientY, edge.side, edge.target)
+      return
+    }
+    this.edgeHint.hidden = true
     const p = this.localPoint(e.clientX, e.clientY)
     const zone = b.zoneAt(p.bx, p.by)
     if (zone?.zone === 'cover') {
@@ -2755,10 +2903,15 @@ export class ReaderScene {
       return
     }
     if (zone?.zone === 'page') {
+      const dir = this.isRtl ? (zone.side === 1 ? -1 : 1) : zone.side
+      if (this.atCover(dir) && this.inGrabZone(zone.u, zone.v)) {
+        this.canvas.style.cursor = 'pointer'
+        return
+      }
       const turnable = zone.side === 1 ? b.turned < b.N : b.settledTurned > 0
       if (turnable && !b.busy && this.inGrabZone(zone.u, zone.v)) {
         this.flutter = null
-        this.canvas.style.cursor = 'grab'
+        this.canvas.style.cursor = 'default'
         b.setPeel(1, zone.side, zone.v)
         this.needsRender = true
         return
@@ -2818,6 +2971,7 @@ export class ReaderScene {
     if (e.cancelable) e.preventDefault()
     const d = this.drag
     if (d && d.kind !== 'pan') return
+    this.edgeHint.hidden = true
     // Some WebKit versions emit both streams for one pinch. The gesture scale owns it.
     if (this.nativeGesture) return
     const intent = readerWheelIntent(e, this.el, navigator.platform, this.wheelMode)
@@ -2904,7 +3058,7 @@ export class ReaderScene {
     }
     if (this.pickNote(e.clientX, e.clientY) || this.pickImage(e.clientX, e.clientY)) return
     const b = this.book
-    if (!b || !b.fullyOpen) return
+    if (!b || !b.fullyOpen || this.paperEdge(e.clientX, e.clientY)) return
     const p = this.localPoint(e.clientX, e.clientY)
     const zone = b.zoneAt(p.bx, p.by)
     if (zone?.zone !== 'page') return

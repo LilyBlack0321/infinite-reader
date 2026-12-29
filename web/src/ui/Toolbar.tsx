@@ -312,10 +312,17 @@ function ReadingToolbar() {
         <Icon.right />
       </button>
       <span className="sep" />
-      <button className="ib" title={open ? t("Close the book") : t("Open the book")} disabled={!hasBook} onClick={() => scene?.setOpen(!open)}>
-        {open ? <Icon.bookClosed /> : <Icon.book />}
-      </button>
-      <span className="sep" />
+      {!scene?.pagination?.desktopSingleSheet && <>
+        <button className="ib" title={open ? t("Close the book") : t("Open the book")} disabled={!hasBook} onClick={() => scene?.setOpen(!open)}>
+          {open ? <Icon.bookClosed /> : <Icon.book />}
+        </button>
+        {open && <button className="ib" title={t("Show back cover")} onClick={() => scene?.setOpen(false, true)}>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">
+            <path d="M5 4h13a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5zM17 4v16M8 16h6" />
+          </svg>
+        </button>}
+        <span className="sep" />
+      </>}
       <button className="ib" title={t("Zoom out −")} onClick={() => scene?.zoomBy(1 / 1.1)}>
         <Icon.minus />
       </button>

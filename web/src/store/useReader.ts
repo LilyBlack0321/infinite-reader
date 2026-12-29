@@ -69,7 +69,7 @@ import {
 } from '../storage'
 import type { OfflineBookInfo } from '../storage/offlineCache'
 import { clearOfflineUser, isBrowserOnline, loadOfflineUser, saveOfflineUser } from '../storage/offlineSession'
-import { readCachedPageCount, rememberBookPageCount } from '../shelf/bookMetrics'
+import { cloudBookSize, desktopPageHeight, readCachedPageCount, rememberBookPageCount } from '../shelf/bookMetrics'
 import { warmServiceWorkerUrls } from '../pwa/register'
 
 export type Session =
@@ -1135,12 +1135,14 @@ export const useReader = create<ReaderState>((set, get) => ({
 
   async refreshLibrary() {
     try {
-      const library = orderLibrary(mergeReadTimes(await storage.listBooks(), sessionReadAt)).map((book) =>
-        book.pageCount ? book : (() => {
-          const cached = readCachedPageCount(book.id)
-          return cached ? { ...book, pageCount: cached } : book
-        })(),
-      )
+      const session = get().session
+      const library = orderLibrary(mergeReadTimes(await storage.listBooks(), sessionReadAt)).map(book => {
+        const item = session.status === 'user' && !isLocalBookId(book.id)
+          ? { ...book, bookSize: cloudBookSize(session.user.id, book.id) } : book
+        if (item.pageCount) return item
+        const cached = readCachedPageCount(item.id)
+        return cached ? { ...item, pageCount: cached } : item
+      })
       set({ library })
       window.clearTimeout(libraryTimer)
       const busyBook = library.some((b) => b.status && b.status !== 'ready' && b.status !== 'failed')
@@ -1181,10 +1183,12 @@ export const useReader = create<ReaderState>((set, get) => ({
     set({ loading: { progress: 0, label: t("Opening") }, error: null, panel: 'none', popover: null, ask: null, editingNote: null, pdfPasswordPrompt: null })
     try {
       const { prepareBook } = await import('../book/loader')
+      const { DEFAULT_LAYOUT } = await import('../book/layout')
       const existingScene = get().scene
+      const display = knownId ? get().library.find(b => b.id === knownId) : undefined
       const prepared = await prepareBook(
         blob,
-        undefined,
+        { ...DEFAULT_LAYOUT, ...loadPrefs().desktopText, pageH: desktopPageHeight(DEFAULT_LAYOUT.pageH, display?.bookSize) },
         (p, label) => {
           if (!get().error) set({ loading: { progress: p, label } })
         },
@@ -1242,12 +1246,15 @@ export const useReader = create<ReaderState>((set, get) => ({
         }
       }
       const id = meta.id
+      const owner = get().session
+      if (owner.status === 'user' && !isLocalBookId(id)) meta = { ...meta, bookSize: cloudBookSize(owner.user.id, id) }
       const annotations = await storage.listAnnotations(id)
       const isFixedPdf = Boolean(prepared.loaded.pag.fixedLayout)
-      if (!isFixedPdf && annotations.some((a) => a.note)) {
+      const pageH = desktopPageHeight(DEFAULT_LAYOUT.pageH, meta.bookSize)
+      if (!isFixedPdf && (annotations.some((a) => a.note) || pageH !== prepared.loaded.pag.config.pageH)) {
         const [{ ensureBookFonts }, { paginate }] = await Promise.all([import('../book/fonts'), import('../book/layout')])
         const fonts = await ensureBookFonts(get().readerFont, bookAndNoteText(prepared.parsed, annotations), annotations, { id: get().quoteFont, book: prepared.parsed }, { allowOfflineFallback: true })
-        prepared.loaded.pag = await paginate(prepared.parsed, prepared.loaded.pag.config, undefined, annotations)
+        prepared.loaded.pag = await paginate(prepared.parsed, { ...prepared.loaded.pag.config, pageH }, undefined, annotations)
         prepared.loaded.pag.fonts = fonts
       }
       const desktopPageCount = prepared.parsed.meta.format === 'pdf'
@@ -1294,7 +1301,8 @@ export const useReader = create<ReaderState>((set, get) => ({
       scene?.setTextAtlasResults([], prepared.parsed.chapters)
       scene?.setBookmark(null, true)
       // Choosing a book opens it, so the address can carry this book's existing id.
-      scene?.loadBook({ ...prepared.loaded, viewMemory: bookViewMemory(meta, get().session), id, turned, chapters: prepared.parsed.chapters }, true)
+      scene.loadBook({ ...prepared.loaded, id, turned, chapters: prepared.parsed.chapters,
+        bookSize: meta.bookSize, viewMemory: bookViewMemory(meta, owner) }, true)
       set({
         current: {
           meta,
@@ -1415,7 +1423,7 @@ export const useReader = create<ReaderState>((set, get) => ({
         const targetPage = pdfSession.pageIndexForPdfPage(currentPdfPage)
         const targetTurned = scene.phone || pag.desktopSingleSheet ? targetPage : Math.floor(targetPage / 2) + (targetPage % 2 === 0 ? 0 : 1)
         scene.setAnnotations(annotations)
-        scene.loadBook({ id: current.meta.id, title: parsed.meta.title, author: parsed.meta.author, pag, images: new Map(), cover, turned: targetTurned, chapters: parsed.chapters, pdfSession }, true)
+        scene.loadBook({ id: current.meta.id, bookSize: current.meta.bookSize, title: parsed.meta.title, author: parsed.meta.author, pag, images: new Map(), cover, turned: targetTurned, chapters: parsed.chapters, pdfSession }, true)
         set({
           current: { ...current, parsed, readingMode: 'original', pdfPresentation: { ...pdfSession.presentation } },
           turned: scene.turnedLeaves,
@@ -1451,6 +1459,7 @@ export const useReader = create<ReaderState>((set, get) => ({
       }
       const cfg = scene.readingLayout({
         ...DEFAULT_LAYOUT,
+        pageH: desktopPageHeight(DEFAULT_LAYOUT.pageH, current.meta.bookSize),
         family: readerFontFamily(readerFont),
         quoteFamily: quoteFontFamily(quoteFont),
       })
@@ -1489,7 +1498,7 @@ export const useReader = create<ReaderState>((set, get) => ({
         }
       }
       scene.setAnnotations(reflowAnnotations)
-      scene.loadBook({ id: current.meta.id, title: parsed.meta.title, author: parsed.meta.author, pag, images, getImage: parsed.getImage, maps, cover, turned: targetTurned, chapters: parsed.chapters }, true)
+      scene.loadBook({ id: current.meta.id, bookSize: current.meta.bookSize, title: parsed.meta.title, author: parsed.meta.author, pag, images, getImage: parsed.getImage, maps, cover, turned: targetTurned, chapters: parsed.chapters }, true)
       set({
         current: { ...current, parsed, readingMode: 'reflow' },
         turned: scene.turnedLeaves,
@@ -1530,7 +1539,7 @@ export const useReader = create<ReaderState>((set, get) => ({
     const targetPage = pdfSession.pageIndexForPdfPage(currentPdfPage)
     const targetTurned = scene.phone || pag.desktopSingleSheet ? targetPage : Math.floor(targetPage / 2) + (targetPage % 2 === 0 ? 0 : 1)
     scene.setAnnotations(annotations)
-    scene.loadBook({ id: current.meta.id, title: parsed.meta.title, author: parsed.meta.author, pag, images: new Map(), cover, turned: targetTurned, chapters: parsed.chapters, pdfSession }, true)
+    scene.loadBook({ id: current.meta.id, bookSize: current.meta.bookSize, title: parsed.meta.title, author: parsed.meta.author, pag, images: new Map(), cover, turned: targetTurned, chapters: parsed.chapters, pdfSession }, true)
     set({
       current: { ...current, parsed, pdfPresentation: { ...pdfSession.presentation } },
       turned: scene.turnedLeaves,

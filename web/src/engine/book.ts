@@ -48,10 +48,12 @@ interface Flyer {
 }
 
 export interface BookOptions {
+  rtl?: boolean
   singlePage?: boolean
   desktopSingleSheet?: boolean
   showThrough?: number
   pageHeight?: number
+  paperThickness?: number
   pageTint?: THREE.Color
   leafCount: number
   turned: number
@@ -87,6 +89,7 @@ export class BookModel {
   readonly t: number
   readonly zh: number
 
+  private hinge = new THREE.Group()
   private rightGroup = new THREE.Group()
   private leftPivot = new THREE.Group()
   private leftContent = new THREE.Group()
@@ -95,6 +98,11 @@ export class BookModel {
   private binding: CaseBinding
   private frontBoard: THREE.Mesh
   private backBoard: THREE.Mesh
+  private readonly backMaterial: THREE.MeshStandardMaterial
+  private readonly makeBack?: () => THREE.Texture
+  private readonly rtl: boolean
+  private readonly frontMaterial: THREE.MeshStandardMaterial
+  private closingRight = false
   private innerMat: THREE.MeshStandardMaterial
   private readonly pageTint: THREE.Color
 
@@ -131,7 +139,7 @@ export class BookModel {
     const { W, H, OH, tb } = this
     this.N = opts.leafCount
     this.getTexture = opts.getTexture
-    const block = clamp(this.N * 0.0105, 0.14, 1.15)
+    const block = opts.paperThickness ?? clamp(this.N * 0.0105, 0.14, 1.15)
     this.t = block / this.N
     this.zh = tb + block / 2
     this.st = new Uint8Array(this.N)
@@ -139,11 +147,13 @@ export class BookModel {
     this.nR = this.N - this.nL
     for (let k = 0; k < this.nL; k++) this.st[k] = 1
     this.psi = this.psiTarget = opts.open ? Math.PI : 0
+    this.rtl = !!opts.rtl
+    this.closingRight = this.rtl && !opts.open
     this.tmpSim = new LeafSim(W, H)
 
     const Wb = W + OH
     const Hb = H + OH * 2
-    const outerMat = new THREE.MeshStandardMaterial({
+    this.frontMaterial = new THREE.MeshStandardMaterial({
       map: opts.cover.outer,
       bumpMap: opts.cover.outerBump,
       bumpScale: opts.cover.glossy ? 0.4 : 2.2,
@@ -163,8 +173,12 @@ export class BookModel {
     const boardWidth = Wb - this.binding.joint
     const boardGeo = new RoundedBoxGeometry(boardWidth, Hb, tb, 2, 0.018)
     // order: +x, -x, +y, -y, +z (top / inner), -z (bottom / outer)
-    this.frontBoard = new THREE.Mesh(boardGeo, [clothMat, clothMat, clothMat, clothMat, this.innerMat, outerMat])
-    this.backBoard = new THREE.Mesh(boardGeo, [clothMat, clothMat, clothMat, clothMat, this.innerMat, clothMat])
+    this.makeBack = opts.cover.makeBack
+    this.backMaterial = new THREE.MeshStandardMaterial({ color: opts.cover.cloth, roughness: 0.73 })
+    const board = (material: THREE.Material) => new THREE.Mesh(boardGeo,
+      [clothMat, clothMat, clothMat, clothMat, this.innerMat, material])
+    this.frontBoard = board(this.rtl ? this.backMaterial : this.frontMaterial)
+    this.backBoard = board(this.rtl ? this.frontMaterial : this.backMaterial)
     for (const m of [this.frontBoard, this.backBoard]) {
       m.castShadow = true
       m.receiveShadow = true
@@ -184,7 +198,8 @@ export class BookModel {
     this.leftPivot.position.set(0, 0, this.zh)
     this.leftPivot.add(this.leftContent)
 
-    this.group.add(this.rightGroup, this.leftPivot, this.binding.group)
+    this.hinge.add(this.rightGroup, this.leftPivot, this.binding.group)
+    this.group.add(this.hinge)
     if (this.singlePage) {
       this.frontBoard.visible = this.backBoard.visible = this.binding.group.visible = false
     }
@@ -339,31 +354,79 @@ export class BookModel {
     }
     place(R, 1)
     place(L, -1)
+    this.updateStacks(fold)
+    this.restDirty = false
+  }
 
+  private updateStacks(fold?: GutterFold) {
     // fractional contribution of leaves that are in flight keeps thickness continuous
     let fly = 0
     for (const f of this.flyers) fly += this.singlePage ? f.phi / Math.PI : f.sim.progress()
     const flyCount = this.flyers.length
     const hR = this.tb + this.t * (this.nR + (flyCount - fly))
     const hL = this.tb + this.t * (this.nL + fly)
-    this.blockR.update(this.tb, (ax) => this.profile(hR, ax) - 0.001)
-    this.blockL.update(this.tb, (ax) => this.profile(hL, ax) - 0.001, fold)
+    const fanR = this.fanStack(this.backBoard, 1, hR)
+    const fanL = this.fanStack(this.frontBoard, -1, hL)
+    this.blockR.update(this.tb, (ax) => this.profile(hR, ax) - 0.001, fanR)
+    this.blockL.update(this.tb, (ax) => this.profile(hL, ax) - 0.001, fanL, fold)
     this.blockR.mesh.visible = !this.singlePage && hR > this.tb + 1e-6
     this.blockL.mesh.visible = !this.singlePage && hL > this.tb + 1e-6
     this.binding.update(Math.PI - this.psi, this.profile(hR, this.binding.joint), this.profile(hL, this.binding.joint))
-    this.restDirty = false
+  }
+
+  private fanStack(board: THREE.Mesh, side: 1 | -1, height: number) {
+    const depth = Math.max(0, height - this.tb)
+    const portion = depth / (2 * (this.zh - this.tb))
+    // The extra width offsets perspective foreshortening. Keep a small lip even
+    // on the thin side and retract it into the binding when the book closes.
+    const fan = smooth(this.open01) * (0.21 * depth + 0.27 * portion + 0.08 * Math.min(1, portion * 14))
+    const width = this.W + this.OH - this.binding.joint
+    board.scale.x = 1 + fan / width
+    board.position.x = side * (this.binding.joint + (width + fan) / 2)
+    return fan
+  }
+
+  pickEdge(ray: THREE.Raycaster) {
+    if (this.singlePage || !this.fullyOpen || this.busy) return
+    for (const side of [-1, 1] as const) {
+      const fraction = (side < 0 ? this.blockL : this.blockR).pick(ray)
+      if (fraction !== undefined) return { side, fraction }
+    }
   }
 
   /* ------------------------------- open / close ------------------------------ */
+
+  get rightBoardRaised() {
+    return this.closingRight
+  }
+
+  get backFacing() {
+    return this.closingRight !== this.rtl && (!this.isOpen || !this.fullyOpen)
+  }
+
+  private chooseCover(back: boolean) {
+    this.closingRight = back !== this.rtl
+    if (back && this.makeBack && !this.backMaterial.map) {
+      this.backMaterial.map = this.makeBack()
+      this.backMaterial.color.set(0xffffff)
+      this.backMaterial.needsUpdate = true
+    }
+  }
 
   private applyPsi(force = false) {
     if (!force && Math.abs(this.psi - this.lastPsi) < 1e-5) return
     this.lastPsi = this.psi
     const theta = Math.PI - this.psi
     this.leftPivot.rotation.y = theta
+    if (theta === 0 && this.isOpen && !this.psiHeld) this.closingRight = false
+    // Counter-rotate the entire binding around the spine when closing the
+    // right board. The left stack stays on the desk and the verso faces up.
+    const a = this.closingRight ? theta : 0
+    this.hinge.rotation.y = -a
+    this.hinge.position.set(this.zh * Math.sin(a), 0, this.zh * (1 - Math.cos(a)))
     this.group.position.x = this.desktopSingleSheet
       ? -this.W / 2
-      : -(this.W / 2 + this.zh * 0.1) * (1 - this.open01) * 1
+      : (this.closingRight ? 1 : -1) * (this.W / 2 + this.zh * 0.1) * (1 - this.open01)
     this.restDirty = true
   }
 
@@ -375,8 +438,9 @@ export class BookModel {
     return this.psi > Math.PI - 0.01
   }
 
-  setOpen(open: boolean) {
+  setOpen(open: boolean, back = false) {
     if (this.flyers.length) return
+    if (!open && this.fullyOpen) this.chooseCover(back)
     this.psiTarget = open ? Math.PI : 0
   }
 
@@ -390,12 +454,14 @@ export class BookModel {
 
   /** hinge angle for the cover tip at book-local x (cover dragging) */
   coverAngleForX(x: number) {
+    if (this.closingRight) x = -x
     const Wb = this.W + this.OH
     const theta = Math.acos(clamp(-x / Wb, -1, 1))
     return Math.PI - theta
   }
 
-  beginCoverDrag() {
+  beginCoverDrag(back = this.backFacing) {
+    if (this.fullyOpen) this.chooseCover(back)
     this.psiHeld = true
     this.psiTarget = this.psi
   }
@@ -406,6 +472,7 @@ export class BookModel {
 
   endCoverDrag(vx: number, moved: boolean) {
     this.psiHeld = false
+    if (this.closingRight) vx = -vx
     const openish = this.psiTarget > Math.PI * 0.5 || vx < -2.5
     const closeish = vx > 2.5
     if (!moved) this.psiTarget = this.psi > Math.PI * 0.5 ? 0 : Math.PI
@@ -1020,6 +1087,7 @@ export class BookModel {
   zoneAt(x: number, y: number) {
     const { W, H } = this
     if (this.psi < 0.05 && !this.busy) {
+      if (this.closingRight) x = -x
       const Wb = W + this.OH
       const Hb = H + this.OH * 2
       if (x >= -this.zh && x <= Wb && Math.abs(y) <= Hb / 2) return { zone: 'cover' as const, side: 1 as const, u: x / Wb, v: (y + H / 2) / H }
@@ -1042,7 +1110,9 @@ export class BookModel {
     this.blockR.dispose()
     this.binding.dispose()
     this.frontBoard.geometry.dispose()
+    this.backMaterial.map?.dispose()
+    this.backMaterial.dispose()
     this.innerMat.dispose()
-    ;(this.frontBoard.material as THREE.Material[])[5].dispose()
+    this.frontMaterial.dispose()
   }
 }
