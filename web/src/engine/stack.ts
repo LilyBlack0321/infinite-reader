@@ -1,6 +1,6 @@
 import * as THREE from 'three'
-import type { GutterFold } from './gutterFold'
-import { LeafSim } from './leafSim'
+import type { GutterFold } from './gutterFold.ts'
+import { LeafSim } from './leafSim.ts'
 
 const SEG = 28
 
@@ -8,6 +8,7 @@ const SEG = 28
 // resolution so a distant stack never collapses into a dark stripe texture.
 function edgeMaterial() {
   return new THREE.ShaderMaterial({
+    uniforms: { uPageTint: { value: new THREE.Color() } },
     side: THREE.DoubleSide,
     shadowSide: THREE.DoubleSide,
     vertexShader: `
@@ -21,6 +22,7 @@ function edgeMaterial() {
     fragmentShader: `
       varying vec2 paper;
       varying float endWall;
+      uniform vec3 uPageTint;
       // Pixel coverage of a hairline. Fade before the spacing drops below
       // two pixels and reveal intermediate sheets on high-density displays.
       float seam(float layer, float pixel) {
@@ -41,7 +43,7 @@ function edgeMaterial() {
         float shade = (0.64 + variation * 0.055) * primary + 0.44 * fine;
         vec3 ivory = mix(vec3(0.91, 0.89, 0.80), vec3(0.99, 0.982, 0.904), sqrt(depth));
         ivory *= 1.0 - 0.11 * endWall - 0.09 * smoothstep(0.96, 1.0, depth);
-        gl_FragColor = vec4(ivory * (1.0 - shade), 1.0);
+        gl_FragColor = vec4(ivory * uPageTint * (1.0 - shade), 1.0);
         #include <colorspace_fragment>
       }`,
   })
@@ -52,7 +54,7 @@ function edgeMaterial() {
  * so that the thickness of each side changes continuously while leaves move between stacks.
  */
 export class StackBlock {
-  readonly mesh: THREE.Mesh
+  readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>
   private geo = new THREE.BufferGeometry()
   private pos: Float32Array
   private nor: Float32Array
@@ -65,7 +67,7 @@ export class StackBlock {
 
   dispose() {
     this.geo.dispose()
-    ;(this.mesh.material as THREE.Material).dispose()
+    this.mesh.material.dispose()
   }
 
   constructor(side: 1 | -1, W: number, H: number, leafT: number) {
@@ -109,6 +111,10 @@ export class StackBlock {
     this.mesh = new THREE.Mesh(this.geo, edgeMaterial())
     this.mesh.castShadow = true
     this.mesh.frustumCulled = false
+  }
+
+  setTint(tint: THREE.Color) {
+    this.mesh.material.uniforms.uPageTint.value.copy(tint)
   }
 
   /** Only the long, exposed wall is a page picker. Exclude the cap and the head and tail. */

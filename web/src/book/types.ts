@@ -107,6 +107,9 @@ export interface BookSize {
   height?: number
 }
 
+/** Desk coordinates and zoom relative to the fitted desktop spread. */
+export interface DesktopView { x: number; y: number; zoom: number }
+
 export interface BookMeta {
   bookSize?: BookSize
   /** Last measured count before switching to a custom page height. */

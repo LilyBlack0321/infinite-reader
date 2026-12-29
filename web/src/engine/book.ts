@@ -54,6 +54,7 @@ export interface BookOptions {
   showThrough?: number
   pageHeight?: number
   paperThickness?: number
+  pageTint?: THREE.Color
   leafCount: number
   turned: number
   open: boolean
@@ -103,6 +104,7 @@ export class BookModel {
   private readonly frontMaterial: THREE.MeshStandardMaterial
   private closingRight = false
   private innerMat: THREE.MeshStandardMaterial
+  private readonly pageTint: THREE.Color
 
   private st: Uint8Array
   private nL: number
@@ -158,6 +160,7 @@ export class BookModel {
       roughness: opts.cover.glossy ? 0.38 : 0.62,
       metalness: 0,
     })
+    this.pageTint = opts.pageTint ?? new THREE.Color()
     this.innerMat = new THREE.MeshStandardMaterial({
       map: opts.cover.inner,
       color: endpaperSurface(opts.endpaper ?? DEFAULT_ENDPAPER).swatch,
@@ -187,6 +190,7 @@ export class BookModel {
 
     this.blockR = new StackBlock(1, W, H, this.t)
     this.blockL = new StackBlock(-1, W, H, this.t)
+    this.syncPageTint()
 
     this.rightGroup.add(this.backBoard, this.blockR.mesh)
     this.leftContent.add(this.frontBoard, this.blockL.mesh)
@@ -205,6 +209,11 @@ export class BookModel {
   /** Both inner faces and their exposed margins share this material; no texture allocation on a tint change. */
   setEndpaper(id: EndpaperId) {
     this.innerMat.color.set(endpaperSurface(id).swatch)
+  }
+
+  syncPageTint() {
+    this.blockR.setTint(this.pageTint)
+    this.blockL.setTint(this.pageTint)
   }
 
   private fixBoardUV(geo: THREE.BufferGeometry, width: number) {
@@ -279,6 +288,7 @@ export class BookModel {
     lm = this.pool.pop() || new LeafMesh(this.W, this.H)
     lm.mesh.visible = true
     lm.key = k
+    lm.uniforms.uPageTint.value = this.pageTint
     lm.uniforms.uLightDirV.value.copy(this.lightDirV)
     if (this.singlePage) { lm.uniforms.uShowThrough.value = 0; lm.uniforms.uPhone.value = 1 }
     else if (this.customShowThrough !== undefined) lm.uniforms.uShowThrough.value = this.customShowThrough

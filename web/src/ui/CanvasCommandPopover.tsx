@@ -6,11 +6,17 @@ import { Icon } from './icons'
 import './canvas.css'
 
 const PRESETS: { kind: CanvasCardKind; label: string; prompt: string }[] = [
-  { kind: 'table', label: '时间表', prompt: '整理成时间表，并检索全书补全相关前后事件与结果' },
-  { kind: 'table', label: '对比表', prompt: '整理成对比表格，并检索全书补全关键维度与差异' },
-  { kind: 'timeline', label: '时间轴', prompt: '画成纵向时间轴，检索全书补全关键转折节点' },
-  { kind: 'diagram', label: '关系图', prompt: '画成因果/关系图，检索全书补全关键人物或机制联系' },
-  { kind: 'freeform', label: '要点卡', prompt: '提炼成结构化读书要点卡，结合全书补充背景' },
+  { kind: 'table', label: '时间表', prompt: '严格基于划线内容整理成时间表' },
+  { kind: 'table', label: '对比表', prompt: '严格基于划线内容整理成对比表格' },
+  { kind: 'timeline', label: '时间轴', prompt: '严格基于划线内容画成纵向时间轴' },
+  { kind: 'diagram', label: '关系图', prompt: '严格基于划线内容画成因果/关系图' },
+  { kind: 'matrix', label: '四象限', prompt: '严格基于划线内容画成四象限对比矩阵' },
+  { kind: 'cycle', label: '循环图', prompt: '严格基于划线内容画成循环演化/反馈图' },
+  { kind: 'bar_chart', label: '柱状图', prompt: '严格基于划线内容里的数字画成对比柱状图' },
+  { kind: 'venn', label: '韦恩图', prompt: '严格基于划线内容画成概念交集韦恩图' },
+  { kind: 'mermaid', label: '流程图', prompt: '严格基于划线内容用 Mermaid 画成清晰流程图' },
+  { kind: 'scene', label: '自由图解', prompt: '严格基于划线内容自由设计最合适的结构图解' },
+  { kind: 'freeform', label: '要点卡', prompt: '严格基于划线内容提炼成要点卡' },
 ]
 
 export function CanvasCommandPopover({
@@ -61,7 +67,7 @@ export function CanvasCommandPopover({
     <Floating rect={rect} className="canvas-command-pop" gap={12} onDismiss={onClose}>
       <div className="canvas-command-head">
         <strong><Icon.canvas size={15} /> {existingTitle ? t('修改画布纸卡') : t('Agent 指令')}</strong>
-        <small>{t('可检索全书补全并绘制')}</small>
+        <small>{t('按指令自动判断范围')}</small>
         <button type="button" className="ib" title={t('关闭')} aria-label={t('关闭')} onClick={onClose}>
           <Icon.close size={15} />
         </button>
@@ -96,7 +102,7 @@ export function CanvasCommandPopover({
         ref={inputRef}
         className="canvas-command-input"
         value={instruction}
-        placeholder={t('例如：做成包含时间、对象、方式、结果的表格，并检索全书补齐后续事件…')}
+        placeholder={t('例如：把这段做成表格；或梳理本章/全书中的完整脉络…')}
         onChange={(e) => setInstruction(e.target.value)}
         onKeyDown={(e) => {
           e.stopPropagation()

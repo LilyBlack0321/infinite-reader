@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 
 export interface PaperUniforms {
+  uPageTint: { value: THREE.Color }
   uFront: { value: THREE.Texture | null }
   uBack: { value: THREE.Texture | null }
   uLightDirV: { value: THREE.Vector3 }
@@ -56,6 +57,7 @@ export const BLANK_TEXTURE = blank
  */
 export function createPaperMaterial(): { material: THREE.MeshStandardMaterial; uniforms: PaperUniforms } {
   const uniforms: PaperUniforms = {
+    uPageTint: { value: new THREE.Color() },
     uFront: { value: BLANK_TEXTURE },
     uBack: { value: BLANK_TEXTURE },
     uLightDirV: { value: new THREE.Vector3(0, 0, 1) },
@@ -84,6 +86,7 @@ export function createPaperMaterial(): { material: THREE.MeshStandardMaterial; u
 varying float vCurv;
 varying vec2 vPUv;
 vec3 paperTint = vec3(1.0);
+uniform vec3 uPageTint;
 uniform sampler2D uFront;
 uniform sampler2D uBack;
 uniform vec3 uLightDirV;
@@ -203,11 +206,18 @@ diffuseColor.rgb = paper * ownInk * mix(vec3(1.0), otherInk, uShowThrough);
   float glow = uTransmit * (0.35 + 0.65 * smoothstep(0.0, 0.9, backLit));
   vec3 inkT = mix(vec3(1.0), diffuseColor.rgb / max(vec3(0.001), paperTint), 0.55);
   outgoingLight += paperTint * inkT * warm * (0.82 * extra + glow * backLit * 1.05 + 0.64 * (1.0 - max(x, 0.0)));
+  // Only tint the light paper. Preserve dark print, highlights and color illustrations.
+  if (any(notEqual(uPageTint, vec3(1.0)))) {
+    float low = min(ownInk.r, min(ownInk.g, ownInk.b));
+    float chroma = max(ownInk.r, max(ownInk.g, ownInk.b)) - low;
+    float paperMask = (1.0 - smoothstep(0.055, 0.17, chroma)) * smoothstep(0.04, 0.76, low);
+    outgoingLight *= mix(vec3(1.0), uPageTint, paperMask);
+  }
   if (uShRecv > 0.5 && uShN > 0.5) outgoingLight *= 1.0 - leafShadow(vWP, inverseTransformDirection(normal, viewMatrix));
 }
 #include <opaque_fragment>`,
       )
   }
-  material.customProgramCacheKey = () => 'paper-leaf-v6'
+  material.customProgramCacheKey = () => 'paper-leaf-v7'
   return { material, uniforms }
 }

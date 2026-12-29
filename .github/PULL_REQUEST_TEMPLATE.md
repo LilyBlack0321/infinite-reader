@@ -1,18 +1,20 @@
-## 改动说明
+## Summary / 改动说明
 
-- 解决的问题 / 新增的功能：
-- 关键实现与边界处理：
+- **What changed / 解决的问题与新增功能**：
+- **Implementation notes / 关键实现与边界处理**：
 
-## 验证方式
+## Verification / 验证方式
 
 - [ ] `node web/scripts/check-pr-contract.mjs`
 - [ ] `npm --prefix web run lint`
-- [ ] 前端单元测试（`web/src/**/*.test.ts`）与 `npm --prefix web run build`
-- [ ] `npm --prefix worker run typecheck` 与 `npm --prefix worker test`（如涉及 `worker/` 或 `shared/`）
-- [ ] 对应浏览器实测脚本或手动验证
+- [ ] Frontend unit tests (`web/src/**/*.test.ts`) and `npm --prefix web run build`
+- [ ] `npm --prefix worker run typecheck` and `npm --prefix worker test` (if `worker/` or `shared/` changed)
+- [ ] `npm --prefix dsh-plugin run typecheck && npm --prefix dsh-plugin run build && npm --prefix dsh-plugin test` (if `dsh-plugin/` changed)
+- [ ] Relevant Chrome E2E script(s) or manual verification
 
-## 合规核对
+## Checklist / 合规核对
 
-- [ ] 使用 2 空格缩进，未包含无关文件、IDE 配置或敏感信息
-- [ ] 新增界面文案已同步更新 `shared/messages.json`
-- [ ] 未破坏 `web/fonts/licenses.html` 等静态页面
+- [ ] 2-space indentation; no stray files, IDE configs, or secrets
+- [ ] New UI copy added as `[zh, en]` pairs in `shared/messages.json`
+- [ ] Static entry points such as `web/fonts/licenses.html` remain intact
+- [ ] Screenshots or screen recordings attached for visual/UI changes (if applicable)

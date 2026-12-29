@@ -4,7 +4,7 @@ import { flushAnnotation } from '../storage'
 import { fetchBookCanonicalDoc, fetchBookDocAsset, uploadPdfCover } from '../storage/apiAdapter'
 import { projectAnnotationsForReflow } from '../book/pdf/annotationBridge'
 import type { PdfBookSession } from '../book/pdf/session'
-import { phonePositionKey, restoreReadingPosition } from '../book/readingPosition'
+import { desktopPositionKey, desktopViewKey, phonePositionKey, readDesktopView, restoreReadingPosition, textLayoutKey } from '../book/readingPosition'
 import { mergeReadTimes, orderLibrary, touchLibrary } from '../book/libraryOrder'
 import { t } from '../i18n/runtime.ts'
 import { DEFAULT_NOTE_FONT, noteFontIdOf, type NoteFontId } from '../book/noteFontCatalog'
@@ -42,7 +42,7 @@ import {
   suggestedBookmarkDeskSpot,
   type Bookmark,
 } from '../book/bookmark'
-import type { BookMeta, ParsedBook } from '../book/types'
+import type { BookMeta, DesktopView, ParsedBook } from '../book/types'
 import type { ReaderScene } from '../engine/scene'
 import { deskIdOf, endpaperIdOf, loadPrefs, savePrefs, screenAwakeMinutesOf, TILT_MAX, TILT_MIN, type DeskId, type EndpaperId, type ScreenAwakeMinutes } from '../settings'
 import { BOOK_UNAVAILABLE, bookIdFromPath } from '../route/bookPath'
@@ -77,6 +77,19 @@ export type Session =
   | { status: 'anon' }
   | { status: 'user'; user: User }
   | { status: 'local' }
+
+const viewScope = (session: Session) => session.status === 'user' ? session.user.id : 'local'
+
+function bookViewMemory(meta: BookMeta, session: Session) {
+  const scope = viewScope(session)
+  return {
+    read: () => readDesktopView(scope, meta.id),
+    save(view: DesktopView) {
+      try { localStorage.setItem(desktopViewKey(scope, meta.id), JSON.stringify(view)) }
+      catch { /* Storage may be disabled or full. */ }
+    },
+  }
+}
 
 export interface CurrentBook {
   meta: BookMeta
@@ -125,6 +138,8 @@ interface ReaderState {
   turned: number
   leafCount: number
   phoneControls: boolean
+  immersive: boolean
+  setImmersive(active: boolean): void
   zoom: number
   tilt: number
   desk: DeskId
@@ -411,6 +426,19 @@ export const useReader = create<ReaderState>((set, get) => ({
   turned: 0,
   leafCount: 0,
   phoneControls: false,
+  immersive: false,
+  setImmersive(active) {
+    const { current, scene, immersive, loading, showLogin } = get()
+    if (active === immersive || !current || (active && (loading || showLogin))) return
+    if (active) {
+      get().finishNoteEditing(false)
+      get().closeAsk()
+      scene?.clearSelection()
+      set({ immersive: true, phoneControls: false, panel: 'none', popover: null })
+    } else {
+      set({ immersive: false, phoneControls: !!scene?.phone })
+    }
+  },
   zoom: 1,
   tilt: loadPrefs().tilt,
   desk: loadPrefs().desk,
@@ -647,6 +675,7 @@ export const useReader = create<ReaderState>((set, get) => ({
     get().scene?.clearBook()
     set({
       current: null,
+      immersive: false,
       annotations: [],
       bookmark: null,
       open: false,
@@ -994,12 +1023,21 @@ export const useReader = create<ReaderState>((set, get) => ({
     const { current, scene, session } = get()
     if (!current || !scene) return
     const progress = scene.savedProgress
-    const page = scene.pagination?.pages[scene.visiblePages.right]
-    if (scene.phone && page) {
+    // Another book can change the global text settings before this one is reopened.
+    // Retain a source offset for reflowable desktop books.
+    const pag = scene.pagination
+    const desktopText = !scene.phone && current.meta.format !== 'pdf'
+    const page = scene.phone ? pag?.pages[scene.visiblePages.right] : desktopText
+      ? [scene.visiblePages.left, scene.visiblePages.right].map(i => pag?.pages[i]).find(p => p && !p.special && !p.blank)
+      : undefined
+    if (page) {
       const scope = session.status === 'user' ? session.user.id : 'local'
       try {
-        localStorage.setItem(phonePositionKey(scope, current.meta.id), JSON.stringify({ leaf: progress.lastLeaf,
-          chapter: page.chapter, start: page.start, title: page.special === 'title' }))
+        const key = scene.phone ? phonePositionKey : desktopPositionKey
+        const localPosition = { leaf: progress.lastLeaf,
+          layout: desktopText && pag ? textLayoutKey(pag.config) : undefined,
+          chapter: page.chapter, start: page.start, title: page.special === 'title' }
+        localStorage.setItem(key(scope, current.meta.id), JSON.stringify(localPosition))
       } catch { /* Reading still works when browser storage is unavailable. */ }
     }
     // Opening or turning a page leads the shelf with this book and keeps its ring current.
@@ -1150,7 +1188,7 @@ export const useReader = create<ReaderState>((set, get) => ({
       const display = knownId ? get().library.find(b => b.id === knownId) : undefined
       const prepared = await prepareBook(
         blob,
-        { ...DEFAULT_LAYOUT, pageH: desktopPageHeight(DEFAULT_LAYOUT.pageH, display?.bookSize) },
+        { ...DEFAULT_LAYOUT, ...loadPrefs().desktopText, pageH: desktopPageHeight(DEFAULT_LAYOUT.pageH, display?.bookSize) },
         (p, label) => {
           if (!get().error) set({ loading: { progress: p, label } })
         },
@@ -1239,13 +1277,20 @@ export const useReader = create<ReaderState>((set, get) => ({
         const pag = await paginate(prepared.parsed, scene.readingLayout(desktop.config), undefined, annotations)
         pag.fonts = desktop.fonts
         turned = reflowTarget(desktop, pag, [2 * turned - 1, 2 * turned])
+        prepared.loaded = { ...prepared.loaded, progressPag: desktop, pag }
+      }
+      if (!isFixedPdf) {
         const session = get().session
         const scope = session.status === 'user' ? session.user.id : 'local'
+        const key = scene.phone ? phonePositionKey : desktopPositionKey
         try {
-          const saved = JSON.parse(localStorage.getItem(phonePositionKey(scope, id)) ?? 'null')
-          turned = restoreReadingPosition(saved, meta.lastLeaf ?? 0, pag) ?? turned
-        } catch { /* Ignore missing, stale or malformed device-local progress. */ }
-        prepared.loaded = { ...prepared.loaded, progressPag: desktop, pag }
+          const saved = JSON.parse(localStorage.getItem(key(scope, id)) ?? 'null')
+          const pag = prepared.loaded.pag
+          if (scene.phone || saved?.layout !== textLayoutKey(pag.config)) {
+            const page = restoreReadingPosition(saved, meta.lastLeaf ?? 0, pag)
+            if (page !== null) turned = scene.phone ? page : Math.ceil(page / 2)
+          }
+        } catch { /* Missing or stale device positions fall back to the saved leaf. */ }
       }
       const initialPassage = bookIdFromPath(location.pathname) === id ? resolveHashLocator(location.hash, prepared.parsed.chapters) : null
       if (initialPassage) {
@@ -1256,7 +1301,8 @@ export const useReader = create<ReaderState>((set, get) => ({
       scene?.setTextAtlasResults([], prepared.parsed.chapters)
       scene?.setBookmark(null, true)
       // Choosing a book opens it, so the address can carry this book's existing id.
-      scene?.loadBook({ ...prepared.loaded, bookSize: meta.bookSize, id, turned, chapters: prepared.parsed.chapters }, true)
+      scene.loadBook({ ...prepared.loaded, id, turned, chapters: prepared.parsed.chapters,
+        bookSize: meta.bookSize, viewMemory: bookViewMemory(meta, owner) }, true)
       set({
         current: {
           meta,
@@ -1272,6 +1318,7 @@ export const useReader = create<ReaderState>((set, get) => ({
         leafCount: scene?.leafCount ?? 0,
         open: true,
         phoneControls: false,
+        immersive: get().immersive && get().current?.meta.id === id,
         urlLock: 'none',
         error: null,
         pdfJumpHistory: [],
@@ -1612,6 +1659,11 @@ export const useReader = create<ReaderState>((set, get) => ({
       get().scene?.clearBook()
       set({ current: null, annotations: [], bookmark: null, open: false, pdfJumpHistory: [] })
     }
+    try {
+      const scope = viewScope(get().session)
+      localStorage.removeItem(desktopViewKey(scope, id))
+      localStorage.removeItem(desktopPositionKey(scope, id))
+    } catch { /* Storage may be disabled. */ }
     await get().refreshLibrary()
   },
 

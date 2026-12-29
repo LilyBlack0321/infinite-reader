@@ -43,6 +43,7 @@ export default function App() {
   const session = useReader((s) => s.session)
   const showLogin = useReader((s) => s.showLogin)
   const current = useReader((s) => s.current)
+  const immersive = useReader(s => !!s.current && s.immersive)
   const phone = useReader((s) => s.scene?.phone ?? false)
   useEffect(() => { document.title = current ? `${current.meta.title} · Infinite Reader` : 'Infinite Reader' }, [current])
   const [costs, setCosts] = useState({ location: '', open: false })
@@ -67,17 +68,17 @@ export default function App() {
     void useReader.getState().initSession()
   }, [])
   return (
-    <div className="app" data-phone-reading={phone && !!current || undefined} style={{ background: `center / cover url("${SHELF_BACKGROUNDS[desk]}")` }}>
+    <div className="app" data-phone-reading={phone && !!current || undefined} data-immersive={immersive || undefined} style={{ background: `center / cover url("${SHELF_BACKGROUNDS[desk]}")` }}>
       {readerStarted && <ReaderBoundary><Suspense fallback={null}><ReaderWorkspace /></Suspense></ReaderBoundary>}
-      {!phone && <ShelfUp />}
+      {!phone && !immersive && <ShelfUp />}
       {shelfVisible && <Shelf onOpenCosts={() => setCostsOpen(true)} />}
-      {!shelfVisible && !(phone && current) && <AccountChip onOpenCosts={() => setCostsOpen(true)} />}
+      {!immersive && !shelfVisible && !(phone && current) && <AccountChip onOpenCosts={() => setCostsOpen(true)} />}
       <LoginCard />
-      {!phone && <TurnHint />}
-      {!phone && <TiltHint />}
+      {!phone && !immersive && <TurnHint />}
+      {!phone && !immersive && <TiltHint />}
       {!error && <Loading />}
       <Toast />
-      <CostDebugWindow reading={!!current} open={costsOpen} onClose={() => setCostsOpen(false)} />
+      <CostDebugWindow reading={!!current} open={costsOpen && !immersive} onClose={() => setCostsOpen(false)} />
       <BillingDialog />
       <ReadingStatsDialog />
       <PdfPasswordDialog />

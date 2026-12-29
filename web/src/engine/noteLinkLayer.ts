@@ -33,5 +33,9 @@ export class NoteLinkLayer {
     }
   }
 
+  setDarkDesk(dark: boolean) {
+    this.root.classList.toggle('is-dark-desk', dark)
+  }
+
   dispose() { this.root.remove() }
 }

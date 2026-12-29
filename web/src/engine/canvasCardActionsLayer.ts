@@ -9,6 +9,8 @@ export interface CanvasCardActionOverlay {
   topLeftY: number
   topRightX: number
   topRightY: number
+  bottomRightX: number
+  bottomRightY: number
   bottomY: number
   widthPx: number
 }
@@ -18,6 +20,9 @@ export interface CanvasCardActionCallbacks {
   onCommand(id: string): void
   onPin(id: string): void
   onCollapse(id: string): void
+  onCopyMarkdown(id: string): void
+  onExportPng(id: string): void
+  onResize(id: string, width: number, commit: boolean): void
   onJump(id: string): void
   onDelete(id: string): void
 }
@@ -43,10 +48,11 @@ function svgIcon(paths: string[], size = 14) {
   return s
 }
 
-/** Screen-space micro-controls projected above each visible 3D Excalidraw paper card. */
+/** Screen-space micro-controls and bottom-right resize handle projected onto each visible 3D paper card. */
 export class CanvasCardActionsLayer {
   private root = document.createElement('div')
   private bars = new Map<string, HTMLDivElement>()
+  private handles = new Map<string, HTMLButtonElement>()
   private cbs: CanvasCardActionCallbacks
 
   constructor(parent: HTMLElement, cbs: CanvasCardActionCallbacks) {
@@ -96,6 +102,18 @@ export class CanvasCardActionsLayer {
       ['M12 3l1.8 4.9L19 9.7l-5.2 1.8L12 16.5l-1.8-5L5 9.7l5.2-1.8L12 3z', 'M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z'],
       () => this.cbs.onCommand(id),
     )
+    const copyBtn = makeBtn(
+      'copy',
+      t('复制为 Markdown'),
+      ['M9 9h10v10H9z', 'M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1'],
+      () => this.cbs.onCopyMarkdown(id),
+    )
+    const pngBtn = makeBtn(
+      'export',
+      t('导出 PNG'),
+      ['M12 3v12', 'm7 10 5 5 5-5', 'M5 21h14'],
+      () => this.cbs.onExportPng(id),
+    )
     const pinBtn = makeBtn(
       'pin',
       t('钉住跨页常驻'),
@@ -104,7 +122,7 @@ export class CanvasCardActionsLayer {
     )
     const collapseBtn = makeBtn(
       'collapse',
-      t('折叠 / 展开纸卡'),
+      t('折叠纸卡'),
       ['m6 15 6-6 6 6'],
       () => this.cbs.onCollapse(id),
     )
@@ -115,8 +133,52 @@ export class CanvasCardActionsLayer {
       () => this.cbs.onDelete(id),
     )
 
-    bar.append(badge, editBtn, cmdBtn, pinBtn, collapseBtn, delBtn)
+    bar.append(badge, editBtn, cmdBtn, copyBtn, pngBtn, pinBtn, collapseBtn, delBtn)
     return bar
+  }
+
+  private createResizeHandle(id: string): HTMLButtonElement {
+    const h = document.createElement('button')
+    h.type = 'button'
+    h.className = 'canvas-card-resize'
+    h.dataset.canvasId = id
+    h.dataset.role = 'resize'
+    h.dataset.ui = ''
+    h.title = t('拖拽调整纸卡大小')
+    h.setAttribute('aria-label', t('拖拽调整纸卡大小'))
+    h.appendChild(svgIcon(['M15 9l-6 6', 'M15 14v1h-1', 'M19 5L5 19'], 12))
+
+    h.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return
+      e.preventDefault()
+      e.stopPropagation()
+      const startX = e.clientX
+      const startWidthWorld = Number(h.dataset.worldWidth || '7.6')
+      const startWidthPx = Math.max(40, Number(h.dataset.screenWidth || '320'))
+      let latestWidth = startWidthWorld
+      h.setPointerCapture?.(e.pointerId)
+
+      const onMove = (me: PointerEvent) => {
+        const dx = me.clientX - startX
+        const scale = (startWidthPx + dx) / startWidthPx
+        latestWidth = Math.min(16, Math.max(4.2, Number((startWidthWorld * scale).toFixed(2))))
+        this.cbs.onResize(id, latestWidth, false)
+      }
+      const onEnd = () => {
+        window.removeEventListener('pointermove', onMove)
+        window.removeEventListener('pointerup', onEnd)
+        window.removeEventListener('pointercancel', onEnd)
+        if (Math.abs(latestWidth - startWidthWorld) > 0.05) {
+          this.cbs.onResize(id, latestWidth, true)
+        }
+      }
+      window.addEventListener('pointermove', onMove)
+      window.addEventListener('pointerup', onEnd)
+      window.addEventListener('pointercancel', onEnd)
+    })
+    h.addEventListener('mousedown', (e) => e.stopPropagation())
+    h.addEventListener('click', (e) => e.stopPropagation())
+    return h
   }
 
   update(overlays: CanvasCardActionOverlay[]) {
@@ -125,6 +187,12 @@ export class CanvasCardActionsLayer {
       if (!alive.has(id)) {
         bar.remove()
         this.bars.delete(id)
+      }
+    }
+    for (const [id, handle] of this.handles) {
+      if (!alive.has(id)) {
+        handle.remove()
+        this.handles.delete(id)
       }
     }
     for (const o of overlays) {
@@ -146,17 +214,35 @@ export class CanvasCardActionsLayer {
       collapseBtn.title = o.item.collapsed ? t('展开纸卡') : t('折叠纸卡')
       const editBtn = bar.querySelector<HTMLButtonElement>('[data-role="edit"]')!
       editBtn.disabled = o.item.status === 'running' || !o.item.scene
+      const pngBtn = bar.querySelector<HTMLButtonElement>('[data-role="export"]')!
+      pngBtn.disabled = o.item.status === 'running' || !o.item.scene
 
       const x = Math.round(Math.max(12, Math.min(window.innerWidth - 12, o.topRightX)))
       const y = Math.round(Math.max(44, Math.min(window.innerHeight - 60, o.topRightY - 6)))
       bar.style.transform = `translate(${x}px, ${y}px) translate(-100%, -100%)`
       bar.style.opacity = o.widthPx < 44 ? '0' : '1'
       bar.style.pointerEvents = o.widthPx < 44 ? 'none' : 'auto'
+
+      let handle = this.handles.get(o.item.id)
+      if (!handle) {
+        handle = this.createResizeHandle(o.item.id)
+        this.handles.set(o.item.id, handle)
+        this.root.appendChild(handle)
+      }
+      handle.hidden = o.item.collapsed
+      handle.dataset.worldWidth = String(o.item.width)
+      handle.dataset.screenWidth = String(o.widthPx)
+      const hx = Math.round(Math.max(12, Math.min(window.innerWidth - 12, o.bottomRightX)))
+      const hy = Math.round(Math.max(12, Math.min(window.innerHeight - 12, o.bottomRightY)))
+      handle.style.transform = `translate(${hx}px, ${hy}px) translate(-75%, -75%)`
+      handle.style.opacity = o.widthPx < 60 ? '0' : '1'
+      handle.style.pointerEvents = o.widthPx < 60 || o.item.collapsed ? 'none' : 'auto'
     }
   }
 
   dispose() {
     this.root.remove()
     this.bars.clear()
+    this.handles.clear()
   }
 }

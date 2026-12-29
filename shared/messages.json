@@ -83,6 +83,25 @@
     "本书文字识别的 {0} 个地点",
     "{0} places identified from this book"
   ],
+  "Body text": ["正文排版", "Body text"],
+  "Line spacing": ["行距", "Line spacing"],
+  "Paragraph spacing": ["段距", "Paragraph spacing"],
+  "Reset typography": ["恢复默认", "Reset typography"],
+  "Decrease {0}": ["减小{0}", "Decrease {0}"],
+  "Increase {0}": ["增大{0}", "Increase {0}"],
+  "Switch to reflow to adjust text size and spacing.": ["切换到重排视图后可调整字号和间距。", "Switch to reflow to adjust text size and spacing."],
+  "Mouse wheel": ["鼠标滚轮", "Mouse wheel"],
+  "Remember book position and zoom": ["记住书本位置和缩放", "Remember book position and zoom"],
+  "Saved per book. Press 0 to reset the view.": ["每本书单独记忆，按 0 键恢复居中和默认缩放。", "Saved per book. Press 0 to reset the view."],
+  "Pan book": ["平移", "Pan"],
+  "Zoom book": ["缩放书籍", "Zoom book"],
+  "Turn pages": ["翻页", "Turn pages"],
+  "Scroll down to go forward and up to go back. Hold {0} to zoom.": ["向下滚动翻到下一页，向上滚动返回上一页。按住 {0} 滚动可缩放书籍。", "Scroll down to go forward and up to go back. Hold {0} to zoom."],
+  "Immersive reading": ["沉浸模式", "Immersive reading"],
+  "Immersive reading (I)": ["沉浸模式（I）", "Immersive reading (I)"],
+  "Exit immersive reading": ["退出沉浸模式", "Exit immersive reading"],
+  "Press Esc or click the bottom center to exit immersive reading": ["已进入沉浸模式，按 Esc 或点击底部中央退出", "Press Esc or click the bottom center to exit immersive reading"],
+  "Tap the center of the page to exit immersive reading": ["已进入沉浸模式，轻点页面中央退出", "Tap the center of the page to exit immersive reading"],
   "Text size": [
     "字号",
     "Text size"
@@ -1503,6 +1522,11 @@
     "桌面",
     "Desk"
   ],
+  "Page color": ["书页颜色", "Page color"],
+  "Cream": ["奶油", "Cream"],
+  "Mist blue": ["雾蓝", "Mist blue"],
+  "Mint": ["薄荷", "Mint"],
+  "Blush": ["浅粉", "Blush"],
   "Endpaper": [
     "衬纸",
     "Endpaper"
@@ -4704,456 +4728,2244 @@
     "最近一次：",
     "Latest: "
   ],
-  "外部搜索": ["外部搜索", "External search"],
-  "费用类型": ["费用类型", "Cost type"],
-  "所有操作": ["所有操作", "All operations"],
-  "仅外部搜索": ["仅外部搜索", "Search only"],
-  "Ceramic 搜索": ["Ceramic 搜索", "Ceramic search"],
-  "次 × $0.25 / 千次": ["次 × $0.25 / 千次", "requests × $0.25 / 1,000"],
-  "额度购入手续费分摊（5%）": ["额度购入手续费分摊（5%）", "Allocated credit purchase fee (5%)"],
-  "次 × $0.0000125": ["次 × $0.0000125", "requests × $0.0000125"],
-  "应用记录的成功搜索次数 × 公开单价，含付费额度购入手续费分摊；不是供应商确认扣款，未完成账单对账": ["应用记录的成功搜索次数 × 公开单价，含付费额度购入手续费分摊；不是供应商确认扣款，未完成账单对账", "Successful searches recorded by the app × list price, including an allocated paid-credit purchase fee; estimated, not a provider-confirmed charge or reconciled invoice."],
-  "未确认成功搜索次数；失败、超时或取消仍可能扣费，待供应商账单核对，不按零计费": ["未确认成功搜索次数；失败、超时或取消仍可能扣费，待供应商账单核对，不按零计费", "Successful search count is unconfirmed. Failed, timed-out or canceled calls may still be billed; reconcile with the provider, not treated as free."],
-  "已确认成功搜索：{0}；已记录发送尝试：{1}": ["已确认成功搜索：{0}；已记录发送尝试：{1}", "Confirmed successful searches: {0}; recorded dispatch attempts: {1}"],
-  "搜索计价版本：{0}": ["搜索计价版本：{0}", "Search pricing version: {0}"],
-  "供应商请求 ID：{0}": ["供应商请求 ID：{0}", "Provider request ID: {0}"],
-  "错误代码：{0}": ["错误代码：{0}", "Error code: {0}"],
-  "未知": ["未知", "Unknown"],
-  "Ceramic 按成功搜索次数估算，另计付费额度购入时 5% 手续费的分摊；不重复计入充值本金。未确认用量的异常调用需在 Cloudflare 核对，赠送额度及实际扣款未自动对账。": ["Ceramic 按成功搜索次数估算，另计付费额度购入时 5% 手续费的分摊；不重复计入充值本金。未确认用量的异常调用需在 Cloudflare 核对，赠送额度及实际扣款未自动对账。", "Ceramic is estimated from successful searches plus an allocated 5% paid-credit purchase fee; credit top-ups are not charged again. Reconcile calls with unconfirmed usage in Cloudflare; promotional credits and actual charges are not automatically reconciled."],
-  "生成阅读地图": ["生成阅读地图", "Generate reading map"],
-  "生成阅读地图？": ["生成阅读地图？", "Generate a reading map?"],
-  "阅读地图": ["阅读地图", "Reading map"],
-  "将把所选文字和书名发送给 AI，解析地名并生成阅读地图，会消耗 token。是否继续？": ["将把所选文字和书名发送给 AI，解析地名并生成阅读地图，会消耗 token。是否继续？", "The selected text and book title will be sent to AI to identify places and generate a reading map. This consumes tokens. Continue?"],
-  "仅在确认后开始。已有结果会直接复用；取消不会发起 AI 请求。": ["仅在确认后开始。已有结果会直接复用；取消不会发起 AI 请求。", "Starts only after confirmation. Saved results are reused; canceling sends no AI request."],
-  "确认生成": ["确认生成", "Confirm generation"],
-  "正在生成阅读地图…": ["正在生成阅读地图…", "Generating reading map…"],
-  "正在解析地名并查询坐标库。关闭窗口不会撤销已开始的 token 消耗，请勿重复生成。": ["正在解析地名并查询坐标库。关闭窗口不会撤销已开始的 token 消耗，请勿重复生成。", "Identifying places and looking up coordinates. Closing this window does not undo token usage already started. Please avoid repeated requests."],
-  "本次尝试可能已消耗 token。重试需要再次确认。": ["本次尝试可能已消耗 token。重试需要再次确认。", "This attempt may have consumed tokens. Retrying requires confirmation again."],
-  "暂未可靠定位": ["暂未可靠定位", "No reliable locations yet"],
-  "所选文字中暂未找到能可靠匹配坐标的地点，不会绘制猜测位置。": ["所选文字中暂未找到能可靠匹配坐标的地点，不会绘制猜测位置。", "No places in this passage could be reliably matched to coordinates. Guessed locations will not be plotted."],
-  "AI 提取地名，坐标来自地名库；匹配结果请结合原文核对。自然地形不代表历史疆域或行军路线。": ["AI 提取地名，坐标来自地名库；匹配结果请结合原文核对。自然地形不代表历史疆域或行军路线。", "AI extracts place names; coordinates come from a gazetteer. Check matches against the passage. Natural terrain does not represent historical borders or troop movements."],
-  "查看来源": ["查看来源", "View source"],
-  "选择地点查看位置": ["选择地点查看位置", "Select a place to view its location"],
-  "地图组件加载失败，请关闭后重新打开。已有结果会保留。": ["地图组件加载失败，请关闭后重新打开。已有结果会保留。", "The map could not load. Close and reopen it; saved results are retained."],
-  "请登录并打开已上传的书籍，再生成阅读地图。": ["请登录并打开已上传的书籍，再生成阅读地图。", "Sign in and open an uploaded book to generate a reading map."],
-  "请选择 2 至 6000 字的原文。": ["请选择 2 至 6000 字的原文。", "Select between 2 and 6000 characters."],
-  "地图正在生成，请稍后重新打开。": ["地图正在生成，请稍后重新打开。", "The map is being generated. Please reopen it shortly."],
-  "上次生成未完成，请再次确认后重试。": ["上次生成未完成，请再次确认后重试。", "The previous attempt did not complete. Confirm again to retry."],
-  "地图生成服务尚未配置。": ["地图生成服务尚未配置。", "Map generation is not configured."],
-  "地名库暂不可用，请稍后重试。": ["地名库暂不可用，请稍后重试。", "The gazetteer is temporarily unavailable. Please try again later."],
-  "地图生成超时，请稍后重试。": ["地图生成超时，请稍后重试。", "Map generation timed out. Please try again later."],
-  "地图生成失败，请稍后重试。": ["地图生成失败，请稍后重试。", "Map generation failed. Please try again later."],
-  "重新尝试": ["重新尝试", "Try again"],
-  "历史别名；标注为地名库中的对应位置": ["历史别名；标注为地名库中的对应位置", "Historical alias; marker shows the corresponding gazetteer location"],
-  "删除地点“{0}”": ["删除地点“{0}”", "Delete place “{0}”"],
-  "删除地点“{0}”？": ["删除地点“{0}”？", "Delete place “{0}”?"],
-  "将从本书所有文字地图中移除此地点，包括本段地图和文字地点汇总。重新打开或识别不会自动恢复，不影响图片地图。": ["将从本书所有文字地图中移除此地点，包括本段地图和文字地点汇总。重新打开或识别不会自动恢复，不影响图片地图。", "Remove this place from all text maps in this book, including passage maps and the book summary. Reopening or recognition will not restore it. Image maps are unaffected."],
-  "删除失败，请重试。地点仍保留。": ["删除失败，请重试。地点仍保留。", "Could not delete this place. It is still saved; please try again."],
-  "暂无可显示的文字地点": ["暂无可显示的文字地点", "No text places to display"],
-  "已删除的地点不会再出现在本书文字地图中。": ["已删除的地点不会再出现在本书文字地图中。", "Removed places will no longer appear in this book’s text maps."],
-  "正在删除…": ["正在删除…", "Deleting…"],
-  "确认删除": ["确认删除", "Confirm deletion"],
-  "无效的地点。": ["无效的地点。", "Invalid place."],
-  "地图请求过于频繁，请等待后重试。": ["地图请求过于频繁，请等待后重试。", "Too many map requests. Please wait before retrying."],
-  "地点识别每分钟最多 6 次，请等待后重试。": ["地点识别每分钟最多 6 次，请等待后重试。", "Place recognition is limited to 6 attempts per minute. Please wait before retrying."],
-  "今日地点识别已达 120 次上限。已有地图仍可查看。": ["今日地点识别已达 120 次上限。已有地图仍可查看。", "Today’s limit of 120 place recognition attempts has been reached. Saved maps remain available."],
-  "本次请求未开始 AI 识别，不消耗 token。已有地图仍可查看。": ["本次请求未开始 AI 识别，不消耗 token。已有地图仍可查看。", "This request did not start AI recognition and used no tokens. Saved maps remain available."],
-  "可重试时间（设备当地时间）：{0}": ["可重试时间（设备当地时间）：{0}", "Retry at (device local time): {0}"],
-  "等待 {0} 秒后重试": ["等待 {0} 秒后重试", "Retry in {0} seconds"],
-  "等待额度恢复": ["等待额度恢复", "Waiting for quota reset"],
-  "DeepSeek 搜索": ["DeepSeek 搜索", "DeepSeek search"],
-  "按供应商规则计费的搜索次数：{0}": ["按供应商规则计费的搜索次数：{0}", "Searches billed under provider rules: {0}"],
-  "DeepSeek 搜索按非空成功结果计费，由 DeepSeek 余额扣除；明确失败和空结果不计费，本地超时或取消后未确认的用量仍需核对。问答 token 单独计量。": ["DeepSeek 搜索按非空成功结果计费，由 DeepSeek 余额扣除；明确失败和空结果不计费，本地超时或取消后未确认的用量仍需核对。问答 token 单独计量。", "DeepSeek search is charged to your DeepSeek balance for successful nonempty results. Confirmed provider failures and empty results are not billed; unconfirmed usage after local timeouts or cancellation still needs reconciliation. Chat tokens are metered separately."],
-  "未确认 DeepSeek 搜索计费用量；超时、取消或异常响应需核对账单，不按零计费": ["未确认 DeepSeek 搜索计费用量；超时、取消或异常响应需核对账单，不按零计费", "DeepSeek search usage is unconfirmed. Reconcile timeouts, cancellations and invalid responses with the provider; they are not assumed free."],
-  "按 DeepSeek 返回状态及结果推算计费次数 × 公开单价；空结果和供应商明确失败不计费，本地超时仍待核对；不含问答 token，未完成账单对账": ["按 DeepSeek 返回状态及结果推算计费次数 × 公开单价；空结果和供应商明确失败不计费，本地超时仍待核对；不含问答 token，未完成账单对账", "Estimated billed requests from DeepSeek status and results × published price. Empty results and confirmed provider failures are free; local timeouts still need reconciliation. Chat tokens are separate; this is not a reconciled invoice."],
-  "缩小地图": ["缩小地图", "Shrink map"],
-  "在地球仪中定位“{0}”": ["在地球仪中定位“{0}”", "Locate “{0}” on the globe"],
-  "识别扫描文字以支持划词、划线与重排": ["识别扫描文字以支持划词、划线与重排", "Run OCR to enable text selection, highlights, and reflow"],
-  "识别扫描文字以支持原版划词、划线与 AI 问答": ["识别扫描文字以支持原版划词、划线与 AI 问答", "Run OCR to enable original-page selection, highlights, and AI Q&A"],
-  "OCR 识别": ["OCR 识别", "OCR"],
-  "切换为智能重排视图，支持自由调字号与行内笔记": ["切换为智能重排视图，支持自由调字号与行内笔记", "Switch to smart reflow for adjustable typography and inline notes"],
-  "切换回 PDF 原版保真视图": ["切换回 PDF 原版保真视图", "Switch back to original PDF page layout"],
-  "切到重排": ["切到重排", "Reflow"],
-  "切回原版": ["切回原版", "Original"],
-  "PDF 版式、模式与页码设置": ["PDF 版式、模式与页码设置", "PDF layout, mode, and page settings"],
-  "PDF 版式与页码设置": ["PDF 版式与页码设置", "PDF layout and page settings"],
-  "版式": ["版式", "Layout"],
-  "文字层编码异常，建议 OCR 重建后划词": ["文字层编码异常，建议 OCR 重建后划词", "Garbled PDF text encoding — run OCR to enable selection and reflow"],
-  "纯扫描图片页，OCR 识别后即可划词、划线与重排": ["纯扫描图片页，OCR 识别后即可划词、划线与重排", "Scanned image pages — run OCR to unlock text selection, highlights, and reflow"],
-  "纯扫描图片页，OCR 识别后即可原版划词、划线与 AI 问答": ["纯扫描图片页，OCR 识别后即可原版划词、划线与 AI 问答", "Scanned image pages — run OCR to unlock original-page selection, highlights, and AI Q&A"],
-  "OCR 识别文字": ["OCR 识别文字", "Run OCR"],
-  "关闭提示": ["关闭提示", "Dismiss notice"],
-  "阅读统计": ["阅读统计", "Reading Stats"],
-  "阅读足迹": ["阅读足迹", "Reading Log"],
-  "切换月份": ["切换月份", "Switch month"],
-  "上个月": ["上个月", "Previous month"],
-  "下个月": ["下个月", "Next month"],
-  "关闭阅读统计": ["关闭阅读统计", "Close reading stats"],
-  "正在读取阅读统计…": ["正在读取阅读统计…", "Loading reading stats…"],
-  "暂时无法加载云端阅读统计，仅显示本机待同步记录。": ["暂时无法加载云端阅读统计，仅显示本机待同步记录。", "Couldn't load cloud reading stats; showing unsynced local entries only."],
-  "本月尚未留下阅读足迹": ["本月尚未留下阅读足迹", "No reading logged this month yet"],
-  "翻开任意一本书并停留阅读 1 分钟，这里就会慢慢记录下你每天的阅读时间。没有打卡考核，随时读都很好。": ["翻开任意一本书并停留阅读 1 分钟，这里就会慢慢记录下你每天的阅读时间。没有打卡考核，随时读都很好。", "Open any book and read for a minute to start building your monthly log. No streaks or pressure—read at your own pace."],
-  "本月阅读": ["本月阅读", "Time this month"],
-  "阅读天数": ["阅读天数", "Days read"],
-  "{0} 天": ["{0} 天", "{0} days"],
-  "阅读日均 {0}": ["阅读日均 {0}", "Avg. {0} per reading day"],
-  "翻阅书籍": ["翻阅书籍", "Books opened"],
-  "{0} 本": ["{0} 本", "{0} books"],
-  "最长单日 {0}": ["最长单日 {0}", "Peak day: {0}"],
-  "每日阅读节奏": ["每日阅读节奏", "Daily rhythm"],
-  "图表形态": ["图表形态", "Chart view"],
-  "月历热力格": ["月历热力格", "Calendar"],
-  "每日柱状图": ["每日柱状图", "Bars"],
-  "少": ["少", "Less"],
-  "多 (60m+)": ["多 (60m+)", "More (60m+)"],
-  "未记录阅读": ["未记录阅读", "No reading logged"],
-  "《{0}》{1}": ["《{0}》{1}", "{0} ({1})"],
-  "点击任意有记录的日期查看各书分布": ["点击任意有记录的日期查看各书分布", "Select any active day to see the books read"],
-  "本月阅读分布": ["本月阅读分布", "By book this month"],
-  "本月新增 {0} 条划线 · {1} 条笔记": ["本月新增 {0} 条划线 · {1} 条笔记", "{0} highlights · {1} notes added this month"],
-  "本地阅读统计仅保存在当前设备": ["本地阅读统计仅保存在当前设备", "Local reading stats are saved on this device only"],
-  "仅统计前台活跃翻页阅读时间": ["仅统计前台活跃翻页阅读时间", "Counts active foreground page reading only"],
-  "本月 {0} · {1} 天": ["本月 {0} · {1} 天", "{0} · {1}d this month"],
-  "阅读时长": ["阅读时长", "Reading time"],
-  "本月 {0}": ["本月 {0}", "{0} this month"],
-  "最近阅读 {0}": ["最近阅读 {0}", "Last read {0}"],
-  "不足 1 分钟": ["不足 1 分钟", "< 1 min"],
-  "0 分钟": ["0 分钟", "0 min"],
-  "{0} 分钟": ["{0} 分钟", "{0} min"],
-  "{0} 小时": ["{0} 小时", "{0} hr"],
-  "{0} 小时 {1} 分钟": ["{0} 小时 {1} 分钟", "{0} hr {1} min"],
-  "{0}h": ["{0}h", "{0}h"],
-  "{0}m": ["{0}m", "{0}m"],
-  "{0}h {1}m": ["{0}h {1}m", "{0}h {1}m"],
-  "上月未记录": ["上月未记录", "No record last month"],
-  "与上月持平": ["与上月持平", "Same as last month"],
-  "较上月 +{0}": ["较上月 +{0}", "+{0} vs last month"],
-  "较上月 -{0}": ["较上月 -{0}", "-{0} vs last month"],
-  "Subscription & Credits": ["订阅与 Credits", "Subscription & Credits"],
-  "Account balance summary": ["账户额度概览", "Account balance summary"],
-  "Current plan": ["当前方案", "Current plan"],
-  "Pro": ["Pro", "Pro"],
-  "Free": ["免费版", "Free"],
-  "Active until {0}": ["有效期至 {0}", "Active until {0}"],
-  "Renews on {0}": ["将于 {0} 自动续费", "Renews on {0}"],
-  "Complimentary access": ["免费体验权限", "Complimentary access"],
-  "AI tools are locked on the Free plan": ["免费版暂未解锁 AI 功能", "AI tools are locked on the Free plan"],
-  "Available Credits": ["可用 Credits", "Available Credits"],
-  "Credits": ["Credits", "Credits"],
-  "Plan: {0} · Top-up: {1}": ["订阅额度：{0} · 补充包：{1}", "Plan: {0} · Top-up: {1}"],
-  "Cloud bookshelf": ["云端书架", "Cloud bookshelf"],
-  "{0} / {1} books": ["{0} / {1} 本", "{0} / {1} books"],
-  "{0} / {1} MB used": ["已用 {0} / {1} MB", "{0} / {1} MB used"],
-  "Online checkout is not configured yet on this deployment.": ["当前部署尚未配置在线支付。", "Online checkout is not configured yet on this deployment."],
-  "Billing sections": ["订阅与账单分区", "Billing sections"],
-  "Subscription plans": ["订阅方案", "Subscription plans"],
-  "Credit top-up packs": ["Credits 补充包", "Credit top-up packs"],
-  "Usage & billing": ["消费明细与账单", "Usage & billing"],
-  "Payment method": ["支付方式", "Payment method"],
-  "Card / Apple Pay": ["银行卡 / Apple Pay", "Card / Apple Pay"],
-  "Alipay / WeChat Pay": ["支付宝 / 微信支付", "Alipay / WeChat Pay"],
-  "Auto-renews at period end; cancel anytime in billing portal.": ["到期自动续费，可在账单中心随时取消。", "Auto-renews at period end; cancel anytime in billing portal."],
-  "One-time prepaid pass; no automatic renewal.": ["一次性购买周期时长，不会自动扣费。", "One-time prepaid pass; no automatic renewal."],
-  "Monthly": ["月订阅", "Monthly"],
-  "Quarterly": ["季订阅", "Quarterly"],
-  "Annual": ["年订阅", "Annual"],
-  "/ mo": ["/ 月", "/ mo"],
-  "/ qtr": ["/ 季", "/ qtr"],
-  "/ yr": ["/ 年", "/ yr"],
-  "Best value · +50%": ["最划算 · 多得 50%", "Best value · +50%"],
-  "+15% more Credits": ["多得 15% Credits", "+15% more Credits"],
-  "{0} Credits upfront": ["一次性到账 {0} Credits", "{0} Credits upfront"],
-  "约 {0} · 每 $1 得 {1} Credits · 周期内自由使用": ["约 {0} · 每 $1 得 {1} Credits · 周期内自由使用", "Approx. {0} · {1} Credits per $1 · Use freely within period"],
-  "{0} Credits per $1 · Full period granted upfront": ["每 $1 得 {0} Credits · 全周期一次性到账", "{0} Credits per $1 · Full period granted upfront"],
-  "Redirecting…": ["正在跳转支付…", "Redirecting…"],
-  "Buy pass": ["购买周期卡", "Buy pass"],
-  "Subscribe": ["立即订阅", "Subscribe"],
-  "Starter Pack": ["轻量补充包", "Starter Pack"],
-  "Value Pack": ["超值补充包", "Value Pack"],
-  "Never expires": ["永不过期", "Never expires"],
-  "one-time": ["一次性", "one-time"],
-  "{0} Credits": ["{0} Credits", "{0} Credits"],
-  "约 {0} · 每 $1 得 {1} Credits · 支持银行卡、支付宝与微信支付": ["约 {0} · 每 $1 得 {1} Credits · 支持银行卡、支付宝与微信支付", "Approx. {0} · {1} Credits per $1 · Card, Alipay & WeChat Pay"],
-  "{0} Credits per $1 · Card, Alipay & WeChat Pay supported": ["每 $1 得 {0} Credits · 支持银行卡、支付宝与微信支付", "{0} Credits per $1 · Card, Alipay & WeChat Pay supported"],
-  "Buy Credits": ["购买补充包", "Buy Credits"],
-  "Subscription Credits are always consumed before top-up Credits. Top-up Credits never expire and remain usable even after a subscription ends.": ["系统优先消耗订阅 Credits，耗尽后再消耗补充包 Credits。补充包永不过期，订阅到期后剩余补充包仍可继续使用。", "Subscription Credits are always consumed before top-up Credits. Top-up Credits never expire and remain usable even after a subscription ends."],
-  "Automatic renewal & invoices": ["自动续费与发票管理", "Automatic renewal & invoices"],
-  "Update your card, download invoices, or cancel renewal in Stripe.": ["前往 Stripe 更换银行卡、下载发票或取消自动续费。", "Update your card, download invoices, or cancel renewal in Stripe."],
-  "Opening…": ["正在打开…", "Opening…"],
-  "Manage billing": ["管理订阅与账单", "Manage billing"],
-  "No credit activity yet.": ["暂无 Credits 变动记录。", "No credit activity yet."],
-  "Balance: {0}": ["余额：{0}", "Balance: {0}"],
-  "Load more": ["加载更多", "Load more"],
-  "Subscription Credits granted": ["订阅 Credits 到账", "Subscription Credits granted"],
-  "Top-up Pack Credits": ["Credits 补充包到账", "Top-up Pack Credits"],
-  "Admin Credit grant": ["系统发放 Credits", "Admin Credit grant"],
-  "Refund credit reversal": ["退款扣回 Credits", "Refund credit reversal"],
-  "Account balance adjustment": ["账户额度调整", "Account balance adjustment"],
-  "AI usage": ["AI 功能消耗", "AI usage"],
-  "Could not load usage history.": ["无法加载消费明细，请稍后重试。", "Could not load usage history."],
-  "Could not start checkout. Please try again.": ["无法发起支付，请稍后重试。", "Could not start checkout. Please try again."],
-  "Could not open billing portal.": ["无法打开账单管理页面，请稍后重试。", "Could not open billing portal."],
-  "Payment received! Your Credits are being updated.": ["支付成功！正在更新你的 Credits 余额…", "Payment received! Your Credits are being updated."],
-  "Checkout was cancelled.": ["已取消支付。", "Checkout was cancelled."],
-  "Subscribe to unlock AI": ["订阅 Pro 解锁 AI 伴读", "Subscribe to unlock AI"],
-  "Subscribe to unlock": ["订阅解锁", "Subscribe to unlock"],
-  "AI reading companion requires a Pro subscription or Credits.": ["AI 伴读问答需要订阅 Pro 或拥有可用 Credits。", "AI reading companion requires a Pro subscription or Credits."],
-  "Reading Atlas requires a Pro subscription or Credits.": ["阅读地图需要订阅 Pro 或拥有可用 Credits。", "Reading Atlas requires a Pro subscription or Credits."],
-  "Subscribe to unlock AI features and generate reading maps.": ["订阅后即可解锁全部 AI 功能并生成阅读地图。", "Subscribe to unlock AI features and generate reading maps."],
-  "Book list extraction requires a Pro subscription or Credits.": ["提取全书书单需要订阅 Pro 或拥有可用 Credits。", "Book list extraction requires a Pro subscription or Credits."],
-  "Mind maps require a Pro subscription or Credits.": ["生成思维导图需要订阅 Pro 或拥有可用 Credits。", "Mind maps require a Pro subscription or Credits."],
-  "Chapter slides require a Pro subscription or Credits.": ["生成章节幻灯片需要订阅 Pro 或拥有可用 Credits。", "Chapter slides require a Pro subscription or Credits."],
-  "Map recognition requires a Pro subscription or Credits.": ["识别书中地图需要订阅 Pro 或拥有可用 Credits。", "Map recognition requires a Pro subscription or Credits."],
-  "Credits balance is insufficient. Please subscribe or purchase a credit pack.": ["Credits 余额不足，请订阅 Pro 或购买 Credits 补充包。", "Credits balance is insufficient. Please subscribe or purchase a credit pack."],
-  "You have reached your bookshelf limit. Please delete older books to free up space.": ["已达到书架数量上限，请删除部分旧书以释放空间。", "You have reached your bookshelf limit. Please delete older books to free up space."],
-  "Billing is not enabled on this deployment.": ["当前部署未开启付费功能。", "Billing is not enabled on this deployment."],
-  "Billing service is not configured.": ["支付服务尚未配置。", "Billing service is not configured."],
-  "Alipay and WeChat Pay are not enabled on this deployment.": ["当前部署尚未开启支付宝与微信支付。", "Alipay and WeChat Pay are not enabled on this deployment."],
-  "Payment service is temporarily unavailable.": ["支付服务暂时不可用，请稍后重试。", "Payment service is temporarily unavailable."],
-  "Payment request failed. Please try again shortly.": ["支付请求失败，请稍后重试。", "Payment request failed. Please try again shortly."],
-  "Could not create checkout link.": ["无法创建支付链接，请稍后重试。", "Could not create checkout link."],
-  "No billing account found.": ["未找到关联的账单账户。", "No billing account found."],
-  "Switch in portal": ["在账单中心切换", "Switch in portal"],
-  "You already have an active card subscription. Manage or switch your plan in the billing portal.": ["你已有一笔生效中的银行卡订阅，请前往账单中心管理或切换套餐。", "You already have an active card subscription. Manage or switch your plan in the billing portal."],
-  "Payment past due — please update your payment method in billing portal.": ["订阅扣款失败，请前往账单中心更新支付方式。", "Payment past due — please update your payment method in billing portal."],
-  "约 {0} · 每 $1 得 {1} Credits · 支持银行卡支付": ["约 {0} · 每 $1 得 {1} Credits · 支持银行卡支付", "Approx. {0} · {1} Credits per $1 · Card supported"],
-  "{0} Credits per $1 · Card supported": ["每 $1 得 {0} Credits · 支持银行卡支付", "{0} Credits per $1 · Card supported"],
-  "Payment confirmed! Your Credits are ready.": ["支付已确认，Credits 已到账。", "Payment confirmed! Your Credits are ready."],
-  "Out of Credits": ["Credits 余额已用完", "Out of Credits"],
-  "Your Pro plan is active, but your available Credits have run out. Purchase a top-up pack to continue.": ["你的 Pro 订阅仍在有效期内，但当前可用 Credits 已用完，购买补充包即可继续使用。", "Your Pro plan is active, but your available Credits have run out. Purchase a top-up pack to continue."],
-  "Rough guide: 3,200 Credits covers ~300+ AI questions or ~60+ chapter mind maps/slides. Billed in USD; live FX rates apply at checkout.": ["用量参考：每 3,200 Credits 约可用于数百次 AI 伴读问答或数十次章节思维导图/幻灯片生成。以美元结算，人民币标价仅供参考（实际汇率以支付渠道为准）。", "Rough guide: 3,200 Credits covers ~300+ AI questions or ~60+ chapter mind maps/slides. Billed in USD; live FX rates apply at checkout."],
-  "Get more Credits": ["获取更多 Credits", "Get more Credits"],
-  "Book list extraction requires at least {0} Credits (you have {1}).": ["提取全书书单至少需要 {0} Credits（当前余额 {1}）。", "Book list extraction requires at least {0} Credits (you have {1})."],
-  "This action requires at least {0} Credits (current balance: {1} Credits). Please subscribe or purchase a credit pack.": ["此操作至少需要 {0} Credits（当前余额 {1} Credits），请订阅 Pro 或购买补充包。", "This action requires at least {0} Credits (current balance: {1} Credits). Please subscribe or purchase a credit pack."],
-  "Subscribe to Pro": ["订阅 Pro", "Subscribe to Pro"],
-  "Pro plans": ["Pro 方案", "Pro plans"],
-  "Monthly Pass": ["月卡", "Monthly Pass"],
-  "Quarterly Pass": ["季卡", "Quarterly Pass"],
-  "Annual Pass": ["年卡", "Annual Pass"],
-  "/ 30 days": ["/ 30 天", "/ 30 days"],
-  "/ 90 days": ["/ 90 天", "/ 90 days"],
-  "/ 365 days": ["/ 365 天", "/ 365 days"],
-  "AI reading companion is available for books uploaded to your shelf.": ["AI 伴读仅支持你上传到书架的云端书籍。", "AI reading companion is available for books uploaded to your shelf."],
-  "Return to shelf": ["返回书架", "Return to shelf"],
-  "仅支持已上传的云端书籍": ["仅支持已上传的云端书籍", "Uploaded cloud books only"],
-  "经纬网格计算": ["经纬网格计算", "Geographic Grid"],
-  "纬线：{0}": ["纬线：{0}", "Parallel: {0}"],
-  "经线：{0}": ["经线：{0}", "Meridian: {0}"],
-  "Subscribe or buy Credits to unlock AI reading tools and automatic cloud indexing.": ["订阅或购买 Credits 补充包，解锁 AI 伴读工具与自动云端检索索引。", "Subscribe or buy Credits to unlock AI reading tools and automatic cloud indexing."],
-  "Top-up Credits active · AI tools unlocked": ["补充包 Credits 生效中 · 已解锁全部 AI 功能", "Top-up Credits active · AI tools unlocked"],
-  "{0} MB used · {1} GB limit": ["已用 {0} MB · 上限 {1} GB", "{0} MB used · {1} GB limit"],
-  "Pro includes upfront period Credits, automatic cloud indexing, AI reading companion, web search, reading atlas, mind maps, chapter slides, and book list extraction. Full-period Credits arrive immediately and expire at the end of the billing period. Cached results always cost 0 Credits.": ["Pro 包含周期内一次性到账 Credits、自动云端索引、AI 伴读问答、联网搜索、阅读地图、思维导图、章节幻灯片与书单提取。周期 Credits 到账即可使用并在周期末清零；已缓存结果重复查看始终消耗 0 Credits。", "Pro includes upfront period Credits, automatic cloud indexing, AI reading companion, web search, reading atlas, mind maps, chapter slides, and book list extraction. Full-period Credits arrive immediately and expire at the end of the billing period. Cached results always cost 0 Credits."],
-  "You have reached the cloud storage limit. Please delete older books to free up space.": ["已达到云端存储空间上限（5 GB），请删除部分旧书以释放空间。", "You have reached the cloud storage limit. Please delete older books to free up space."],
-  "复制跨书锚点": ["复制跨书锚点", "Copy cross-book anchor"],
-  "已复制跨书锚点": ["已复制跨书锚点", "Cross-book anchor copied"],
-  "复制失败，请重试": ["复制失败，请重试", "Copy failed, please try again"],
-  "在新标签页打开：{0}": ["在新标签页打开：{0}", "Open in new tab: {0}"],
-  "书籍段落锚点": ["书籍段落锚点", "Book passage anchor"],
-  "当前处于离线状态，该字体尚未缓存到本地。": ["当前处于离线状态，该字体尚未缓存到本地。", "You are offline and this typeface is not cached on this device yet."],
-  "当前处于离线状态，这本书尚未缓存到本地。": ["当前处于离线状态，这本书尚未缓存到本地。", "You are offline and this book is not cached on this device yet."],
-  "请先登录后再离线保存云端书籍。": ["请先登录后再离线保存云端书籍。", "Sign in before saving cloud books for offline reading."],
-  "当前处于离线状态，联网后才能下载离线副本。": ["当前处于离线状态，联网后才能下载离线副本。", "You are offline. Connect to the internet to download offline copies."],
-  "当前处于离线状态，联网后才能上传新书。": ["当前处于离线状态，联网后才能上传新书。", "You are offline. Connect to the internet to upload a new book."],
-  "当前处于离线状态，联网后才能删除云端书籍。": ["当前处于离线状态，联网后才能删除云端书籍。", "You are offline. Connect to the internet to delete cloud books."],
-  "已离线保存，断网也可阅读": ["已离线保存，断网也可阅读", "Saved for offline reading"],
-  "设备存储空间不足，无法离线保存本书。": ["设备存储空间不足，无法离线保存本书。", "Not enough storage space on this device to save this book offline."],
-  "离线保存失败，请重试。": ["离线保存失败，请重试。", "Could not save for offline reading. Please try again."],
-  "已移除本书的离线缓存": ["已移除本书的离线缓存", "Removed offline copy"],
-  "全部云端书籍均已离线缓存": ["全部云端书籍均已离线缓存", "All cloud books are already cached offline"],
-  "已完成 {0} 本书的离线缓存": ["已完成 {0} 本书的离线缓存", "Cached {0} books for offline reading"],
-  "已完成 {0}/{1} 本书的离线缓存": ["已完成 {0}/{1} 本书的离线缓存", "Cached {0} of {1} books for offline reading"],
-  "已恢复联网，离线更改已同步": ["已恢复联网，离线更改已同步", "Back online — offline changes synced"],
-  "登录已过期，重新登录后将自动同步离线更改": ["登录已过期，重新登录后将自动同步离线更改", "Session expired — sign in again to sync your offline changes"],
-  "可离线": ["可离线", "Offline ready"],
-  "需联网": ["需联网", "Online only"],
-  "离线模式": ["离线模式", "Offline mode"],
-  "离线模式 · {0} 项待同步": ["离线模式 · {0} 项待同步", "Offline · {0} pending sync"],
-  "{0} 项待同步": ["{0} 项待同步", "{0} pending sync"],
-  "安装应用（离线阅读）": ["安装应用（离线阅读）", "Install app (offline reading)"],
-  "已保存在本机，联网后将自动同步": ["已保存在本机，联网后将自动同步", "Saved on this device; will sync when online"],
-  "已离线缓存，断网也可阅读": ["已离线缓存，断网也可阅读", "Cached on this device for offline reading"],
-  "已离线缓存": ["已离线缓存", "Available offline"],
-  "缓存中…": ["缓存中…", "Caching…"],
-  "离线缓存中…": ["离线缓存中…", "Caching for offline…"],
-  "离线保存": ["离线保存", "Save for offline"],
-  "移除离线缓存": ["移除离线缓存", "Remove offline copy"],
-  "正在离线缓存 ({0}/{1})": ["正在离线缓存 ({0}/{1})", "Caching offline ({0}/{1})"],
-  "将书架上未缓存的云端书籍下载到本机，断网也可阅读": ["将书架上未缓存的云端书籍下载到本机，断网也可阅读", "Download uncached cloud books to this device for offline reading"],
-  "全部离线缓存 ({0}/{1})": ["全部离线缓存 ({0}/{1})", "Cache all offline ({0}/{1})"],
-  "已离线缓存 {0}/{1}": ["已离线缓存 {0}/{1}", "Cached offline {0}/{1}"],
-  "已全部离线缓存": ["已全部离线缓存", "All cached offline"],
-  "Checking your shelf…": ["正在查看你的书架…", "Checking your shelf…"],
-  "Checking your notes…": ["正在查看你的笔记…", "Checking your notes…"],
-  "Searching your shelf…": ["正在检索你的书架…", "Searching your shelf…"],
-  "Another book": ["书架中的另一本书", "Another book"],
-  "Reference {0}: {1}, {2}. Open in new tab": ["引用 {0}：{1}，{2}。在新标签页打开", "Reference {0}: {1}, {2}. Open in new tab"],
-  "Keep screen awake": ["防熄屏", "Keep screen awake"],
-  "Follow system": ["跟随系统", "System"],
-  "Follow system (off)": ["跟随系统（关闭）", "Follow system (off)"],
-  "5 min": ["5 分钟", "5 min"],
-  "10 min": ["10 分钟", "10 min"],
-  "30 min": ["30 分钟", "30 min"],
-  "Keep screen awake for {0} minutes": ["阅读时防熄屏 {0} 分钟", "Keep screen awake for {0} minutes"],
-  "Uses your device’s automatic screen lock timer.": ["跟随设备自身的自动熄屏时间。", "Uses your device’s automatic screen lock timer."],
-  "Returns to system sleep after {0} min of inactivity while reading.": ["阅读时无操作 {0} 分钟后自动恢复系统熄屏。", "Returns to system sleep after {0} min of inactivity while reading."],
-  "Screen wake lock is not supported in this browser.": ["当前浏览器不支持防熄屏。", "Screen wake lock is not supported in this browser."],
-  "豆": ["豆", "D"],
-  "豆瓣评分": ["豆瓣评分", "Douban rating"],
-  "豆瓣评分 · {0}": ["豆瓣评分 · {0}", "Douban rating · {0}"],
-  "豆瓣 {0}": ["豆瓣 {0}", "Douban {0}"],
-  "{0} 人评价": ["{0} 人评价", "{0} ratings"],
-  "ISBN 精确匹配": ["ISBN 精确匹配", "Exact ISBN match"],
-  "对应纸质版": ["对应纸质版", "Print edition match"],
-  "多卷合集 · 书脊显示第一卷评分": ["多卷合集 · 书脊显示第一卷评分", "Multi-volume set · Spine shows Vol. 1"],
-  "作品与作者已核验": ["作品与作者已核验", "Work & author verified"],
-  "已手动确认版本": ["已手动确认版本", "Manually confirmed edition"],
-  "译者：{0}": ["译者：{0}", "Translator: {0}"],
-  "暂无评分": ["暂无评分", "Not yet rated"],
-  "确认此版本": ["确认此版本", "Use this edition"],
-  "查询于 {0}": ["查询于 {0}", "Checked {0}"],
-  "正在读取豆瓣评分…": ["正在读取豆瓣评分…", "Loading Douban rating…"],
-  "暂时无法读取豆瓣评分信息。": ["暂时无法读取豆瓣评分信息。", "Could not load Douban rating right now."],
-  "暂无法发起豆瓣评分查询，请稍后再试。": ["暂无法发起豆瓣评分查询，请稍后再试。", "Could not start Douban lookup. Please try again shortly."],
-  "请输入有效的豆瓣图书链接（book.douban.com/subject/数字/）。": ["请输入有效的豆瓣图书链接（book.douban.com/subject/数字/）。", "Please enter a valid Douban book link (book.douban.com/subject/<id>/)."],
-  "无法读取该豆瓣条目，请稍后重试。": ["无法读取该豆瓣条目，请稍后重试。", "Could not load that Douban entry. Please try again later."],
-  "暂时无法清除关联，请稍后重试。": ["暂时无法清除关联，请稍后重试。", "Could not unlink this entry. Please try again later."],
-  "已关联条目 · 暂无评分": ["已关联条目 · 暂无评分", "Linked entry · No rating yet"],
-  "前往豆瓣": ["前往豆瓣", "Open on Douban"],
-  "刷新评分": ["刷新评分", "Refresh rating"],
-  "版本有误？": ["版本有误？", "Wrong edition?"],
-  "正在后台确认豆瓣评分…": ["正在后台确认豆瓣评分…", "Checking Douban rating in background…"],
-  "找到多个可能版本或出版信息存在差异，请手动确认：": ["找到多个可能版本或出版信息存在差异，请手动确认：", "Multiple candidate editions or publisher differences found. Please confirm:"],
-  "查看豆瓣全部版本": ["查看豆瓣全部版本", "View all editions on Douban"],
-  "粘贴豆瓣链接": ["粘贴豆瓣链接", "Paste Douban link"],
-  "重新查询": ["重新查询", "Search again"],
-  "未找到匹配的豆瓣条目。": ["未找到匹配的豆瓣条目。", "No matching Douban entry found."],
-  "上次豆瓣评分查询未完成，可重试。": ["上次豆瓣评分查询未完成，可重试。", "The last Douban lookup did not finish. You can retry."],
-  "尚未查询豆瓣评分。": ["尚未查询豆瓣评分。", "Douban rating has not been checked yet."],
-  "书籍解析完成后会自动查询豆瓣评分。": ["书籍解析完成后会自动查询豆瓣评分。", "Douban rating will be checked automatically after parsing finishes."],
-  "查询豆瓣评分": ["查询豆瓣评分", "Check Douban rating"],
-  "检测到多卷合集（书脊显示第一卷评分）：": ["检测到多卷合集（书脊显示第一卷评分）：", "Multi-volume set detected (spine shows Vol. 1 rating):"],
-  "豆瓣图书链接": ["豆瓣图书链接", "Douban book URL"],
-  "绑定": ["绑定", "Link"],
-  "清除关联": ["清除关联", "Unlink"],
-  "书脊显示豆瓣评分贴纸": ["书脊显示豆瓣评分贴纸", "Show Douban sticker on spines"],
-  "关闭后仅隐藏仿真书脊上的圆笺，底部信息条与书籍信息仍会保留。": ["关闭后仅隐藏仿真书脊上的圆笺，底部信息条与书籍信息仍会保留。", "Hides only the 3D spine sticker; ratings stay visible in the bar and Book Info."],
-  "Graphics context was lost. Trying to recover…": ["图形渲染已中断，正在尝试恢复…", "Graphics context was lost. Trying to recover…"],
-  "章节播客": ["章节播客", "Chapter podcast"],
-  "章节幻灯片与播客": ["章节幻灯片与播客", "Chapter slides & podcast"],
-  "生成／查看章节幻灯片与播客": ["生成／查看章节幻灯片与播客", "Generate / view chapter slides & podcast"],
-  "咪仔 · 大一": ["咪仔 · 大一", "Mizai · Dayi"],
-  "3 分钟播客": ["3 分钟播客", "3-min podcast"],
-  "播放播客": ["播放播客", "Play podcast"],
-  "暂停播客": ["暂停播客", "Pause podcast"],
-  "播客进度": ["播客进度", "Podcast progress"],
-  "切换倍速": ["切换倍速", "Playback speed"],
-  "自动翻页": ["自动翻页", "Auto-flip"],
-  "字幕": ["字幕", "Transcript"],
-  "播客字幕": ["播客字幕", "Podcast transcript"],
-  "暂无法读取播客状态。": ["暂无法读取播客状态。", "Unable to load podcast status."],
-  "余额不足，暂未生成 3 分钟播客（幻灯片可正常查看）。": ["余额不足，暂未生成 3 分钟播客（幻灯片可正常查看）。", "Insufficient Credits — 3-min podcast skipped (slides remain available)."],
-  "正在生成 3 分钟播客（已完成 {0}/{1} 句）…": ["正在生成 3 分钟播客（已完成 {0}/{1} 句）…", "Generating 3-min podcast ({0}/{1} turns)…"],
-  "正在撰写 3 分钟轻松双人播客脚本…": ["正在撰写 3 分钟轻松双人播客脚本…", "Writing a relaxed 3-min two-host script…"],
-  "播客生成状态待确认。": ["播客生成状态待确认。", "Podcast generation status needs confirmation."],
-  "播客暂未就绪，幻灯片仍可正常浏览。": ["播客暂未就绪，幻灯片仍可正常浏览。", "Podcast is not ready yet; slides remain viewable."],
-  "重试播客": ["重试播客", "Retry podcast"],
-  "Generate chapter slides before creating the podcast.": ["请先生成章节幻灯片，再创建播客。", "Generate chapter slides before creating the podcast."],
-  "Podcast service unavailable": ["播客服务暂不可用。", "Podcast service unavailable"],
-  "Podcast audio not found": ["未找到播客音频。", "Podcast audio not found"],
-  "章节漫谈": ["章节漫谈", "Chapter podcast"],
-  "幻灯片版本": ["幻灯片版本", "Slide deck version"],
-  "漫谈配套": ["漫谈配套", "Synced deck"],
-  "原版幻灯片": ["原版幻灯片", "Original deck"],
-  "漫谈导览": ["漫谈导览", "Podcast guide"],
-  "重生成": ["重生成", "Regenerate"],
-  "升级新版": ["升级新版", "Upgrade V2"],
-  "重新生成漫谈与配套幻灯片": ["重新生成漫谈与配套幻灯片", "Regenerate podcast and synced deck"],
-  "升级为新版 4–5 分钟音画一体漫谈": ["升级为新版 4–5 分钟音画一体漫谈", "Upgrade to V2 synced 4–5 min podcast"],
-  "确定重新生成这一章的漫谈与配套幻灯片吗？将按实际字数重新计费。": ["确定重新生成这一章的漫谈与配套幻灯片吗？将按实际字数重新计费。", "Regenerate this chapter podcast and synced slide deck? Credits will be billed by actual usage."],
-  "升级为新版音画一体漫谈（约 4–5 分钟，含开篇综述与卡片高亮，约 160 Credits）？": ["升级为新版音画一体漫谈（约 4–5 分钟，含开篇综述与卡片高亮，约 160 Credits）？", "Upgrade to V2 synced podcast (~4–5 min, full-chapter overview & card spotlight, ~160 Credits)?"],
-  "正在合成语音（已完成 {0}/{1} 句）…": ["正在合成语音（已完成 {0}/{1} 句）…", "Synthesizing voice ({0}/{1} turns)…"],
-  "正在打磨脚本节奏与细节…": ["正在打磨脚本节奏与细节…", "Polishing script pacing and details…"],
-  "正在生成 1:1 配套主题幻灯片…": ["正在生成 1:1 配套主题幻灯片…", "Generating 1:1 synced themed slides…"],
-  "正在通读本章并撰写深度漫谈脚本…": ["正在通读本章并撰写深度漫谈脚本…", "Reading full chapter and drafting podcast script…"],
-  "余额不足，暂未生成章节漫谈（幻灯片可正常查看）。": ["余额不足，暂未生成章节漫谈（幻灯片可正常查看）。", "Insufficient Credits — chapter podcast skipped (slides remain available)."],
-  "部分台词触发语音内容审核，自动改写后仍未通过，请重试。": ["部分台词触发语音内容审核，自动改写后仍未通过，请重试。", "A podcast line was flagged by voice moderation after automatic rewrite. Please retry."],
-  "录制": ["录制", "Record"],
-  "录制播客视频": ["录制播客视频", "Record podcast video"],
-  "录制中 {0}%": ["录制中 {0}%", "Recording {0}%"],
-  "正在解析音频…": ["正在解析音频…", "Decoding audio…"],
-  "正在保存视频…": ["正在保存视频…", "Saving video…"],
-  "取消": ["取消", "Cancel"],
-  "下载": ["下载", "Download"],
-  "下载播客视频": ["下载播客视频", "Download podcast video"],
-  "重录": ["重录", "Re-record"],
-  "重新录制播客视频": ["重新录制播客视频", "Re-record podcast video"],
-  "当前浏览器暂不支持导出播客视频，请使用最新版 Chrome、Edge 或 Safari。": ["当前浏览器暂不支持导出播客视频，请使用最新版 Chrome、Edge 或 Safari。", "Your browser does not support video export. Please use the latest Chrome, Edge, or Safari."],
-  "视频已生成但自动保存失败，仍可直接点击下载保存到本地。": ["视频已生成但自动保存失败，仍可直接点击下载保存到本地。", "Video recorded, but cloud save failed. You can still download it locally."],
-  "录制未完成，请重试。": ["录制未完成，请重试。", "Recording did not finish. Please try again."],
-  "请勿关闭页面": ["请勿关闭页面", "Keep tab open"],
-  "录制中请勿关闭页面或浏览器": ["录制中请勿关闭页面或浏览器", "Please keep this tab and browser open while recording"],
-  "视频正在录制中，关闭窗口将中断录制，确定关闭吗？": ["视频正在录制中，关闭窗口将中断录制，确定关闭吗？", "Video recording is in progress. Closing will cancel it. Close anyway?"],
-  "分享": ["分享", "Share"],
-  "已分享": ["已分享", "Shared"],
-  "分享播客": ["分享播客", "Share podcast"],
-  "分享链接": ["分享链接", "Share link"],
-  "正在生成链接…": ["正在生成链接…", "Creating link…"],
-  "复制链接": ["复制链接", "Copy link"],
-  "已复制": ["已复制", "Copied"],
-  "取消分享": ["取消分享", "Revoke link"],
-  "重新生成链接": ["重新生成链接", "Create new link"],
-  "访客仅可查看与收听此章播客，无法访问书中其他内容。": ["访客仅可查看与收听此章播客，无法访问书中其他内容。", "Anyone with this link can only view and listen to this chapter podcast. No other book content is accessible."],
-  "重新生成播客后，现有分享链接将自动失效。": ["重新生成播客后，现有分享链接将自动失效。", "Regenerating the podcast will invalidate the current share link."],
-  "当前密钥已变更，无法读取原链接；你可以重新生成链接或取消分享。": ["当前密钥已变更，无法读取原链接；你可以重新生成链接或取消分享。", "The original link cannot be displayed right now. You can create a new link or revoke it."],
-  "无法生成分享链接，请稍后重试。": ["无法生成分享链接，请稍后重试。", "Could not create share link. Please try again."],
-  "无法取消分享，请稍后重试。": ["无法取消分享，请稍后重试。", "Could not revoke share link. Please try again."],
-  "复制失败，请手动选中链接复制。": ["复制失败，请手动选中链接复制。", "Copy failed. Please select and copy the link manually."],
-  "该分享链接已失效或已取消": ["该分享链接已失效或已取消", "This share link has expired or been revoked"],
-  "请联系分享者获取新链接。": ["请联系分享者获取新链接。", "Please ask the owner for a new link."],
-  "正在加载播客…": ["正在加载播客…", "Loading podcast…"],
-  "播客分享": ["播客分享", "Shared podcast"],
-  "Share link not found or revoked": ["分享链接不存在或已取消。", "Share link not found or revoked"],
-  "Podcast is not ready to share.": ["播客尚未就绪，暂无法分享。", "Podcast is not ready to share."],
-  "用我的书生成播客": ["用我的书生成播客", "Try with your own book"],
-  "用我的书试试": ["用我的书试试", "Try it"],
-  "前往 Infinite Reader 书架": ["前往 Infinite Reader 书架", "Open Infinite Reader"],
-  "由 Infinite Reader 生成 · 前往书架": ["由 Infinite Reader 生成 · 前往书架", "Made with Infinite Reader · Open Shelf"],
-  "书签": ["书签", "Bookmark"],
-  "夹入书签": ["夹入书签", "Add bookmark"],
-  "已夹入书签": ["已夹入书签", "Bookmark tucked into this page"],
-  "已取下书签": ["已取下书签", "Bookmark removed"],
-  "取下书签": ["取下书签", "Remove bookmark"],
-  "移到当前页": ["移到当前页", "Move to this page"],
-  "翻到书签页": ["翻到书签页", "Go to bookmarked page"],
-  "抽出放到桌边": ["抽出放到桌边", "Pull out onto desk"],
-  "插回书页边缘": ["插回书页边缘", "Tuck back into page edge"],
-  "书签（按 B 快捷操作）": ["书签（按 B 快捷操作）", "Bookmark (press B)"],
-  "夹入黄腰太阳鸟书签（B）": ["夹入黄腰太阳鸟书签（B）", "Place Crimson Sunbird bookmark (B)"],
-  "可拖拽书签至书页顶边、外切口或木桌上摆放。": ["可拖拽书签至书页顶边、外切口或木桌上摆放。", "Drag to tuck along the top/outer edge or rest anywhere on the desk."],
-  "黄腰太阳鸟": ["黄腰太阳鸟", "Crimson Sunbird"],
-  "查看黄腰太阳鸟书签": ["查看黄腰太阳鸟书签", "View Crimson Sunbird bookmark"],
-  "DSH 插件": ["DSH 插件", "DSH plugin"],
-  "下载或安装 DeepSeek Harness 插件": ["下载或安装 DeepSeek Harness 插件", "Download or install the DeepSeek Harness plugin"],
-  "DeepSeek Harness 插件": ["DeepSeek Harness 插件", "DeepSeek Harness Plugin"],
-  "适配 DSH 0.3.0-rc.5 / 0.4.x · 预构建安装包": ["适配 DSH 0.3.0-rc.5 / 0.4.x · 预构建安装包", "For DSH 0.3.0-rc.5 / 0.4.x · Prebuilt package"],
-  "在 DeepSeek Harness 中连接你的 ereader.space 云端书库、目录段落、划线笔记与语义检索，并支持在对话旁引用原文。": ["在 DeepSeek Harness 中连接你的 ereader.space 云端书库、目录段落、划线笔记与语义检索，并支持在对话旁引用原文。", "Connect your ereader.space cloud library, outlines, passages, notes, and semantic search inside DeepSeek Harness, and quote text beside chat."],
-  "终端一键安装": ["终端一键安装", "Install via CLI"],
-  "安装目标": ["安装目标", "Install target"],
-  "桌面版 (desktop)": ["桌面版 (desktop)", "Desktop (desktop)"],
-  "网页版 (web)": ["网页版 (web)", "Web (web)"],
-  "插件安装包地址": ["插件安装包地址", "Plugin package URL"],
-  "打开 DeepSeek Harness 桌面端「插件 → 添加插件」，粘贴上方安装包地址并点击安装（已预构建，无需额外批准构建脚本）。": ["打开 DeepSeek Harness 桌面端「插件 → 添加插件」，粘贴上方安装包地址并点击安装（已预构建，无需额外批准构建脚本）。", "Open DeepSeek Harness Desktop → Plugins → Add plugin, paste the package URL above, and click Install (prebuilt — no build script approval needed)."],
-  "安装后在左侧栏打开 Infinite Reader，使用邮箱验证码登录并同意服务条款；更新时先卸载旧版再重新安装。": ["安装后在左侧栏打开 Infinite Reader，使用邮箱验证码登录并同意服务条款；更新时先卸载旧版再重新安装。", "Open Infinite Reader from the left sidebar, sign in with your email code, and accept the Terms of Use. To update, uninstall the old version first and reinstall."],
-  "之后即可在对话中检索书架或引用原文；阅读时向 AI 提问会自动归入左侧 Infinite Reader 工作区。": ["之后即可在对话中检索书架或引用原文；阅读时向 AI 提问会自动归入左侧 Infinite Reader 工作区。", "Search your shelf or quote passages in chat; asking AI while reading automatically groups the session into the Infinite Reader workspace."],
-  "桌面版终端安装（先退出 App）": ["桌面版终端安装（先退出 App）", "Desktop CLI install (quit app first)"],
-  "先完全退出 DeepSeek Harness 桌面版，再运行上方命令（也可在桌面版「插件」页直接粘贴安装包 URL 安装）。": ["先完全退出 DeepSeek Harness 桌面版，再运行上方命令（也可在桌面版「插件」页直接粘贴安装包 URL 安装）。", "Fully quit DeepSeek Harness Desktop first, then run the command above (or paste the package URL in Desktop's Plugins page)."],
-  "重新打开桌面版，在左侧栏「自动化任务」下方或右侧栏标签页指南中打开 Infinite Reader。": ["重新打开桌面版，在左侧栏「自动化任务」下方或右侧栏标签页指南中打开 Infinite Reader。", "Reopen Desktop and open Infinite Reader under Automations in the left sidebar or from the right-sidebar tab guide."],
-  "使用邮箱验证码登录并同意服务条款，之后即可在对话中检索书架或引用原文。": ["使用邮箱验证码登录并同意服务条款，之后即可在对话中检索书架或引用原文。", "Sign in with your email code and accept the Terms of Use, then search your shelf or quote passages in chat."],
-  "复制": ["复制", "Copy"],
-  "运行上方命令安装插件（已预构建，无需额外批准构建脚本）。": ["运行上方命令安装插件（已预构建，无需额外批准构建脚本）。", "Run the command above to install (prebuilt — no build script approval needed)."],
-  "启动 dsh web，在左侧栏「自动化任务」下方或右侧栏打开 Infinite Reader，使用邮箱验证码登录并同意服务条款。": ["启动 dsh web，在左侧栏「自动化任务」下方或右侧栏打开 Infinite Reader，使用邮箱验证码登录并同意服务条款。", "Run dsh web, open Infinite Reader under Automations in the left sidebar or in the right sidebar, sign in with your email code, and accept the Terms of Use."],
-  "之后即可在 DSH 对话中直接检索书架、阅读段落或引用划线笔记。": ["之后即可在 DSH 对话中直接检索书架、阅读段落或引用划线笔记。", "Search your shelf, read passages, and quote notes directly inside DSH chat."],
-  "云端存储、向量检索与 Stripe Credits 计费仍由 ereader.space 托管；语义检索会按现有规则消耗账户 Credits。": ["云端存储、向量检索与 Stripe Credits 计费仍由 ereader.space 托管；语义检索会按现有规则消耗账户 Credits。", "Cloud storage, vector search, and Stripe Credits billing remain hosted on ereader.space; semantic search uses your account Credits as usual."],
-  "查看源码": ["查看源码", "View source"],
-  "下载安装包 (.tgz)": ["下载安装包 (.tgz)", "Download package (.tgz)"]
+  "外部搜索": [
+    "外部搜索",
+    "External search"
+  ],
+  "费用类型": [
+    "费用类型",
+    "Cost type"
+  ],
+  "所有操作": [
+    "所有操作",
+    "All operations"
+  ],
+  "仅外部搜索": [
+    "仅外部搜索",
+    "Search only"
+  ],
+  "Ceramic 搜索": [
+    "Ceramic 搜索",
+    "Ceramic search"
+  ],
+  "次 × $0.25 / 千次": [
+    "次 × $0.25 / 千次",
+    "requests × $0.25 / 1,000"
+  ],
+  "额度购入手续费分摊（5%）": [
+    "额度购入手续费分摊（5%）",
+    "Allocated credit purchase fee (5%)"
+  ],
+  "次 × $0.0000125": [
+    "次 × $0.0000125",
+    "requests × $0.0000125"
+  ],
+  "应用记录的成功搜索次数 × 公开单价，含付费额度购入手续费分摊；不是供应商确认扣款，未完成账单对账": [
+    "应用记录的成功搜索次数 × 公开单价，含付费额度购入手续费分摊；不是供应商确认扣款，未完成账单对账",
+    "Successful searches recorded by the app × list price, including an allocated paid-credit purchase fee; estimated, not a provider-confirmed charge or reconciled invoice."
+  ],
+  "未确认成功搜索次数；失败、超时或取消仍可能扣费，待供应商账单核对，不按零计费": [
+    "未确认成功搜索次数；失败、超时或取消仍可能扣费，待供应商账单核对，不按零计费",
+    "Successful search count is unconfirmed. Failed, timed-out or canceled calls may still be billed; reconcile with the provider, not treated as free."
+  ],
+  "已确认成功搜索：{0}；已记录发送尝试：{1}": [
+    "已确认成功搜索：{0}；已记录发送尝试：{1}",
+    "Confirmed successful searches: {0}; recorded dispatch attempts: {1}"
+  ],
+  "搜索计价版本：{0}": [
+    "搜索计价版本：{0}",
+    "Search pricing version: {0}"
+  ],
+  "供应商请求 ID：{0}": [
+    "供应商请求 ID：{0}",
+    "Provider request ID: {0}"
+  ],
+  "错误代码：{0}": [
+    "错误代码：{0}",
+    "Error code: {0}"
+  ],
+  "未知": [
+    "未知",
+    "Unknown"
+  ],
+  "Ceramic 按成功搜索次数估算，另计付费额度购入时 5% 手续费的分摊；不重复计入充值本金。未确认用量的异常调用需在 Cloudflare 核对，赠送额度及实际扣款未自动对账。": [
+    "Ceramic 按成功搜索次数估算，另计付费额度购入时 5% 手续费的分摊；不重复计入充值本金。未确认用量的异常调用需在 Cloudflare 核对，赠送额度及实际扣款未自动对账。",
+    "Ceramic is estimated from successful searches plus an allocated 5% paid-credit purchase fee; credit top-ups are not charged again. Reconcile calls with unconfirmed usage in Cloudflare; promotional credits and actual charges are not automatically reconciled."
+  ],
+  "生成阅读地图": [
+    "生成阅读地图",
+    "Generate reading map"
+  ],
+  "生成阅读地图？": [
+    "生成阅读地图？",
+    "Generate a reading map?"
+  ],
+  "阅读地图": [
+    "阅读地图",
+    "Reading map"
+  ],
+  "将把所选文字和书名发送给 AI，解析地名并生成阅读地图，会消耗 token。是否继续？": [
+    "将把所选文字和书名发送给 AI，解析地名并生成阅读地图，会消耗 token。是否继续？",
+    "The selected text and book title will be sent to AI to identify places and generate a reading map. This consumes tokens. Continue?"
+  ],
+  "仅在确认后开始。已有结果会直接复用；取消不会发起 AI 请求。": [
+    "仅在确认后开始。已有结果会直接复用；取消不会发起 AI 请求。",
+    "Starts only after confirmation. Saved results are reused; canceling sends no AI request."
+  ],
+  "确认生成": [
+    "确认生成",
+    "Confirm generation"
+  ],
+  "正在生成阅读地图…": [
+    "正在生成阅读地图…",
+    "Generating reading map…"
+  ],
+  "正在解析地名并查询坐标库。关闭窗口不会撤销已开始的 token 消耗，请勿重复生成。": [
+    "正在解析地名并查询坐标库。关闭窗口不会撤销已开始的 token 消耗，请勿重复生成。",
+    "Identifying places and looking up coordinates. Closing this window does not undo token usage already started. Please avoid repeated requests."
+  ],
+  "本次尝试可能已消耗 token。重试需要再次确认。": [
+    "本次尝试可能已消耗 token。重试需要再次确认。",
+    "This attempt may have consumed tokens. Retrying requires confirmation again."
+  ],
+  "暂未可靠定位": [
+    "暂未可靠定位",
+    "No reliable locations yet"
+  ],
+  "所选文字中暂未找到能可靠匹配坐标的地点，不会绘制猜测位置。": [
+    "所选文字中暂未找到能可靠匹配坐标的地点，不会绘制猜测位置。",
+    "No places in this passage could be reliably matched to coordinates. Guessed locations will not be plotted."
+  ],
+  "AI 提取地名，坐标来自地名库；匹配结果请结合原文核对。自然地形不代表历史疆域或行军路线。": [
+    "AI 提取地名，坐标来自地名库；匹配结果请结合原文核对。自然地形不代表历史疆域或行军路线。",
+    "AI extracts place names; coordinates come from a gazetteer. Check matches against the passage. Natural terrain does not represent historical borders or troop movements."
+  ],
+  "查看来源": [
+    "查看来源",
+    "View source"
+  ],
+  "选择地点查看位置": [
+    "选择地点查看位置",
+    "Select a place to view its location"
+  ],
+  "地图组件加载失败，请关闭后重新打开。已有结果会保留。": [
+    "地图组件加载失败，请关闭后重新打开。已有结果会保留。",
+    "The map could not load. Close and reopen it; saved results are retained."
+  ],
+  "请登录并打开已上传的书籍，再生成阅读地图。": [
+    "请登录并打开已上传的书籍，再生成阅读地图。",
+    "Sign in and open an uploaded book to generate a reading map."
+  ],
+  "请选择 2 至 6000 字的原文。": [
+    "请选择 2 至 6000 字的原文。",
+    "Select between 2 and 6000 characters."
+  ],
+  "地图正在生成，请稍后重新打开。": [
+    "地图正在生成，请稍后重新打开。",
+    "The map is being generated. Please reopen it shortly."
+  ],
+  "上次生成未完成，请再次确认后重试。": [
+    "上次生成未完成，请再次确认后重试。",
+    "The previous attempt did not complete. Confirm again to retry."
+  ],
+  "地图生成服务尚未配置。": [
+    "地图生成服务尚未配置。",
+    "Map generation is not configured."
+  ],
+  "地名库暂不可用，请稍后重试。": [
+    "地名库暂不可用，请稍后重试。",
+    "The gazetteer is temporarily unavailable. Please try again later."
+  ],
+  "地图生成超时，请稍后重试。": [
+    "地图生成超时，请稍后重试。",
+    "Map generation timed out. Please try again later."
+  ],
+  "地图生成失败，请稍后重试。": [
+    "地图生成失败，请稍后重试。",
+    "Map generation failed. Please try again later."
+  ],
+  "重新尝试": [
+    "重新尝试",
+    "Try again"
+  ],
+  "历史别名；标注为地名库中的对应位置": [
+    "历史别名；标注为地名库中的对应位置",
+    "Historical alias; marker shows the corresponding gazetteer location"
+  ],
+  "删除地点“{0}”": [
+    "删除地点“{0}”",
+    "Delete place “{0}”"
+  ],
+  "删除地点“{0}”？": [
+    "删除地点“{0}”？",
+    "Delete place “{0}”?"
+  ],
+  "将从本书所有文字地图中移除此地点，包括本段地图和文字地点汇总。重新打开或识别不会自动恢复，不影响图片地图。": [
+    "将从本书所有文字地图中移除此地点，包括本段地图和文字地点汇总。重新打开或识别不会自动恢复，不影响图片地图。",
+    "Remove this place from all text maps in this book, including passage maps and the book summary. Reopening or recognition will not restore it. Image maps are unaffected."
+  ],
+  "删除失败，请重试。地点仍保留。": [
+    "删除失败，请重试。地点仍保留。",
+    "Could not delete this place. It is still saved; please try again."
+  ],
+  "暂无可显示的文字地点": [
+    "暂无可显示的文字地点",
+    "No text places to display"
+  ],
+  "已删除的地点不会再出现在本书文字地图中。": [
+    "已删除的地点不会再出现在本书文字地图中。",
+    "Removed places will no longer appear in this book’s text maps."
+  ],
+  "正在删除…": [
+    "正在删除…",
+    "Deleting…"
+  ],
+  "确认删除": [
+    "确认删除",
+    "Confirm deletion"
+  ],
+  "无效的地点。": [
+    "无效的地点。",
+    "Invalid place."
+  ],
+  "地图请求过于频繁，请等待后重试。": [
+    "地图请求过于频繁，请等待后重试。",
+    "Too many map requests. Please wait before retrying."
+  ],
+  "地点识别每分钟最多 6 次，请等待后重试。": [
+    "地点识别每分钟最多 6 次，请等待后重试。",
+    "Place recognition is limited to 6 attempts per minute. Please wait before retrying."
+  ],
+  "今日地点识别已达 120 次上限。已有地图仍可查看。": [
+    "今日地点识别已达 120 次上限。已有地图仍可查看。",
+    "Today’s limit of 120 place recognition attempts has been reached. Saved maps remain available."
+  ],
+  "本次请求未开始 AI 识别，不消耗 token。已有地图仍可查看。": [
+    "本次请求未开始 AI 识别，不消耗 token。已有地图仍可查看。",
+    "This request did not start AI recognition and used no tokens. Saved maps remain available."
+  ],
+  "可重试时间（设备当地时间）：{0}": [
+    "可重试时间（设备当地时间）：{0}",
+    "Retry at (device local time): {0}"
+  ],
+  "等待 {0} 秒后重试": [
+    "等待 {0} 秒后重试",
+    "Retry in {0} seconds"
+  ],
+  "等待额度恢复": [
+    "等待额度恢复",
+    "Waiting for quota reset"
+  ],
+  "DeepSeek 搜索": [
+    "DeepSeek 搜索",
+    "DeepSeek search"
+  ],
+  "按供应商规则计费的搜索次数：{0}": [
+    "按供应商规则计费的搜索次数：{0}",
+    "Searches billed under provider rules: {0}"
+  ],
+  "DeepSeek 搜索按非空成功结果计费，由 DeepSeek 余额扣除；明确失败和空结果不计费，本地超时或取消后未确认的用量仍需核对。问答 token 单独计量。": [
+    "DeepSeek 搜索按非空成功结果计费，由 DeepSeek 余额扣除；明确失败和空结果不计费，本地超时或取消后未确认的用量仍需核对。问答 token 单独计量。",
+    "DeepSeek search is charged to your DeepSeek balance for successful nonempty results. Confirmed provider failures and empty results are not billed; unconfirmed usage after local timeouts or cancellation still needs reconciliation. Chat tokens are metered separately."
+  ],
+  "未确认 DeepSeek 搜索计费用量；超时、取消或异常响应需核对账单，不按零计费": [
+    "未确认 DeepSeek 搜索计费用量；超时、取消或异常响应需核对账单，不按零计费",
+    "DeepSeek search usage is unconfirmed. Reconcile timeouts, cancellations and invalid responses with the provider; they are not assumed free."
+  ],
+  "按 DeepSeek 返回状态及结果推算计费次数 × 公开单价；空结果和供应商明确失败不计费，本地超时仍待核对；不含问答 token，未完成账单对账": [
+    "按 DeepSeek 返回状态及结果推算计费次数 × 公开单价；空结果和供应商明确失败不计费，本地超时仍待核对；不含问答 token，未完成账单对账",
+    "Estimated billed requests from DeepSeek status and results × published price. Empty results and confirmed provider failures are free; local timeouts still need reconciliation. Chat tokens are separate; this is not a reconciled invoice."
+  ],
+  "缩小地图": [
+    "缩小地图",
+    "Shrink map"
+  ],
+  "在地球仪中定位“{0}”": [
+    "在地球仪中定位“{0}”",
+    "Locate “{0}” on the globe"
+  ],
+  "识别扫描文字以支持划词、划线与重排": [
+    "识别扫描文字以支持划词、划线与重排",
+    "Run OCR to enable text selection, highlights, and reflow"
+  ],
+  "识别扫描文字以支持原版划词、划线与 AI 问答": [
+    "识别扫描文字以支持原版划词、划线与 AI 问答",
+    "Run OCR to enable original-page selection, highlights, and AI Q&A"
+  ],
+  "OCR 识别": [
+    "OCR 识别",
+    "OCR"
+  ],
+  "切换为智能重排视图，支持自由调字号与行内笔记": [
+    "切换为智能重排视图，支持自由调字号与行内笔记",
+    "Switch to smart reflow for adjustable typography and inline notes"
+  ],
+  "切换回 PDF 原版保真视图": [
+    "切换回 PDF 原版保真视图",
+    "Switch back to original PDF page layout"
+  ],
+  "切到重排": [
+    "切到重排",
+    "Reflow"
+  ],
+  "切回原版": [
+    "切回原版",
+    "Original"
+  ],
+  "PDF 版式、模式与页码设置": [
+    "PDF 版式、模式与页码设置",
+    "PDF layout, mode, and page settings"
+  ],
+  "PDF 版式与页码设置": [
+    "PDF 版式与页码设置",
+    "PDF layout and page settings"
+  ],
+  "版式": [
+    "版式",
+    "Layout"
+  ],
+  "文字层编码异常，建议 OCR 重建后划词": [
+    "文字层编码异常，建议 OCR 重建后划词",
+    "Garbled PDF text encoding — run OCR to enable selection and reflow"
+  ],
+  "纯扫描图片页，OCR 识别后即可划词、划线与重排": [
+    "纯扫描图片页，OCR 识别后即可划词、划线与重排",
+    "Scanned image pages — run OCR to unlock text selection, highlights, and reflow"
+  ],
+  "纯扫描图片页，OCR 识别后即可原版划词、划线与 AI 问答": [
+    "纯扫描图片页，OCR 识别后即可原版划词、划线与 AI 问答",
+    "Scanned image pages — run OCR to unlock original-page selection, highlights, and AI Q&A"
+  ],
+  "OCR 识别文字": [
+    "OCR 识别文字",
+    "Run OCR"
+  ],
+  "关闭提示": [
+    "关闭提示",
+    "Dismiss notice"
+  ],
+  "阅读统计": [
+    "阅读统计",
+    "Reading Stats"
+  ],
+  "阅读足迹": [
+    "阅读足迹",
+    "Reading Log"
+  ],
+  "切换月份": [
+    "切换月份",
+    "Switch month"
+  ],
+  "上个月": [
+    "上个月",
+    "Previous month"
+  ],
+  "下个月": [
+    "下个月",
+    "Next month"
+  ],
+  "关闭阅读统计": [
+    "关闭阅读统计",
+    "Close reading stats"
+  ],
+  "正在读取阅读统计…": [
+    "正在读取阅读统计…",
+    "Loading reading stats…"
+  ],
+  "暂时无法加载云端阅读统计，仅显示本机待同步记录。": [
+    "暂时无法加载云端阅读统计，仅显示本机待同步记录。",
+    "Couldn't load cloud reading stats; showing unsynced local entries only."
+  ],
+  "本月尚未留下阅读足迹": [
+    "本月尚未留下阅读足迹",
+    "No reading logged this month yet"
+  ],
+  "翻开任意一本书并停留阅读 1 分钟，这里就会慢慢记录下你每天的阅读时间。没有打卡考核，随时读都很好。": [
+    "翻开任意一本书并停留阅读 1 分钟，这里就会慢慢记录下你每天的阅读时间。没有打卡考核，随时读都很好。",
+    "Open any book and read for a minute to start building your monthly log. No streaks or pressure—read at your own pace."
+  ],
+  "本月阅读": [
+    "本月阅读",
+    "Time this month"
+  ],
+  "阅读天数": [
+    "阅读天数",
+    "Days read"
+  ],
+  "{0} 天": [
+    "{0} 天",
+    "{0} days"
+  ],
+  "阅读日均 {0}": [
+    "阅读日均 {0}",
+    "Avg. {0} per reading day"
+  ],
+  "翻阅书籍": [
+    "翻阅书籍",
+    "Books opened"
+  ],
+  "{0} 本": [
+    "{0} 本",
+    "{0} books"
+  ],
+  "最长单日 {0}": [
+    "最长单日 {0}",
+    "Peak day: {0}"
+  ],
+  "每日阅读节奏": [
+    "每日阅读节奏",
+    "Daily rhythm"
+  ],
+  "图表形态": [
+    "图表形态",
+    "Chart view"
+  ],
+  "月历热力格": [
+    "月历热力格",
+    "Calendar"
+  ],
+  "每日柱状图": [
+    "每日柱状图",
+    "Bars"
+  ],
+  "少": [
+    "少",
+    "Less"
+  ],
+  "多 (60m+)": [
+    "多 (60m+)",
+    "More (60m+)"
+  ],
+  "未记录阅读": [
+    "未记录阅读",
+    "No reading logged"
+  ],
+  "《{0}》{1}": [
+    "《{0}》{1}",
+    "{0} ({1})"
+  ],
+  "点击任意有记录的日期查看各书分布": [
+    "点击任意有记录的日期查看各书分布",
+    "Select any active day to see the books read"
+  ],
+  "本月阅读分布": [
+    "本月阅读分布",
+    "By book this month"
+  ],
+  "本月新增 {0} 条划线 · {1} 条笔记": [
+    "本月新增 {0} 条划线 · {1} 条笔记",
+    "{0} highlights · {1} notes added this month"
+  ],
+  "本地阅读统计仅保存在当前设备": [
+    "本地阅读统计仅保存在当前设备",
+    "Local reading stats are saved on this device only"
+  ],
+  "仅统计前台活跃翻页阅读时间": [
+    "仅统计前台活跃翻页阅读时间",
+    "Counts active foreground page reading only"
+  ],
+  "本月 {0} · {1} 天": [
+    "本月 {0} · {1} 天",
+    "{0} · {1}d this month"
+  ],
+  "阅读时长": [
+    "阅读时长",
+    "Reading time"
+  ],
+  "本月 {0}": [
+    "本月 {0}",
+    "{0} this month"
+  ],
+  "最近阅读 {0}": [
+    "最近阅读 {0}",
+    "Last read {0}"
+  ],
+  "不足 1 分钟": [
+    "不足 1 分钟",
+    "< 1 min"
+  ],
+  "0 分钟": [
+    "0 分钟",
+    "0 min"
+  ],
+  "{0} 分钟": [
+    "{0} 分钟",
+    "{0} min"
+  ],
+  "{0} 小时": [
+    "{0} 小时",
+    "{0} hr"
+  ],
+  "{0} 小时 {1} 分钟": [
+    "{0} 小时 {1} 分钟",
+    "{0} hr {1} min"
+  ],
+  "{0}h": [
+    "{0}h",
+    "{0}h"
+  ],
+  "{0}m": [
+    "{0}m",
+    "{0}m"
+  ],
+  "{0}h {1}m": [
+    "{0}h {1}m",
+    "{0}h {1}m"
+  ],
+  "上月未记录": [
+    "上月未记录",
+    "No record last month"
+  ],
+  "与上月持平": [
+    "与上月持平",
+    "Same as last month"
+  ],
+  "较上月 +{0}": [
+    "较上月 +{0}",
+    "+{0} vs last month"
+  ],
+  "较上月 -{0}": [
+    "较上月 -{0}",
+    "-{0} vs last month"
+  ],
+  "Subscription & Credits": [
+    "订阅与 Credits",
+    "Subscription & Credits"
+  ],
+  "Account balance summary": [
+    "账户额度概览",
+    "Account balance summary"
+  ],
+  "Current plan": [
+    "当前方案",
+    "Current plan"
+  ],
+  "Pro": [
+    "Pro",
+    "Pro"
+  ],
+  "Free": [
+    "免费版",
+    "Free"
+  ],
+  "Active until {0}": [
+    "有效期至 {0}",
+    "Active until {0}"
+  ],
+  "Renews on {0}": [
+    "将于 {0} 自动续费",
+    "Renews on {0}"
+  ],
+  "Complimentary access": [
+    "免费体验权限",
+    "Complimentary access"
+  ],
+  "AI tools are locked on the Free plan": [
+    "免费版暂未解锁 AI 功能",
+    "AI tools are locked on the Free plan"
+  ],
+  "Available Credits": [
+    "可用 Credits",
+    "Available Credits"
+  ],
+  "Credits": [
+    "Credits",
+    "Credits"
+  ],
+  "Plan: {0} · Top-up: {1}": [
+    "订阅额度：{0} · 补充包：{1}",
+    "Plan: {0} · Top-up: {1}"
+  ],
+  "Cloud bookshelf": [
+    "云端书架",
+    "Cloud bookshelf"
+  ],
+  "{0} / {1} books": [
+    "{0} / {1} 本",
+    "{0} / {1} books"
+  ],
+  "{0} / {1} MB used": [
+    "已用 {0} / {1} MB",
+    "{0} / {1} MB used"
+  ],
+  "Online checkout is not configured yet on this deployment.": [
+    "当前部署尚未配置在线支付。",
+    "Online checkout is not configured yet on this deployment."
+  ],
+  "Billing sections": [
+    "订阅与账单分区",
+    "Billing sections"
+  ],
+  "Subscription plans": [
+    "订阅方案",
+    "Subscription plans"
+  ],
+  "Credit top-up packs": [
+    "Credits 补充包",
+    "Credit top-up packs"
+  ],
+  "Usage & billing": [
+    "消费明细与账单",
+    "Usage & billing"
+  ],
+  "Payment method": [
+    "支付方式",
+    "Payment method"
+  ],
+  "Card / Apple Pay": [
+    "银行卡 / Apple Pay",
+    "Card / Apple Pay"
+  ],
+  "Alipay / WeChat Pay": [
+    "支付宝 / 微信支付",
+    "Alipay / WeChat Pay"
+  ],
+  "Auto-renews at period end; cancel anytime in billing portal.": [
+    "到期自动续费，可在账单中心随时取消。",
+    "Auto-renews at period end; cancel anytime in billing portal."
+  ],
+  "One-time prepaid pass; no automatic renewal.": [
+    "一次性购买周期时长，不会自动扣费。",
+    "One-time prepaid pass; no automatic renewal."
+  ],
+  "Monthly": [
+    "月订阅",
+    "Monthly"
+  ],
+  "Quarterly": [
+    "季订阅",
+    "Quarterly"
+  ],
+  "Annual": [
+    "年订阅",
+    "Annual"
+  ],
+  "/ mo": [
+    "/ 月",
+    "/ mo"
+  ],
+  "/ qtr": [
+    "/ 季",
+    "/ qtr"
+  ],
+  "/ yr": [
+    "/ 年",
+    "/ yr"
+  ],
+  "Best value · +50%": [
+    "最划算 · 多得 50%",
+    "Best value · +50%"
+  ],
+  "+15% more Credits": [
+    "多得 15% Credits",
+    "+15% more Credits"
+  ],
+  "{0} Credits upfront": [
+    "一次性到账 {0} Credits",
+    "{0} Credits upfront"
+  ],
+  "约 {0} · 每 $1 得 {1} Credits · 周期内自由使用": [
+    "约 {0} · 每 $1 得 {1} Credits · 周期内自由使用",
+    "Approx. {0} · {1} Credits per $1 · Use freely within period"
+  ],
+  "{0} Credits per $1 · Full period granted upfront": [
+    "每 $1 得 {0} Credits · 全周期一次性到账",
+    "{0} Credits per $1 · Full period granted upfront"
+  ],
+  "Redirecting…": [
+    "正在跳转支付…",
+    "Redirecting…"
+  ],
+  "Buy pass": [
+    "购买周期卡",
+    "Buy pass"
+  ],
+  "Subscribe": [
+    "立即订阅",
+    "Subscribe"
+  ],
+  "Starter Pack": [
+    "轻量补充包",
+    "Starter Pack"
+  ],
+  "Value Pack": [
+    "超值补充包",
+    "Value Pack"
+  ],
+  "Never expires": [
+    "永不过期",
+    "Never expires"
+  ],
+  "one-time": [
+    "一次性",
+    "one-time"
+  ],
+  "{0} Credits": [
+    "{0} Credits",
+    "{0} Credits"
+  ],
+  "约 {0} · 每 $1 得 {1} Credits · 支持银行卡、支付宝与微信支付": [
+    "约 {0} · 每 $1 得 {1} Credits · 支持银行卡、支付宝与微信支付",
+    "Approx. {0} · {1} Credits per $1 · Card, Alipay & WeChat Pay"
+  ],
+  "{0} Credits per $1 · Card, Alipay & WeChat Pay supported": [
+    "每 $1 得 {0} Credits · 支持银行卡、支付宝与微信支付",
+    "{0} Credits per $1 · Card, Alipay & WeChat Pay supported"
+  ],
+  "Buy Credits": [
+    "购买补充包",
+    "Buy Credits"
+  ],
+  "Subscription Credits are always consumed before top-up Credits. Top-up Credits never expire and remain usable even after a subscription ends.": [
+    "系统优先消耗订阅 Credits，耗尽后再消耗补充包 Credits。补充包永不过期，订阅到期后剩余补充包仍可继续使用。",
+    "Subscription Credits are always consumed before top-up Credits. Top-up Credits never expire and remain usable even after a subscription ends."
+  ],
+  "Automatic renewal & invoices": [
+    "自动续费与发票管理",
+    "Automatic renewal & invoices"
+  ],
+  "Update your card, download invoices, or cancel renewal in Stripe.": [
+    "前往 Stripe 更换银行卡、下载发票或取消自动续费。",
+    "Update your card, download invoices, or cancel renewal in Stripe."
+  ],
+  "Opening…": [
+    "正在打开…",
+    "Opening…"
+  ],
+  "Manage billing": [
+    "管理订阅与账单",
+    "Manage billing"
+  ],
+  "No credit activity yet.": [
+    "暂无 Credits 变动记录。",
+    "No credit activity yet."
+  ],
+  "Balance: {0}": [
+    "余额：{0}",
+    "Balance: {0}"
+  ],
+  "Load more": [
+    "加载更多",
+    "Load more"
+  ],
+  "Subscription Credits granted": [
+    "订阅 Credits 到账",
+    "Subscription Credits granted"
+  ],
+  "Top-up Pack Credits": [
+    "Credits 补充包到账",
+    "Top-up Pack Credits"
+  ],
+  "Admin Credit grant": [
+    "系统发放 Credits",
+    "Admin Credit grant"
+  ],
+  "Refund credit reversal": [
+    "退款扣回 Credits",
+    "Refund credit reversal"
+  ],
+  "Account balance adjustment": [
+    "账户额度调整",
+    "Account balance adjustment"
+  ],
+  "AI usage": [
+    "AI 功能消耗",
+    "AI usage"
+  ],
+  "Could not load usage history.": [
+    "无法加载消费明细，请稍后重试。",
+    "Could not load usage history."
+  ],
+  "Could not start checkout. Please try again.": [
+    "无法发起支付，请稍后重试。",
+    "Could not start checkout. Please try again."
+  ],
+  "Could not open billing portal.": [
+    "无法打开账单管理页面，请稍后重试。",
+    "Could not open billing portal."
+  ],
+  "Payment received! Your Credits are being updated.": [
+    "支付成功！正在更新你的 Credits 余额…",
+    "Payment received! Your Credits are being updated."
+  ],
+  "Checkout was cancelled.": [
+    "已取消支付。",
+    "Checkout was cancelled."
+  ],
+  "Subscribe to unlock AI": [
+    "订阅 Pro 解锁 AI 伴读",
+    "Subscribe to unlock AI"
+  ],
+  "Subscribe to unlock": [
+    "订阅解锁",
+    "Subscribe to unlock"
+  ],
+  "AI reading companion requires a Pro subscription or Credits.": [
+    "AI 伴读问答需要订阅 Pro 或拥有可用 Credits。",
+    "AI reading companion requires a Pro subscription or Credits."
+  ],
+  "Reading Atlas requires a Pro subscription or Credits.": [
+    "阅读地图需要订阅 Pro 或拥有可用 Credits。",
+    "Reading Atlas requires a Pro subscription or Credits."
+  ],
+  "Subscribe to unlock AI features and generate reading maps.": [
+    "订阅后即可解锁全部 AI 功能并生成阅读地图。",
+    "Subscribe to unlock AI features and generate reading maps."
+  ],
+  "Book list extraction requires a Pro subscription or Credits.": [
+    "提取全书书单需要订阅 Pro 或拥有可用 Credits。",
+    "Book list extraction requires a Pro subscription or Credits."
+  ],
+  "Mind maps require a Pro subscription or Credits.": [
+    "生成思维导图需要订阅 Pro 或拥有可用 Credits。",
+    "Mind maps require a Pro subscription or Credits."
+  ],
+  "Chapter slides require a Pro subscription or Credits.": [
+    "生成章节幻灯片需要订阅 Pro 或拥有可用 Credits。",
+    "Chapter slides require a Pro subscription or Credits."
+  ],
+  "Map recognition requires a Pro subscription or Credits.": [
+    "识别书中地图需要订阅 Pro 或拥有可用 Credits。",
+    "Map recognition requires a Pro subscription or Credits."
+  ],
+  "Credits balance is insufficient. Please subscribe or purchase a credit pack.": [
+    "Credits 余额不足，请订阅 Pro 或购买 Credits 补充包。",
+    "Credits balance is insufficient. Please subscribe or purchase a credit pack."
+  ],
+  "You have reached your bookshelf limit. Please delete older books to free up space.": [
+    "已达到书架数量上限，请删除部分旧书以释放空间。",
+    "You have reached your bookshelf limit. Please delete older books to free up space."
+  ],
+  "Billing is not enabled on this deployment.": [
+    "当前部署未开启付费功能。",
+    "Billing is not enabled on this deployment."
+  ],
+  "Billing service is not configured.": [
+    "支付服务尚未配置。",
+    "Billing service is not configured."
+  ],
+  "Alipay and WeChat Pay are not enabled on this deployment.": [
+    "当前部署尚未开启支付宝与微信支付。",
+    "Alipay and WeChat Pay are not enabled on this deployment."
+  ],
+  "Payment service is temporarily unavailable.": [
+    "支付服务暂时不可用，请稍后重试。",
+    "Payment service is temporarily unavailable."
+  ],
+  "Payment request failed. Please try again shortly.": [
+    "支付请求失败，请稍后重试。",
+    "Payment request failed. Please try again shortly."
+  ],
+  "Could not create checkout link.": [
+    "无法创建支付链接，请稍后重试。",
+    "Could not create checkout link."
+  ],
+  "No billing account found.": [
+    "未找到关联的账单账户。",
+    "No billing account found."
+  ],
+  "Switch in portal": [
+    "在账单中心切换",
+    "Switch in portal"
+  ],
+  "You already have an active card subscription. Manage or switch your plan in the billing portal.": [
+    "你已有一笔生效中的银行卡订阅，请前往账单中心管理或切换套餐。",
+    "You already have an active card subscription. Manage or switch your plan in the billing portal."
+  ],
+  "Payment past due — please update your payment method in billing portal.": [
+    "订阅扣款失败，请前往账单中心更新支付方式。",
+    "Payment past due — please update your payment method in billing portal."
+  ],
+  "约 {0} · 每 $1 得 {1} Credits · 支持银行卡支付": [
+    "约 {0} · 每 $1 得 {1} Credits · 支持银行卡支付",
+    "Approx. {0} · {1} Credits per $1 · Card supported"
+  ],
+  "{0} Credits per $1 · Card supported": [
+    "每 $1 得 {0} Credits · 支持银行卡支付",
+    "{0} Credits per $1 · Card supported"
+  ],
+  "Payment confirmed! Your Credits are ready.": [
+    "支付已确认，Credits 已到账。",
+    "Payment confirmed! Your Credits are ready."
+  ],
+  "Out of Credits": [
+    "Credits 余额已用完",
+    "Out of Credits"
+  ],
+  "Your Pro plan is active, but your available Credits have run out. Purchase a top-up pack to continue.": [
+    "你的 Pro 订阅仍在有效期内，但当前可用 Credits 已用完，购买补充包即可继续使用。",
+    "Your Pro plan is active, but your available Credits have run out. Purchase a top-up pack to continue."
+  ],
+  "Rough guide: 3,200 Credits covers ~300+ AI questions or ~60+ chapter mind maps/slides. Billed in USD; live FX rates apply at checkout.": [
+    "用量参考：每 3,200 Credits 约可用于数百次 AI 伴读问答或数十次章节思维导图/幻灯片生成。以美元结算，人民币标价仅供参考（实际汇率以支付渠道为准）。",
+    "Rough guide: 3,200 Credits covers ~300+ AI questions or ~60+ chapter mind maps/slides. Billed in USD; live FX rates apply at checkout."
+  ],
+  "Get more Credits": [
+    "获取更多 Credits",
+    "Get more Credits"
+  ],
+  "Book list extraction requires at least {0} Credits (you have {1}).": [
+    "提取全书书单至少需要 {0} Credits（当前余额 {1}）。",
+    "Book list extraction requires at least {0} Credits (you have {1})."
+  ],
+  "This action requires at least {0} Credits (current balance: {1} Credits). Please subscribe or purchase a credit pack.": [
+    "此操作至少需要 {0} Credits（当前余额 {1} Credits），请订阅 Pro 或购买补充包。",
+    "This action requires at least {0} Credits (current balance: {1} Credits). Please subscribe or purchase a credit pack."
+  ],
+  "Subscribe to Pro": [
+    "订阅 Pro",
+    "Subscribe to Pro"
+  ],
+  "Pro plans": [
+    "Pro 方案",
+    "Pro plans"
+  ],
+  "Monthly Pass": [
+    "月卡",
+    "Monthly Pass"
+  ],
+  "Quarterly Pass": [
+    "季卡",
+    "Quarterly Pass"
+  ],
+  "Annual Pass": [
+    "年卡",
+    "Annual Pass"
+  ],
+  "/ 30 days": [
+    "/ 30 天",
+    "/ 30 days"
+  ],
+  "/ 90 days": [
+    "/ 90 天",
+    "/ 90 days"
+  ],
+  "/ 365 days": [
+    "/ 365 天",
+    "/ 365 days"
+  ],
+  "AI reading companion is available for books uploaded to your shelf.": [
+    "AI 伴读仅支持你上传到书架的云端书籍。",
+    "AI reading companion is available for books uploaded to your shelf."
+  ],
+  "Return to shelf": [
+    "返回书架",
+    "Return to shelf"
+  ],
+  "仅支持已上传的云端书籍": [
+    "仅支持已上传的云端书籍",
+    "Uploaded cloud books only"
+  ],
+  "经纬网格计算": [
+    "经纬网格计算",
+    "Geographic Grid"
+  ],
+  "纬线：{0}": [
+    "纬线：{0}",
+    "Parallel: {0}"
+  ],
+  "经线：{0}": [
+    "经线：{0}",
+    "Meridian: {0}"
+  ],
+  "Subscribe or buy Credits to unlock AI reading tools and automatic cloud indexing.": [
+    "订阅或购买 Credits 补充包，解锁 AI 伴读工具与自动云端检索索引。",
+    "Subscribe or buy Credits to unlock AI reading tools and automatic cloud indexing."
+  ],
+  "Top-up Credits active · AI tools unlocked": [
+    "补充包 Credits 生效中 · 已解锁全部 AI 功能",
+    "Top-up Credits active · AI tools unlocked"
+  ],
+  "{0} MB used · {1} GB limit": [
+    "已用 {0} MB · 上限 {1} GB",
+    "{0} MB used · {1} GB limit"
+  ],
+  "Pro includes upfront period Credits, automatic cloud indexing, AI reading companion, web search, reading atlas, mind maps, chapter slides, and book list extraction. Full-period Credits arrive immediately and expire at the end of the billing period. Cached results always cost 0 Credits.": [
+    "Pro 包含周期内一次性到账 Credits、自动云端索引、AI 伴读问答、联网搜索、阅读地图、思维导图、章节幻灯片与书单提取。周期 Credits 到账即可使用并在周期末清零；已缓存结果重复查看始终消耗 0 Credits。",
+    "Pro includes upfront period Credits, automatic cloud indexing, AI reading companion, web search, reading atlas, mind maps, chapter slides, and book list extraction. Full-period Credits arrive immediately and expire at the end of the billing period. Cached results always cost 0 Credits."
+  ],
+  "You have reached the cloud storage limit. Please delete older books to free up space.": [
+    "已达到云端存储空间上限（5 GB），请删除部分旧书以释放空间。",
+    "You have reached the cloud storage limit. Please delete older books to free up space."
+  ],
+  "复制跨书锚点": [
+    "复制跨书锚点",
+    "Copy cross-book anchor"
+  ],
+  "已复制跨书锚点": [
+    "已复制跨书锚点",
+    "Cross-book anchor copied"
+  ],
+  "复制失败，请重试": [
+    "复制失败，请重试",
+    "Copy failed, please try again"
+  ],
+  "在新标签页打开：{0}": [
+    "在新标签页打开：{0}",
+    "Open in new tab: {0}"
+  ],
+  "书籍段落锚点": [
+    "书籍段落锚点",
+    "Book passage anchor"
+  ],
+  "当前处于离线状态，该字体尚未缓存到本地。": [
+    "当前处于离线状态，该字体尚未缓存到本地。",
+    "You are offline and this typeface is not cached on this device yet."
+  ],
+  "当前处于离线状态，这本书尚未缓存到本地。": [
+    "当前处于离线状态，这本书尚未缓存到本地。",
+    "You are offline and this book is not cached on this device yet."
+  ],
+  "请先登录后再离线保存云端书籍。": [
+    "请先登录后再离线保存云端书籍。",
+    "Sign in before saving cloud books for offline reading."
+  ],
+  "当前处于离线状态，联网后才能下载离线副本。": [
+    "当前处于离线状态，联网后才能下载离线副本。",
+    "You are offline. Connect to the internet to download offline copies."
+  ],
+  "当前处于离线状态，联网后才能上传新书。": [
+    "当前处于离线状态，联网后才能上传新书。",
+    "You are offline. Connect to the internet to upload a new book."
+  ],
+  "当前处于离线状态，联网后才能删除云端书籍。": [
+    "当前处于离线状态，联网后才能删除云端书籍。",
+    "You are offline. Connect to the internet to delete cloud books."
+  ],
+  "已离线保存，断网也可阅读": [
+    "已离线保存，断网也可阅读",
+    "Saved for offline reading"
+  ],
+  "设备存储空间不足，无法离线保存本书。": [
+    "设备存储空间不足，无法离线保存本书。",
+    "Not enough storage space on this device to save this book offline."
+  ],
+  "离线保存失败，请重试。": [
+    "离线保存失败，请重试。",
+    "Could not save for offline reading. Please try again."
+  ],
+  "已移除本书的离线缓存": [
+    "已移除本书的离线缓存",
+    "Removed offline copy"
+  ],
+  "全部云端书籍均已离线缓存": [
+    "全部云端书籍均已离线缓存",
+    "All cloud books are already cached offline"
+  ],
+  "已完成 {0} 本书的离线缓存": [
+    "已完成 {0} 本书的离线缓存",
+    "Cached {0} books for offline reading"
+  ],
+  "已完成 {0}/{1} 本书的离线缓存": [
+    "已完成 {0}/{1} 本书的离线缓存",
+    "Cached {0} of {1} books for offline reading"
+  ],
+  "已恢复联网，离线更改已同步": [
+    "已恢复联网，离线更改已同步",
+    "Back online — offline changes synced"
+  ],
+  "登录已过期，重新登录后将自动同步离线更改": [
+    "登录已过期，重新登录后将自动同步离线更改",
+    "Session expired — sign in again to sync your offline changes"
+  ],
+  "可离线": [
+    "可离线",
+    "Offline ready"
+  ],
+  "需联网": [
+    "需联网",
+    "Online only"
+  ],
+  "离线模式": [
+    "离线模式",
+    "Offline mode"
+  ],
+  "离线模式 · {0} 项待同步": [
+    "离线模式 · {0} 项待同步",
+    "Offline · {0} pending sync"
+  ],
+  "{0} 项待同步": [
+    "{0} 项待同步",
+    "{0} pending sync"
+  ],
+  "安装应用（离线阅读）": [
+    "安装应用（离线阅读）",
+    "Install app (offline reading)"
+  ],
+  "已保存在本机，联网后将自动同步": [
+    "已保存在本机，联网后将自动同步",
+    "Saved on this device; will sync when online"
+  ],
+  "已离线缓存，断网也可阅读": [
+    "已离线缓存，断网也可阅读",
+    "Cached on this device for offline reading"
+  ],
+  "已离线缓存": [
+    "已离线缓存",
+    "Available offline"
+  ],
+  "缓存中…": [
+    "缓存中…",
+    "Caching…"
+  ],
+  "离线缓存中…": [
+    "离线缓存中…",
+    "Caching for offline…"
+  ],
+  "离线保存": [
+    "离线保存",
+    "Save for offline"
+  ],
+  "移除离线缓存": [
+    "移除离线缓存",
+    "Remove offline copy"
+  ],
+  "正在离线缓存 ({0}/{1})": [
+    "正在离线缓存 ({0}/{1})",
+    "Caching offline ({0}/{1})"
+  ],
+  "将书架上未缓存的云端书籍下载到本机，断网也可阅读": [
+    "将书架上未缓存的云端书籍下载到本机，断网也可阅读",
+    "Download uncached cloud books to this device for offline reading"
+  ],
+  "全部离线缓存 ({0}/{1})": [
+    "全部离线缓存 ({0}/{1})",
+    "Cache all offline ({0}/{1})"
+  ],
+  "已离线缓存 {0}/{1}": [
+    "已离线缓存 {0}/{1}",
+    "Cached offline {0}/{1}"
+  ],
+  "已全部离线缓存": [
+    "已全部离线缓存",
+    "All cached offline"
+  ],
+  "Checking your shelf…": [
+    "正在查看你的书架…",
+    "Checking your shelf…"
+  ],
+  "Checking your notes…": [
+    "正在查看你的笔记…",
+    "Checking your notes…"
+  ],
+  "Searching your shelf…": [
+    "正在检索你的书架…",
+    "Searching your shelf…"
+  ],
+  "Another book": [
+    "书架中的另一本书",
+    "Another book"
+  ],
+  "Reference {0}: {1}, {2}. Open in new tab": [
+    "引用 {0}：{1}，{2}。在新标签页打开",
+    "Reference {0}: {1}, {2}. Open in new tab"
+  ],
+  "Keep screen awake": [
+    "防熄屏",
+    "Keep screen awake"
+  ],
+  "Follow system": [
+    "跟随系统",
+    "System"
+  ],
+  "Follow system (off)": [
+    "跟随系统（关闭）",
+    "Follow system (off)"
+  ],
+  "5 min": [
+    "5 分钟",
+    "5 min"
+  ],
+  "10 min": [
+    "10 分钟",
+    "10 min"
+  ],
+  "30 min": [
+    "30 分钟",
+    "30 min"
+  ],
+  "Keep screen awake for {0} minutes": [
+    "阅读时防熄屏 {0} 分钟",
+    "Keep screen awake for {0} minutes"
+  ],
+  "Uses your device’s automatic screen lock timer.": [
+    "跟随设备自身的自动熄屏时间。",
+    "Uses your device’s automatic screen lock timer."
+  ],
+  "Returns to system sleep after {0} min of inactivity while reading.": [
+    "阅读时无操作 {0} 分钟后自动恢复系统熄屏。",
+    "Returns to system sleep after {0} min of inactivity while reading."
+  ],
+  "Screen wake lock is not supported in this browser.": [
+    "当前浏览器不支持防熄屏。",
+    "Screen wake lock is not supported in this browser."
+  ],
+  "豆": [
+    "豆",
+    "D"
+  ],
+  "豆瓣评分": [
+    "豆瓣评分",
+    "Douban rating"
+  ],
+  "豆瓣评分 · {0}": [
+    "豆瓣评分 · {0}",
+    "Douban rating · {0}"
+  ],
+  "豆瓣 {0}": [
+    "豆瓣 {0}",
+    "Douban {0}"
+  ],
+  "{0} 人评价": [
+    "{0} 人评价",
+    "{0} ratings"
+  ],
+  "ISBN 精确匹配": [
+    "ISBN 精确匹配",
+    "Exact ISBN match"
+  ],
+  "对应纸质版": [
+    "对应纸质版",
+    "Print edition match"
+  ],
+  "多卷合集 · 书脊显示第一卷评分": [
+    "多卷合集 · 书脊显示第一卷评分",
+    "Multi-volume set · Spine shows Vol. 1"
+  ],
+  "作品与作者已核验": [
+    "作品与作者已核验",
+    "Work & author verified"
+  ],
+  "已手动确认版本": [
+    "已手动确认版本",
+    "Manually confirmed edition"
+  ],
+  "译者：{0}": [
+    "译者：{0}",
+    "Translator: {0}"
+  ],
+  "暂无评分": [
+    "暂无评分",
+    "Not yet rated"
+  ],
+  "确认此版本": [
+    "确认此版本",
+    "Use this edition"
+  ],
+  "查询于 {0}": [
+    "查询于 {0}",
+    "Checked {0}"
+  ],
+  "正在读取豆瓣评分…": [
+    "正在读取豆瓣评分…",
+    "Loading Douban rating…"
+  ],
+  "暂时无法读取豆瓣评分信息。": [
+    "暂时无法读取豆瓣评分信息。",
+    "Could not load Douban rating right now."
+  ],
+  "暂无法发起豆瓣评分查询，请稍后再试。": [
+    "暂无法发起豆瓣评分查询，请稍后再试。",
+    "Could not start Douban lookup. Please try again shortly."
+  ],
+  "请输入有效的豆瓣图书链接（book.douban.com/subject/数字/）。": [
+    "请输入有效的豆瓣图书链接（book.douban.com/subject/数字/）。",
+    "Please enter a valid Douban book link (book.douban.com/subject/<id>/)."
+  ],
+  "无法读取该豆瓣条目，请稍后重试。": [
+    "无法读取该豆瓣条目，请稍后重试。",
+    "Could not load that Douban entry. Please try again later."
+  ],
+  "暂时无法清除关联，请稍后重试。": [
+    "暂时无法清除关联，请稍后重试。",
+    "Could not unlink this entry. Please try again later."
+  ],
+  "已关联条目 · 暂无评分": [
+    "已关联条目 · 暂无评分",
+    "Linked entry · No rating yet"
+  ],
+  "前往豆瓣": [
+    "前往豆瓣",
+    "Open on Douban"
+  ],
+  "刷新评分": [
+    "刷新评分",
+    "Refresh rating"
+  ],
+  "版本有误？": [
+    "版本有误？",
+    "Wrong edition?"
+  ],
+  "正在后台确认豆瓣评分…": [
+    "正在后台确认豆瓣评分…",
+    "Checking Douban rating in background…"
+  ],
+  "找到多个可能版本或出版信息存在差异，请手动确认：": [
+    "找到多个可能版本或出版信息存在差异，请手动确认：",
+    "Multiple candidate editions or publisher differences found. Please confirm:"
+  ],
+  "查看豆瓣全部版本": [
+    "查看豆瓣全部版本",
+    "View all editions on Douban"
+  ],
+  "粘贴豆瓣链接": [
+    "粘贴豆瓣链接",
+    "Paste Douban link"
+  ],
+  "重新查询": [
+    "重新查询",
+    "Search again"
+  ],
+  "未找到匹配的豆瓣条目。": [
+    "未找到匹配的豆瓣条目。",
+    "No matching Douban entry found."
+  ],
+  "上次豆瓣评分查询未完成，可重试。": [
+    "上次豆瓣评分查询未完成，可重试。",
+    "The last Douban lookup did not finish. You can retry."
+  ],
+  "尚未查询豆瓣评分。": [
+    "尚未查询豆瓣评分。",
+    "Douban rating has not been checked yet."
+  ],
+  "书籍解析完成后会自动查询豆瓣评分。": [
+    "书籍解析完成后会自动查询豆瓣评分。",
+    "Douban rating will be checked automatically after parsing finishes."
+  ],
+  "查询豆瓣评分": [
+    "查询豆瓣评分",
+    "Check Douban rating"
+  ],
+  "检测到多卷合集（书脊显示第一卷评分）：": [
+    "检测到多卷合集（书脊显示第一卷评分）：",
+    "Multi-volume set detected (spine shows Vol. 1 rating):"
+  ],
+  "豆瓣图书链接": [
+    "豆瓣图书链接",
+    "Douban book URL"
+  ],
+  "绑定": [
+    "绑定",
+    "Link"
+  ],
+  "清除关联": [
+    "清除关联",
+    "Unlink"
+  ],
+  "书脊显示豆瓣评分贴纸": [
+    "书脊显示豆瓣评分贴纸",
+    "Show Douban sticker on spines"
+  ],
+  "关闭后仅隐藏仿真书脊上的圆笺，底部信息条与书籍信息仍会保留。": [
+    "关闭后仅隐藏仿真书脊上的圆笺，底部信息条与书籍信息仍会保留。",
+    "Hides only the 3D spine sticker; ratings stay visible in the bar and Book Info."
+  ],
+  "Graphics context was lost. Trying to recover…": [
+    "图形渲染已中断，正在尝试恢复…",
+    "Graphics context was lost. Trying to recover…"
+  ],
+  "章节播客": [
+    "章节播客",
+    "Chapter podcast"
+  ],
+  "章节幻灯片与播客": [
+    "章节幻灯片与播客",
+    "Chapter slides & podcast"
+  ],
+  "生成／查看章节幻灯片与播客": [
+    "生成／查看章节幻灯片与播客",
+    "Generate / view chapter slides & podcast"
+  ],
+  "咪仔 · 大一": [
+    "咪仔 · 大一",
+    "Mizai · Dayi"
+  ],
+  "3 分钟播客": [
+    "3 分钟播客",
+    "3-min podcast"
+  ],
+  "播放播客": [
+    "播放播客",
+    "Play podcast"
+  ],
+  "暂停播客": [
+    "暂停播客",
+    "Pause podcast"
+  ],
+  "播客进度": [
+    "播客进度",
+    "Podcast progress"
+  ],
+  "切换倍速": [
+    "切换倍速",
+    "Playback speed"
+  ],
+  "自动翻页": [
+    "自动翻页",
+    "Auto-flip"
+  ],
+  "字幕": [
+    "字幕",
+    "Transcript"
+  ],
+  "播客字幕": [
+    "播客字幕",
+    "Podcast transcript"
+  ],
+  "暂无法读取播客状态。": [
+    "暂无法读取播客状态。",
+    "Unable to load podcast status."
+  ],
+  "余额不足，暂未生成 3 分钟播客（幻灯片可正常查看）。": [
+    "余额不足，暂未生成 3 分钟播客（幻灯片可正常查看）。",
+    "Insufficient Credits — 3-min podcast skipped (slides remain available)."
+  ],
+  "正在生成 3 分钟播客（已完成 {0}/{1} 句）…": [
+    "正在生成 3 分钟播客（已完成 {0}/{1} 句）…",
+    "Generating 3-min podcast ({0}/{1} turns)…"
+  ],
+  "正在撰写 3 分钟轻松双人播客脚本…": [
+    "正在撰写 3 分钟轻松双人播客脚本…",
+    "Writing a relaxed 3-min two-host script…"
+  ],
+  "播客生成状态待确认。": [
+    "播客生成状态待确认。",
+    "Podcast generation status needs confirmation."
+  ],
+  "播客暂未就绪，幻灯片仍可正常浏览。": [
+    "播客暂未就绪，幻灯片仍可正常浏览。",
+    "Podcast is not ready yet; slides remain viewable."
+  ],
+  "重试播客": [
+    "重试播客",
+    "Retry podcast"
+  ],
+  "Generate chapter slides before creating the podcast.": [
+    "请先生成章节幻灯片，再创建播客。",
+    "Generate chapter slides before creating the podcast."
+  ],
+  "Podcast service unavailable": [
+    "播客服务暂不可用。",
+    "Podcast service unavailable"
+  ],
+  "Podcast audio not found": [
+    "未找到播客音频。",
+    "Podcast audio not found"
+  ],
+  "章节漫谈": [
+    "章节漫谈",
+    "Chapter podcast"
+  ],
+  "幻灯片版本": [
+    "幻灯片版本",
+    "Slide deck version"
+  ],
+  "漫谈配套": [
+    "漫谈配套",
+    "Synced deck"
+  ],
+  "原版幻灯片": [
+    "原版幻灯片",
+    "Original deck"
+  ],
+  "漫谈导览": [
+    "漫谈导览",
+    "Podcast guide"
+  ],
+  "重生成": [
+    "重生成",
+    "Regenerate"
+  ],
+  "升级新版": [
+    "升级新版",
+    "Upgrade V2"
+  ],
+  "重新生成漫谈与配套幻灯片": [
+    "重新生成漫谈与配套幻灯片",
+    "Regenerate podcast and synced deck"
+  ],
+  "升级为新版 4–5 分钟音画一体漫谈": [
+    "升级为新版 4–5 分钟音画一体漫谈",
+    "Upgrade to V2 synced 4–5 min podcast"
+  ],
+  "确定重新生成这一章的漫谈与配套幻灯片吗？将按实际字数重新计费。": [
+    "确定重新生成这一章的漫谈与配套幻灯片吗？将按实际字数重新计费。",
+    "Regenerate this chapter podcast and synced slide deck? Credits will be billed by actual usage."
+  ],
+  "升级为新版音画一体漫谈（约 4–5 分钟，含开篇综述与卡片高亮，约 160 Credits）？": [
+    "升级为新版音画一体漫谈（约 4–5 分钟，含开篇综述与卡片高亮，约 160 Credits）？",
+    "Upgrade to V2 synced podcast (~4–5 min, full-chapter overview & card spotlight, ~160 Credits)?"
+  ],
+  "正在合成语音（已完成 {0}/{1} 句）…": [
+    "正在合成语音（已完成 {0}/{1} 句）…",
+    "Synthesizing voice ({0}/{1} turns)…"
+  ],
+  "正在打磨脚本节奏与细节…": [
+    "正在打磨脚本节奏与细节…",
+    "Polishing script pacing and details…"
+  ],
+  "正在生成 1:1 配套主题幻灯片…": [
+    "正在生成 1:1 配套主题幻灯片…",
+    "Generating 1:1 synced themed slides…"
+  ],
+  "正在通读本章并撰写深度漫谈脚本…": [
+    "正在通读本章并撰写深度漫谈脚本…",
+    "Reading full chapter and drafting podcast script…"
+  ],
+  "余额不足，暂未生成章节漫谈（幻灯片可正常查看）。": [
+    "余额不足，暂未生成章节漫谈（幻灯片可正常查看）。",
+    "Insufficient Credits — chapter podcast skipped (slides remain available)."
+  ],
+  "部分台词触发语音内容审核，自动改写后仍未通过，请重试。": [
+    "部分台词触发语音内容审核，自动改写后仍未通过，请重试。",
+    "A podcast line was flagged by voice moderation after automatic rewrite. Please retry."
+  ],
+  "录制": [
+    "录制",
+    "Record"
+  ],
+  "录制播客视频": [
+    "录制播客视频",
+    "Record podcast video"
+  ],
+  "录制中 {0}%": [
+    "录制中 {0}%",
+    "Recording {0}%"
+  ],
+  "正在解析音频…": [
+    "正在解析音频…",
+    "Decoding audio…"
+  ],
+  "正在保存视频…": [
+    "正在保存视频…",
+    "Saving video…"
+  ],
+  "取消": [
+    "取消",
+    "Cancel"
+  ],
+  "下载": [
+    "下载",
+    "Download"
+  ],
+  "下载播客视频": [
+    "下载播客视频",
+    "Download podcast video"
+  ],
+  "重录": [
+    "重录",
+    "Re-record"
+  ],
+  "重新录制播客视频": [
+    "重新录制播客视频",
+    "Re-record podcast video"
+  ],
+  "当前浏览器暂不支持导出播客视频，请使用最新版 Chrome、Edge 或 Safari。": [
+    "当前浏览器暂不支持导出播客视频，请使用最新版 Chrome、Edge 或 Safari。",
+    "Your browser does not support video export. Please use the latest Chrome, Edge, or Safari."
+  ],
+  "视频已生成但自动保存失败，仍可直接点击下载保存到本地。": [
+    "视频已生成但自动保存失败，仍可直接点击下载保存到本地。",
+    "Video recorded, but cloud save failed. You can still download it locally."
+  ],
+  "录制未完成，请重试。": [
+    "录制未完成，请重试。",
+    "Recording did not finish. Please try again."
+  ],
+  "请勿关闭页面": [
+    "请勿关闭页面",
+    "Keep tab open"
+  ],
+  "录制中请勿关闭页面或浏览器": [
+    "录制中请勿关闭页面或浏览器",
+    "Please keep this tab and browser open while recording"
+  ],
+  "视频正在录制中，关闭窗口将中断录制，确定关闭吗？": [
+    "视频正在录制中，关闭窗口将中断录制，确定关闭吗？",
+    "Video recording is in progress. Closing will cancel it. Close anyway?"
+  ],
+  "分享": [
+    "分享",
+    "Share"
+  ],
+  "已分享": [
+    "已分享",
+    "Shared"
+  ],
+  "分享播客": [
+    "分享播客",
+    "Share podcast"
+  ],
+  "分享链接": [
+    "分享链接",
+    "Share link"
+  ],
+  "正在生成链接…": [
+    "正在生成链接…",
+    "Creating link…"
+  ],
+  "复制链接": [
+    "复制链接",
+    "Copy link"
+  ],
+  "已复制": [
+    "已复制",
+    "Copied"
+  ],
+  "取消分享": [
+    "取消分享",
+    "Revoke link"
+  ],
+  "重新生成链接": [
+    "重新生成链接",
+    "Create new link"
+  ],
+  "访客仅可查看与收听此章播客，无法访问书中其他内容。": [
+    "访客仅可查看与收听此章播客，无法访问书中其他内容。",
+    "Anyone with this link can only view and listen to this chapter podcast. No other book content is accessible."
+  ],
+  "重新生成播客后，现有分享链接将自动失效。": [
+    "重新生成播客后，现有分享链接将自动失效。",
+    "Regenerating the podcast will invalidate the current share link."
+  ],
+  "当前密钥已变更，无法读取原链接；你可以重新生成链接或取消分享。": [
+    "当前密钥已变更，无法读取原链接；你可以重新生成链接或取消分享。",
+    "The original link cannot be displayed right now. You can create a new link or revoke it."
+  ],
+  "无法生成分享链接，请稍后重试。": [
+    "无法生成分享链接，请稍后重试。",
+    "Could not create share link. Please try again."
+  ],
+  "无法取消分享，请稍后重试。": [
+    "无法取消分享，请稍后重试。",
+    "Could not revoke share link. Please try again."
+  ],
+  "复制失败，请手动选中链接复制。": [
+    "复制失败，请手动选中链接复制。",
+    "Copy failed. Please select and copy the link manually."
+  ],
+  "该分享链接已失效或已取消": [
+    "该分享链接已失效或已取消",
+    "This share link has expired or been revoked"
+  ],
+  "请联系分享者获取新链接。": [
+    "请联系分享者获取新链接。",
+    "Please ask the owner for a new link."
+  ],
+  "正在加载播客…": [
+    "正在加载播客…",
+    "Loading podcast…"
+  ],
+  "播客分享": [
+    "播客分享",
+    "Shared podcast"
+  ],
+  "Share link not found or revoked": [
+    "分享链接不存在或已取消。",
+    "Share link not found or revoked"
+  ],
+  "Podcast is not ready to share.": [
+    "播客尚未就绪，暂无法分享。",
+    "Podcast is not ready to share."
+  ],
+  "用我的书生成播客": [
+    "用我的书生成播客",
+    "Try with your own book"
+  ],
+  "用我的书试试": [
+    "用我的书试试",
+    "Try it"
+  ],
+  "前往 Infinite Reader 书架": [
+    "前往 Infinite Reader 书架",
+    "Open Infinite Reader"
+  ],
+  "由 Infinite Reader 生成 · 前往书架": [
+    "由 Infinite Reader 生成 · 前往书架",
+    "Made with Infinite Reader · Open Shelf"
+  ],
+  "书签": [
+    "书签",
+    "Bookmark"
+  ],
+  "夹入书签": [
+    "夹入书签",
+    "Add bookmark"
+  ],
+  "已夹入书签": [
+    "已夹入书签",
+    "Bookmark tucked into this page"
+  ],
+  "已取下书签": [
+    "已取下书签",
+    "Bookmark removed"
+  ],
+  "取下书签": [
+    "取下书签",
+    "Remove bookmark"
+  ],
+  "移到当前页": [
+    "移到当前页",
+    "Move to this page"
+  ],
+  "翻到书签页": [
+    "翻到书签页",
+    "Go to bookmarked page"
+  ],
+  "抽出放到桌边": [
+    "抽出放到桌边",
+    "Pull out onto desk"
+  ],
+  "插回书页边缘": [
+    "插回书页边缘",
+    "Tuck back into page edge"
+  ],
+  "书签（按 B 快捷操作）": [
+    "书签（按 B 快捷操作）",
+    "Bookmark (press B)"
+  ],
+  "夹入黄腰太阳鸟书签（B）": [
+    "夹入黄腰太阳鸟书签（B）",
+    "Place Crimson Sunbird bookmark (B)"
+  ],
+  "可拖拽书签至书页顶边、外切口或木桌上摆放。": [
+    "可拖拽书签至书页顶边、外切口或木桌上摆放。",
+    "Drag to tuck along the top/outer edge or rest anywhere on the desk."
+  ],
+  "黄腰太阳鸟": [
+    "黄腰太阳鸟",
+    "Crimson Sunbird"
+  ],
+  "查看黄腰太阳鸟书签": [
+    "查看黄腰太阳鸟书签",
+    "View Crimson Sunbird bookmark"
+  ],
+  "DSH 插件": [
+    "DSH 插件",
+    "DSH plugin"
+  ],
+  "下载或安装 DeepSeek Harness 插件": [
+    "下载或安装 DeepSeek Harness 插件",
+    "Download or install the DeepSeek Harness plugin"
+  ],
+  "DeepSeek Harness 插件": [
+    "DeepSeek Harness 插件",
+    "DeepSeek Harness Plugin"
+  ],
+  "适配 DSH 0.3.0-rc.5 / 0.4.x · 预构建安装包": [
+    "适配 DSH 0.3.0-rc.5 / 0.4.x · 预构建安装包",
+    "For DSH 0.3.0-rc.5 / 0.4.x · Prebuilt package"
+  ],
+  "在 DeepSeek Harness 中连接你的 ereader.space 云端书库、目录段落、划线笔记与语义检索，并支持在对话旁引用原文。": [
+    "在 DeepSeek Harness 中连接你的 ereader.space 云端书库、目录段落、划线笔记与语义检索，并支持在对话旁引用原文。",
+    "Connect your ereader.space cloud library, outlines, passages, notes, and semantic search inside DeepSeek Harness, and quote text beside chat."
+  ],
+  "终端一键安装": [
+    "终端一键安装",
+    "Install via CLI"
+  ],
+  "安装目标": [
+    "安装目标",
+    "Install target"
+  ],
+  "桌面版 (desktop)": [
+    "桌面版 (desktop)",
+    "Desktop (desktop)"
+  ],
+  "网页版 (web)": [
+    "网页版 (web)",
+    "Web (web)"
+  ],
+  "插件安装包地址": [
+    "插件安装包地址",
+    "Plugin package URL"
+  ],
+  "打开 DeepSeek Harness 桌面端「插件 → 添加插件」，粘贴上方安装包地址并点击安装（已预构建，无需额外批准构建脚本）。": [
+    "打开 DeepSeek Harness 桌面端「插件 → 添加插件」，粘贴上方安装包地址并点击安装（已预构建，无需额外批准构建脚本）。",
+    "Open DeepSeek Harness Desktop → Plugins → Add plugin, paste the package URL above, and click Install (prebuilt — no build script approval needed)."
+  ],
+  "安装后在左侧栏打开 Infinite Reader，使用邮箱验证码登录并同意服务条款；更新时先卸载旧版再重新安装。": [
+    "安装后在左侧栏打开 Infinite Reader，使用邮箱验证码登录并同意服务条款；更新时先卸载旧版再重新安装。",
+    "Open Infinite Reader from the left sidebar, sign in with your email code, and accept the Terms of Use. To update, uninstall the old version first and reinstall."
+  ],
+  "之后即可在对话中检索书架或引用原文；阅读时向 AI 提问会自动归入左侧 Infinite Reader 工作区。": [
+    "之后即可在对话中检索书架或引用原文；阅读时向 AI 提问会自动归入左侧 Infinite Reader 工作区。",
+    "Search your shelf or quote passages in chat; asking AI while reading automatically groups the session into the Infinite Reader workspace."
+  ],
+  "桌面版终端安装（先退出 App）": [
+    "桌面版终端安装（先退出 App）",
+    "Desktop CLI install (quit app first)"
+  ],
+  "先完全退出 DeepSeek Harness 桌面版，再运行上方命令（也可在桌面版「插件」页直接粘贴安装包 URL 安装）。": [
+    "先完全退出 DeepSeek Harness 桌面版，再运行上方命令（也可在桌面版「插件」页直接粘贴安装包 URL 安装）。",
+    "Fully quit DeepSeek Harness Desktop first, then run the command above (or paste the package URL in Desktop's Plugins page)."
+  ],
+  "重新打开桌面版，在左侧栏「自动化任务」下方或右侧栏标签页指南中打开 Infinite Reader。": [
+    "重新打开桌面版，在左侧栏「自动化任务」下方或右侧栏标签页指南中打开 Infinite Reader。",
+    "Reopen Desktop and open Infinite Reader under Automations in the left sidebar or from the right-sidebar tab guide."
+  ],
+  "使用邮箱验证码登录并同意服务条款，之后即可在对话中检索书架或引用原文。": [
+    "使用邮箱验证码登录并同意服务条款，之后即可在对话中检索书架或引用原文。",
+    "Sign in with your email code and accept the Terms of Use, then search your shelf or quote passages in chat."
+  ],
+  "复制": [
+    "复制",
+    "Copy"
+  ],
+  "运行上方命令安装插件（已预构建，无需额外批准构建脚本）。": [
+    "运行上方命令安装插件（已预构建，无需额外批准构建脚本）。",
+    "Run the command above to install (prebuilt — no build script approval needed)."
+  ],
+  "启动 dsh web，在左侧栏「自动化任务」下方或右侧栏打开 Infinite Reader，使用邮箱验证码登录并同意服务条款。": [
+    "启动 dsh web，在左侧栏「自动化任务」下方或右侧栏打开 Infinite Reader，使用邮箱验证码登录并同意服务条款。",
+    "Run dsh web, open Infinite Reader under Automations in the left sidebar or in the right sidebar, sign in with your email code, and accept the Terms of Use."
+  ],
+  "之后即可在 DSH 对话中直接检索书架、阅读段落或引用划线笔记。": [
+    "之后即可在 DSH 对话中直接检索书架、阅读段落或引用划线笔记。",
+    "Search your shelf, read passages, and quote notes directly inside DSH chat."
+  ],
+  "云端存储、向量检索与 Stripe Credits 计费仍由 ereader.space 托管；语义检索会按现有规则消耗账户 Credits。": [
+    "云端存储、向量检索与 Stripe Credits 计费仍由 ereader.space 托管；语义检索会按现有规则消耗账户 Credits。",
+    "Cloud storage, vector search, and Stripe Credits billing remain hosted on ereader.space; semantic search uses your account Credits as usual."
+  ],
+  "查看源码": [
+    "查看源码",
+    "View source"
+  ],
+  "下载安装包 (.tgz)": [
+    "下载安装包 (.tgz)",
+    "Download package (.tgz)"
+  ],
+  "Agent 指令": [
+    "Agent 指令",
+    "Agent command"
+  ],
+  "Agent 指令：在书桌画布绘制": [
+    "Agent 指令：在书桌画布绘制",
+    "Agent command: draw on desk canvas"
+  ],
+  "Agent 指令 / 修改": [
+    "Agent 指令 / 修改",
+    "Agent command / revise"
+  ],
+  "修改画布纸卡": [
+    "修改画布纸卡",
+    "Revise canvas card"
+  ],
+  "可检索全书补全并绘制": [
+    "可检索全书补全并绘制",
+    "Searches the whole book and draws on the desk"
+  ],
+  "关闭": [
+    "关闭",
+    "Close"
+  ],
+  "你已手动编辑过这张纸卡，重新生成将覆盖当前排版。": [
+    "你已手动编辑过这张纸卡，重新生成将覆盖当前排版。",
+    "You manually edited this card; regenerating will replace your layout."
+  ],
+  "快捷指令模板": [
+    "快捷指令模板",
+    "Quick prompt templates"
+  ],
+  "例如：做成包含时间、对象、方式、结果的表格，并检索全书补齐后续事件…": [
+    "例如：做成包含时间、对象、方式、结果的表格，并检索全书补齐后续事件…",
+    "e.g., Turn this into a timeline table and search the whole book for later events…"
+  ],
+  "Enter 生成 · Shift+Enter 换行": [
+    "Enter 生成 · Shift+Enter 换行",
+    "Enter to draw · Shift+Enter for newline"
+  ],
+  "更新纸卡": [
+    "更新纸卡",
+    "Update card"
+  ],
+  "在书桌绘制": [
+    "在书桌绘制",
+    "Draw on desk"
+  ],
+  "无法加载 Excalidraw 编辑器": [
+    "无法加载 Excalidraw 编辑器",
+    "Failed to load the Excalidraw editor"
+  ],
+  "编辑画布纸卡": [
+    "编辑画布纸卡",
+    "Edit canvas card"
+  ],
+  "Excalidraw 2D 编辑": [
+    "Excalidraw 2D 编辑",
+    "Excalidraw 2D editor"
+  ],
+  "书桌画布纸卡": [
+    "书桌画布纸卡",
+    "Desk canvas card"
+  ],
+  "来源引用": [
+    "来源引用",
+    "Citations"
+  ],
+  "正在保存…": [
+    "正在保存…",
+    "Saving…"
+  ],
+  "完成并保存": [
+    "完成并保存",
+    "Done & save"
+  ],
+  "正在加载 Excalidraw 编辑器…": [
+    "正在加载 Excalidraw 编辑器…",
+    "Loading Excalidraw editor…"
+  ],
+  "书中来源引用": [
+    "书中来源引用",
+    "Book citations"
+  ],
+  "原文段落": [
+    "原文段落",
+    "Source passage"
+  ],
+  "书桌画布": [
+    "书桌画布",
+    "Canvas"
+  ],
+  "已钉住": [
+    "已钉住",
+    "Pinned"
+  ],
+  "正在绘制…": [
+    "正在绘制…",
+    "Drawing…"
+  ],
+  "生成失败": [
+    "生成失败",
+    "Generation failed"
+  ],
+  "编辑": [
+    "编辑",
+    "Edit"
+  ],
+  "取消钉住": [
+    "取消钉住",
+    "Unpin"
+  ],
+  "钉住": [
+    "钉住",
+    "Pin"
+  ],
+  "复制 MD": [
+    "复制 MD",
+    "Copy MD"
+  ],
+  "删除": [
+    "删除",
+    "Delete"
+  ],
+  "划选正文后点击工具栏的「Agent 指令」，即可在书桌画布绘制表格、时间轴或关系图。": [
+    "划选正文后点击工具栏的「Agent 指令」，即可在书桌画布绘制表格、时间轴或关系图。",
+    "Select text and click Agent command in the toolbar to draw tables, timelines, or diagrams on the desk."
+  ],
+  "正在查阅全书目录…": [
+    "正在查阅全书目录…",
+    "Checking the book outline…"
+  ],
+  "正在检索全书相关段落…": [
+    "正在检索全书相关段落…",
+    "Searching the whole book…"
+  ],
+  "正在精读原文细节…": [
+    "正在精读原文细节…",
+    "Reading source passages…"
+  ],
+  "正在读取你的笔记…": [
+    "正在读取你的笔记…",
+    "Checking your notes…"
+  ],
+  "正在绘制手写表格…": [
+    "正在绘制手写表格…",
+    "Drawing handwritten table…"
+  ],
+  "正在绘制手写时间轴…": [
+    "正在绘制手写时间轴…",
+    "Drawing handwritten timeline…"
+  ],
+  "正在绘制手写关系图…": [
+    "正在绘制手写关系图…",
+    "Drawing handwritten diagram…"
+  ],
+  "正在绘制读书要点卡…": [
+    "正在绘制读书要点卡…",
+    "Drawing study note card…"
+  ],
+  "Agent 正在思考…": [
+    "Agent 正在思考…",
+    "Agent is thinking…"
+  ],
+  "Agent 未生成图形，请换个指令重试。": [
+    "Agent 未生成图形，请换个指令重试。",
+    "The Agent did not draw a card. Please try another instruction."
+  ],
+  "画布生成失败": [
+    "画布生成失败",
+    "Canvas generation failed"
+  ],
+  "正在恢复生成进度…": [
+    "正在恢复生成进度…",
+    "Resuming generation progress…"
+  ],
+  "请登录并打开已上传的书籍，再使用 Agent 指令绘制画布。": [
+    "请登录并打开已上传的书籍，再使用 Agent 指令绘制画布。",
+    "Sign in and open an uploaded book before drawing with Agent command."
+  ],
+  "无法创建画布纸卡": [
+    "无法创建画布纸卡",
+    "Could not create canvas card"
+  ],
+  "正在检索全书…": [
+    "正在检索全书…",
+    "Searching the whole book…"
+  ],
+  "已在书桌绘制「{0}」": [
+    "已在书桌绘制「{0}」",
+    "Drew “{0}” on the desk"
+  ],
+  "无法在当前版本定位该引用段落": [
+    "无法在当前版本定位该引用段落",
+    "Could not locate that citation in the current edition"
+  ],
+  "纸卡尚未生成完成": [
+    "纸卡尚未生成完成",
+    "Card is not ready yet"
+  ],
+  "已导出 PNG 图片": [
+    "已导出 PNG 图片",
+    "Exported PNG image"
+  ],
+  "导出 PNG 失败，请重试": [
+    "导出 PNG 失败，请重试",
+    "Failed to export PNG. Please try again."
+  ],
+  "已钉住纸卡，跨页常驻桌面": [
+    "已钉住纸卡，跨页常驻桌面",
+    "Card pinned across pages"
+  ],
+  "已取消钉住，仅在所属页显示": [
+    "已取消钉住，仅在所属页显示",
+    "Card unpinned; shown only on its source page"
+  ],
+  "已保存画布纸卡": [
+    "已保存画布纸卡",
+    "Saved canvas card"
+  ],
+  "保存画布失败": [
+    "保存画布失败",
+    "Failed to save canvas card"
+  ],
+  "画布纸卡": [
+    "画布纸卡",
+    "Canvas cards"
+  ],
+  "收起": [
+    "收起",
+    "Hide"
+  ],
+  "查看 / 编辑": [
+    "查看 / 编辑",
+    "View / edit"
+  ],
+  "跳回原文所在页": [
+    "跳回原文所在页",
+    "Jump to source page"
+  ],
+  "在 Excalidraw 中编辑": [
+    "在 Excalidraw 中编辑",
+    "Edit in Excalidraw"
+  ],
+  "复制为 Markdown": [
+    "复制为 Markdown",
+    "Copy as Markdown"
+  ],
+  "已复制为 Markdown": [
+    "已复制为 Markdown",
+    "Copied as Markdown"
+  ],
+  "导出 PNG": [
+    "导出 PNG",
+    "Export PNG"
+  ],
+  "钉住跨页常驻": [
+    "钉住跨页常驻",
+    "Pin across pages"
+  ],
+  "取消钉住（仅本页显示）": [
+    "取消钉住（仅本页显示）",
+    "Unpin (source page only)"
+  ],
+  "折叠纸卡": [
+    "折叠纸卡",
+    "Collapse card"
+  ],
+  "展开纸卡": [
+    "展开纸卡",
+    "Expand card"
+  ],
+  "删除纸卡": [
+    "删除纸卡",
+    "Delete card"
+  ],
+  "拖拽调整纸卡大小": [
+    "拖拽调整纸卡大小",
+    "Drag to resize card"
+  ],
+  "时间表": [
+    "时间表",
+    "Timetable"
+  ],
+  "对比表": [
+    "对比表",
+    "Comparison"
+  ],
+  "时间轴": [
+    "时间轴",
+    "Timeline"
+  ],
+  "关系图": [
+    "关系图",
+    "Diagram"
+  ],
+  "要点卡": [
+    "要点卡",
+    "Key points"
+  ],
+  "表格": [
+    "表格",
+    "Table"
+  ],
+  "笔记卡": [
+    "笔记卡",
+    "Note card"
+  ],
+  "Connection interrupted. Please try again.": [
+    "连接已中断，请重试。",
+    "Connection interrupted. Please try again."
+  ],
+  "已开启全书检索扩充": [
+    "已开启全书检索扩充",
+    "Whole-book expansion enabled"
+  ],
+  "默认严格基于划线生成": [
+    "默认严格基于划线生成",
+    "Selection-only by default"
+  ],
+  "例如：以划线为起点，检索全书补全后续相关事件…": [
+    "例如：以划线为起点，检索全书补全后续相关事件…",
+    "e.g., Start from the highlight and search the whole book for later events…"
+  ],
+  "例如：严格基于划线做成包含时间、对象、方式、结果的表格…": [
+    "例如：严格基于划线做成包含时间、对象、方式、结果的表格…",
+    "e.g., Turn only this highlight into a table of year, target, method, and outcome…"
+  ],
+  "允许检索全书扩充内容": [
+    "允许检索全书扩充内容",
+    "Allow searching the whole book to expand"
+  ],
+  "正在整理划线内容…": [
+    "正在整理划线内容…",
+    "Organizing the highlight…"
+  ],
+  "正在绘制四象限矩阵…": [
+    "正在绘制四象限矩阵…",
+    "Drawing quadrant matrix…"
+  ],
+  "正在绘制循环图…": [
+    "正在绘制循环图…",
+    "Drawing cycle diagram…"
+  ],
+  "正在绘制对比柱状图…": [
+    "正在绘制对比柱状图…",
+    "Drawing comparison bar chart…"
+  ],
+  "正在绘制概念交集图…": [
+    "正在绘制概念交集图…",
+    "Drawing Venn diagram…"
+  ],
+  "正在生成 Mermaid 图表…": [
+    "正在生成 Mermaid 图表…",
+    "Generating Mermaid diagram…"
+  ],
+  "正在编排自由图解…": [
+    "正在编排自由图解…",
+    "Composing custom diagram…"
+  ],
+  "四象限": [
+    "四象限",
+    "2x2 Matrix"
+  ],
+  "循环图": [
+    "循环图",
+    "Cycle"
+  ],
+  "柱状图": [
+    "柱状图",
+    "Bar chart"
+  ],
+  "韦恩图": [
+    "韦恩图",
+    "Venn"
+  ],
+  "流程图": [
+    "流程图",
+    "Flowchart"
+  ],
+  "自由图解": [
+    "自由图解",
+    "Free sketch"
+  ],
+  "四象限矩阵": [
+    "四象限矩阵",
+    "Quadrant matrix"
+  ],
+  "对比柱状图": [
+    "对比柱状图",
+    "Bar chart"
+  ],
+  "概念交集图": [
+    "概念交集图",
+    "Venn diagram"
+  ],
+  "Mermaid 图": [
+    "Mermaid 图",
+    "Mermaid diagram"
+  ],
+  "按指令自动判断范围": [
+    "按指令自动判断范围",
+    "Scope inferred from instruction"
+  ],
+  "例如：把这段做成表格；或梳理本章/全书中的完整脉络…": [
+    "例如：把这段做成表格；或梳理本章/全书中的完整脉络…",
+    "e.g., Turn this highlight into a table, or trace the full arc across this chapter / book…"
+  ],
+  "返回画布": [
+    "返回画布",
+    "Back to canvas"
+  ],
+  "上一处引用": [
+    "上一处引用",
+    "Previous citation"
+  ],
+  "下一处引用": [
+    "下一处引用",
+    "Next citation"
+  ],
+  "重新定位该处原文": [
+    "重新定位该处原文",
+    "Re-center this cited passage"
+  ],
+  "结束编辑并留在当前书页": [
+    "结束编辑并留在当前书页",
+    "Close editor and stay on this page"
+  ],
+  "画布有未保存的修改，确定放弃修改并留在当前书页吗？": [
+    "画布有未保存的修改，确定放弃修改并留在当前书页吗？",
+    "You have unsaved canvas changes. Discard them and stay on this page?"
+  ]
 }

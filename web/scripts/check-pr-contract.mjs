@@ -40,10 +40,13 @@ for (const [key, value] of messageEntries) {
 const ALLOWED_TOP_LEVEL = new Set([
   '.gitignore',
   '.github',
+  'CODE_OF_CONDUCT.md',
   'CONTRIBUTING.md',
   'LICENSE',
   'NOTICE',
   'README.md',
+  'README.zh-CN.md',
+  'SECURITY.md',
   'docs',
   'dsh-plugin',
   'shared',
@@ -95,6 +98,7 @@ for (const rel of trackedFiles) {
     if (sub === 'workflows' && parts.length === 3 && ALLOWED_WORKFLOWS.has(parts[2])) continue
     if (sub === 'open-source') continue
     if (rel === '.github/PULL_REQUEST_TEMPLATE.md') continue
+    if (sub === 'ISSUE_TEMPLATE' && parts.length === 3 && /\.(?:ya?ml)$/i.test(parts[2])) continue
     problems.push(`disallowed .github path: ${rel}`)
   }
 }
