@@ -81,6 +81,12 @@ export const Icon = {
       <path d="M5 12h14" />
     </I>
   ),
+  eyeOff: (p: { size?: number }) => (
+    <I {...p}>
+      <path d="M3 3l18 18M10 5.2A10 10 0 0 1 12 5c6.5 0 10 7 10 7s-.9 1.8-2.6 3.6M6.3 6.3C3.5 8.3 2 12 2 12s3.5 7 10 7c2.2 0 4.1-.8 5.7-1.7" />
+      <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />
+    </I>
+  ),
   fit: (p: { size?: number }) => (
     <I {...p}>
       <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />

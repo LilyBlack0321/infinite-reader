@@ -144,7 +144,7 @@ async function preparePdfBook(
 
 export async function prepareBook(
   data: Blob | ArrayBuffer,
-  cfg: LayoutConfig = DEFAULT_LAYOUT,
+  cfg: LayoutConfig = { ...DEFAULT_LAYOUT, ...loadPrefs().desktopText },
   onProgress?: (p: number, label: string) => void,
   opts: PrepareBookOptions = {},
 ): Promise<Prepared> {

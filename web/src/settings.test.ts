@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { DESK_IDS, deskIdOf, deskSurface, loadPrefs, savePrefs, screenAwakeMinutesOf } from './settings.ts'
+import { DEFAULT_WHEEL_MODE, DESK_IDS, DESKTOP_TEXT, PHONE_TEXT, deskIdOf, deskSurface, loadPrefs, savePrefs, screenAwakeMinutesOf } from './settings.ts'
 
 test('desk surfaces preserve saved IDs and fall back to limestone (stone)', () => {
   assert.deepEqual(DESK_IDS, ['walnut', 'ash', 'ink', 'baize', 'stone'])
@@ -44,6 +44,14 @@ test('legacy preferences gain ivory endpapers and appearance choices persist ind
   assert.equal(saved.endpaper, 'slate')
   assert.equal(saved.screenAwakeMinutes, 30)
   assert.equal(saved.showSpineDouban, true)
+  assert.deepEqual(saved.desktopText, DESKTOP_TEXT)
+  assert.deepEqual(saved.phoneText, PHONE_TEXT)
+  assert.equal(saved.wheelMode, DEFAULT_WHEEL_MODE)
+  assert.equal(saved.rememberBookView, false)
+  values.set(key, JSON.stringify({ ...loadPrefs(), rememberBookView: 'false' }))
+  assert.equal(loadPrefs().rememberBookView, false)
+  savePrefs({ rememberBookView: true })
+  assert.equal(loadPrefs().rememberBookView, true)
   savePrefs({ showSpineDouban: false })
   assert.equal(loadPrefs().showSpineDouban, false)
   savePrefs({ screenAwakeMinutes: 10 })
@@ -77,4 +85,14 @@ test('legacy preferences gain ivory endpapers and appearance choices persist ind
   values.set(key, JSON.stringify({ ...loadPrefs(), quoteFont: 'invalid', readerFont: 'missing-font' }))
   assert.equal(loadPrefs().quoteFont, 'wenkai')
   assert.equal(loadPrefs().readerFont, 'wenkai')
+  values.set('ir:phone-font-size', '25')
+  values.set(key, JSON.stringify({ desktopText: { fontSize: 99, lineHeight: 'bad', paragraphGap: -3 }, wheelMode: 'invalid' }))
+  assert.deepEqual(loadPrefs().desktopText, { fontSize: 40, lineHeight: 1.5, paragraphGap: 0 })
+  assert.equal(loadPrefs().wheelMode, DEFAULT_WHEEL_MODE)
+  savePrefs({ wheelMode: 'turn', desktopText: { fontSize: 26, lineHeight: 1.7, paragraphGap: 6 } })
+  assert.equal(loadPrefs().phoneText.fontSize, 25)
+  savePrefs({ phoneText: { ...PHONE_TEXT, fontSize: 18 } })
+  assert.deepEqual(loadPrefs().desktopText, { fontSize: 26, lineHeight: 1.7, paragraphGap: 6 })
+  assert.equal(loadPrefs().phoneText.fontSize, 18)
+  assert.equal(loadPrefs().wheelMode, 'turn')
 })

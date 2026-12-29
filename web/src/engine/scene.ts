@@ -6,15 +6,16 @@ import {
   physicalTurnedToLogical,
 } from '../../../shared/pdfLayout.ts'
 import type { TextAtlasPlace, TextAtlasResult } from '../../../shared/textAtlas'
-import type { Chapter, Footnote } from '../book/types'
+import type { Chapter, DesktopView, Footnote } from '../book/types'
 import { projectAnnotationsForOriginal } from '../book/pdf/annotationBridge'
 import type { PdfBookSession } from '../book/pdf/session'
 import type { PdfPageLink } from '../book/pdf/textNormalize'
 import { resolveBookPlaceMarks, touchedPlacePages, type PlaceHighlight } from '../book/placeHighlights'
-import { readerWheelIntent, type WebKitGesture } from './viewGestures'
+import { readerWheelIntent, restoredBookView, WheelPageGesture, type WebKitGesture } from './viewGestures'
 import {
   DEFAULT_ENDPAPER, TILT_DEFAULT, TILT_MAX, TILT_MIN, TILT_PRESETS, deskSurface,
-  loadPrefs, pageColorOf, savePrefs, type DeskId, type EndpaperId, type PageColorId,
+  loadPrefs, pageColorOf, savePrefs, textLayoutOf,
+  type DeskId, type EndpaperId, type PageColorId, type TextLayout, type WheelMode,
 } from '../settings'
 import * as THREE from 'three'
 import { READER_FOV as FOV, updateReaderCamera } from './readerCamera'
@@ -64,6 +65,7 @@ import { CrossPageSelection } from './crossPageSelection'
 import { canPageFrom, pageKeyDirection } from './readerKeyboard'
 
 export interface LoadedBook {
+  viewMemory?: { read(): DesktopView | undefined; save(view: DesktopView): void }
   /** Desktop pagination keeps the existing cloud lastLeaf format device-independent. */
   progressPag?: Paginated
   id: string
@@ -164,7 +166,12 @@ interface DragState {
 
 export class ReaderScene {
   readonly phone = isPhoneBrowser()
-  phoneFontSize = (() => { try { return clamp(Number(localStorage.getItem('ir:phone-font-size')) || 20, 16, 28) } catch { return 20 } })()
+  textLayout = loadPrefs()[this.phone ? 'phoneText' : 'desktopText']
+  wheelMode = loadPrefs().wheelMode
+  rememberBookView = !this.phone && loadPrefs().rememberBookView
+  private viewPending = false
+  private wheelPages = new WheelPageGesture()
+  private reflowAnchor: Pick<Locator, 'chapter' | 'start'> | null = null
   private sizeObserver: ResizeObserver
   private phoneGestures: PhoneGestures
   readonly renderer: THREE.WebGLRenderer
@@ -235,6 +242,7 @@ export class ReaderScene {
     focus: false,
   }
   private fitDist = 40
+  private beforeCover: DesktopView | null = null
   private raf = 0
   private last = 0
   private needsRender = true
@@ -432,6 +440,7 @@ export class ReaderScene {
     window.addEventListener('resize', this.onViewportResize, { signal })
     window.addEventListener('orientationchange', this.onViewportResize, { signal })
     window.addEventListener('pageshow', this.onViewportResize, { signal })
+    window.addEventListener('pagehide', this.flushBookView, { signal })
     window.visualViewport?.addEventListener('resize', this.onViewportResize, { signal })
     window.addEventListener('mousedown', this.onMouseDown, { capture: true, signal })
     window.addEventListener('mouseup', this.onMouseUp, { capture: true, signal })
@@ -476,29 +485,45 @@ export class ReaderScene {
     this.camera.updateProjectionMatrix()
     this.computeFit()
     this.needsRender = true
-    if (this.phone && this.loaded && (changed || this.viewportNeedsReflow)) this.hooks.onViewportChange?.()
+    if (this.loaded && ((this.phone && changed) || this.viewportNeedsReflow)) this.hooks.onViewportChange?.()
   }
 
   get viewportNeedsReflow() {
     const pag = this.loaded?.pag
     const config = pag?.config
-    if (!this.phone || !config || pag?.fixedLayout) return false
+    if (!config || pag?.fixedLayout) return false
     const expected = this.readingLayout(config)
-    return (['pageW', 'pageH', 'marginTop', 'marginBottom', 'marginInner', 'marginOuter', 'fontSize'] as const)
+    return (['pageW', 'pageH', 'marginTop', 'marginBottom', 'marginInner', 'marginOuter', 'fontSize', 'lineHeight', 'paragraphGap'] as const)
       .some(key => expected[key] !== config[key])
   }
 
   readingLayout(base: LayoutConfig) {
-    if (!this.phone) return base
+    if (!this.phone) return { ...base, ...this.textLayout }
     const css = getComputedStyle(this.el)
     const inset = (edge: string) => parseFloat(css.getPropertyValue(`--safe-${edge}`)) || 0
-    return { ...phoneLayout(base, this.w, this.h, inset('top'), inset('bottom'), inset('left'), inset('right')), fontSize: this.phoneFontSize }
+    return { ...phoneLayout(base, this.w, this.h, inset('top'), inset('bottom'), inset('left'), inset('right')), ...this.textLayout }
   }
 
-  setPhoneFontSize(size: number) {
-    this.phoneFontSize = clamp(size, 16, 28)
-    try { localStorage.setItem('ir:phone-font-size', String(this.phoneFontSize)) } catch { /* Storage may be disabled. */ }
+  setTextLayout(layout: TextLayout) {
+    this.textLayout = textLayoutOf(layout, this.phone)
+    savePrefs(this.phone ? { phoneText: this.textLayout } : { desktopText: this.textLayout })
     this.hooks.onViewportChange?.()
+  }
+
+  setWheelMode(mode: WheelMode) {
+    this.wheelMode = mode
+    this.wheelPages = new WheelPageGesture()
+    savePrefs({ wheelMode: mode })
+  }
+
+  setRememberBookView(enabled: boolean) {
+    if (this.phone) return
+    this.rememberBookView = enabled
+    savePrefs({ rememberBookView: enabled })
+    // Capture a view adjusted before opening the menu. Turning memory off
+    // leaves this session's camera where it is.
+    this.viewPending = enabled && (this.isOpen || !!this.beforeCover)
+    this.flushBookView()
   }
 
   /** Preserve the desktop cloud progress contract when phone pages have different dimensions. */
@@ -540,6 +565,11 @@ export class ReaderScene {
   /* ------------------------------- book ------------------------------- */
 
   clearBook(retireBook?: (book: BookModel) => void) {
+    if (!retireBook) {
+      this.flushBookView()
+      this.beforeCover = null
+    }
+    this.reflowAnchor = null
     this.phoneGestures.cancel(true)
     this.cancelKeyTurns()
     this.crossSelection?.dispose()
@@ -613,6 +643,10 @@ export class ReaderScene {
       throw error
     }
     // Keep the old spread intact until its replacement has real page textures.
+    // PDF presentation changes reuse this book's storage and live view.
+    const sameBook = this.loaded?.id === b.id
+    if (sameBook) b.viewMemory ??= this.loaded?.viewMemory
+    const previousView = !retireBook && sameBook && this.rememberBookView ? this.bookView() : undefined
     this.clearBook(retireBook)
     this.phoneZoom = 1
     this.phonePanX = 0
@@ -751,7 +785,15 @@ export class ReaderScene {
     this.syncCanvasCards()
     this.syncBookmark(true)
     this.computeFit()
-    this.frameBook(false)
+    if (!retireBook) {
+      const saved = this.rememberBookView && open
+        ? restoredBookView(previousView ?? b.viewMemory?.read(), this.book,
+            2 * this.fitDist * Math.tan(FOV * Math.PI / 360), this.camera.aspect)
+        : undefined
+      this.frameBook(false, open, saved)
+      this.hooks.onZoom(this.view.zoom)
+      if (saved) this.tex.setZoom?.(saved.zoom, Object.values(this.visiblePages).filter(p => p >= 0))
+    }
     this.needsRender = true
     // A load/font request can finish after the viewport that started it has changed.
     this.resize()
@@ -761,11 +803,18 @@ export class ReaderScene {
   reflow(pag: Paginated, noteId?: string) {
     if (!this.loaded) return
     const loaded = this.loaded
-    const target = reflowTarget(loaded.pag, pag, [this.visiblePages.left, this.visiblePages.right], noteId)
+    const visible = [this.visiblePages.left, this.visiblePages.right]
+    // Repeated slider changes must not walk backward to the start of each new spread.
+    const first = visible.map(i => loaded.pag.pages[i]).find(p => p && !p.special && !p.blank)
+    let anchor = this.reflowAnchor
+    if (noteId || !first || !first.lines.some(l => l.words.some(w => w.s >= 0))) anchor = null
+    else if (!anchor || !visible.includes(loaded.pag.pageForOffset(anchor.chapter, anchor.start))) {
+      anchor = { chapter: first.chapter, start: first.start }
+    }
+    const target = anchor ? pag.pageForOffset(anchor.chapter, anchor.start) : reflowTarget(loaded.pag, pag, visible, noteId)
     // An outside press can both finish editing and begin a page/desk drag while
     // pagination runs. End that gesture before replacing the model it belongs to.
     this.onDragInterrupted()
-    const view = { ...this.view }
     const open = this.isOpen
     const suspended = this.interactionSuspended
     let retired: BookModel | undefined
@@ -773,10 +822,10 @@ export class ReaderScene {
       // Disposing every old paper material first evicts its shared GPU programs.
       // Keep them alive through the replacement's first render to avoid recompilation.
       this.loadBook({ ...loaded, pag, turned: this.pageToLeafTurned(target) }, open, true, book => { retired = book })
+      this.reflowAnchor = anchor
       // A picture/map modal may open while its outside click finishes note editing.
       // Rebuilding the book must not revoke the modal's ownership of reader input.
       if (suspended) this.suspendInteraction(true)
-      Object.assign(this.view, view)
       this.renderNow()
     } finally { retired?.dispose() }
   }
@@ -1776,23 +1825,47 @@ export class ReaderScene {
 
   /* ------------------------------ camera ------------------------------ */
 
-  private frameBook(animate: boolean, open = this.book?.isOpen ?? true) {
-    const z = open ? 0.9 : 0.9
-    this.view.tzoom = z
-    this.view.focus = false
-    this.view.tx = 0
-    this.view.ty = 0
-    if (!animate) {
-      this.view.zoom = z
-      this.view.x = 0
-      this.view.y = 0
+  private bookView(): DesktopView {
+    if (this.beforeCover) return this.beforeCover
+    const v = this.view
+    // During a wheel animation the focus point on the desk stays fixed.
+    // Resolve the target even when exiting before the last animation frame.
+    if (v.focus && Math.abs(v.zoom - v.tzoom) > 0.0004) {
+      const point = this.unproject(v.fx, v.fy, 0)
+      const k = 1 - v.zoom / v.tzoom
+      return { x: v.x + (point.x - v.x) * k, y: v.y + (point.y - v.y) * k, zoom: v.tzoom }
     }
+    return { x: v.tx, y: v.ty, zoom: v.tzoom }
+  }
+
+  private markBookView() {
+    if (this.rememberBookView && this.isOpen) this.viewPending = true
+  }
+
+  private flushBookView = () => {
+    if (!this.viewPending) return
+    this.viewPending = false
+    this.loaded?.viewMemory?.save(this.bookView())
+  }
+
+  private frameBook(animate: boolean, open = this.book?.isOpen ?? true, saved?: DesktopView) {
+    if (animate && !open && this.rememberBookView && !this.beforeCover) {
+      this.beforeCover = this.bookView()
+    }
+    const { x, y, zoom } = saved ?? (open ? this.beforeCover : null) ?? { x: 0, y: 0, zoom: 0.9 }
+    if (open) this.beforeCover = null
+    this.view.focus = false
+    this.view.tzoom = zoom
+    this.view.tx = x
+    this.view.ty = y
+    if (!animate) Object.assign(this.view, { x, y, zoom })
     this.view.vx = this.view.vy = 0
     this.needsRender = true
   }
 
   zoomBy(f: number) {
     if (this.phone) return
+    this.markBookView()
     this.view.tzoom = clamp(this.view.tzoom * f, 0.12, 7)
     this.view.focus = false
     this.needsRender = true
@@ -1878,11 +1951,13 @@ export class ReaderScene {
 
   resetView() {
     this.frameBook(true)
+    this.markBookView()
   }
 
   /** frame one page (side) for comfortable reading */
   focusPage(side: 1 | -1 | 0) {
     if (this.phone) return
+    this.markBookView()
     this.view.focus = false
     if (side === 0) {
       this.frameBook(true)
@@ -2329,6 +2404,7 @@ export class ReaderScene {
     }
     if (d.kind === 'pan') {
       if (!d.moved) return
+      this.markBookView()
       const r = this.el.getBoundingClientRect()
       const anchor = this.panAnchor
       if (anchor) {
@@ -2599,8 +2675,10 @@ export class ReaderScene {
   }
 
   private onVisibility = () => {
-    if (document.visibilityState === 'hidden') this.onDragInterrupted()
-    else this.onViewportResize()
+    if (document.visibilityState === 'hidden') {
+      this.onDragInterrupted()
+      this.flushBookView()
+    } else this.onViewportResize()
   }
 
   private onDeskClick(e: PointerEvent) {
@@ -2711,6 +2789,7 @@ export class ReaderScene {
   }
 
   private setZoomAt(z: number, cx: number, cy: number, immediate = false) {
+    this.markBookView()
     const r = this.el.getBoundingClientRect()
     const px = cx - r.left
     const py = cy - r.top
@@ -2722,6 +2801,7 @@ export class ReaderScene {
     if (immediate) {
       const before = this.unproject(px, py, 0)
       this.view.zoom = z
+      this.hooks.onZoom(z)
       const after = this.unproject(px, py, 0)
       this.view.x += before.x - after.x
       this.view.y += before.y - after.y
@@ -2740,10 +2820,15 @@ export class ReaderScene {
     if (d && d.kind !== 'pan') return
     // Some WebKit versions emit both streams for one pinch. The gesture scale owns it.
     if (this.nativeGesture) return
-    const intent = readerWheelIntent(e, this.el)
-    if (intent.kind === 'zoom') {
+    const intent = readerWheelIntent(e, this.el, navigator.platform, this.wheelMode)
+    if (intent.kind === 'turn') {
+      if (d || this.mouseDown || this.crossSelection?.ownsSelection) return
+      const direction = this.wheelPages.push(e)
+      if (direction) this.turn(direction)
+    } else if (intent.kind === 'zoom') {
       if (intent.factor !== 1) this.setZoomAt(this.view.tzoom * intent.factor, e.clientX, e.clientY)
     } else if (!d && (intent.x || intent.y)) {
+      this.markBookView()
       const cx = this.w / 2, cy = this.h / 2
       const a = this.unproject(cx, cy, 0)
       const b = this.unproject(cx + intent.x, cy + intent.y, 0)
@@ -3119,6 +3204,9 @@ export class ReaderScene {
       v.x += (v.tx - v.x) * k
       v.y += (v.ty - v.y) * k
       active = true
+    } else if (this.viewPending && !this.drag && !this.nativeGesture && Math.abs(v.vx) <= .001 && Math.abs(v.vy) <= .001) {
+      // One write after the gesture settles. Page turns do not mark the view.
+      this.flushBookView()
     }
 
     if (this.flutter) {

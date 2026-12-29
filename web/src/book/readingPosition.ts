@@ -1,4 +1,10 @@
-import type { Paginated } from './layout'
+import type { LayoutConfig, Paginated } from './layout'
+import type { DesktopView } from './types'
+
+export function textLayoutKey({ fontSize, lineHeight, paragraphGap, pageH }: LayoutConfig) {
+  const key = [fontSize, lineHeight, paragraphGap ?? 0].join('/')
+  return pageH === 920 ? key : key + '/' + pageH
+}
 
 export interface ReadingPosition { leaf: number; chapter: number; start: number; title?: boolean }
 
@@ -13,3 +19,17 @@ export function restoreReadingPosition(value: unknown, leaf: number, pag: Pagina
 }
 
 export function phonePositionKey(scope: string, book: string) { return `ir:phone-position:${scope}:${book}` }
+export function desktopPositionKey(scope: string, book: string) { return `ir:desktop-position:${scope}:${book}` }
+export function desktopViewKey(scope: string, book: string) { return `ir:desktop-view:${scope}:${book}` }
+
+export function desktopViewOf(value: unknown): DesktopView | undefined {
+  if (!value || typeof value !== 'object') return
+  const { x, y, zoom } = value as DesktopView
+  if (![x, y, zoom].every(Number.isFinite) || zoom < 0.12 || zoom > 7) return
+  return { x, y, zoom }
+}
+
+export function readDesktopView(scope: string, book: string) {
+  try { return desktopViewOf(JSON.parse(localStorage.getItem(desktopViewKey(scope, book)) ?? 'null')) }
+  catch { return undefined }
+}

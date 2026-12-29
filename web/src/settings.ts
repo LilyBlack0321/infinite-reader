@@ -134,7 +134,40 @@ export function screenAwakeMinutesOf(value: unknown): ScreenAwakeMinutes {
   return SCREEN_AWAKE_OPTIONS.find((option) => option.id === value)?.id ?? DEFAULT_SCREEN_AWAKE_MINUTES
 }
 
+export type WheelMode = 'zoom' | 'turn' | 'pan'
+export const DEFAULT_WHEEL_MODE: WheelMode = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform) ? 'pan' : 'zoom'
+
+export interface TextLayout {
+  fontSize: number
+  lineHeight: number
+  paragraphGap: number
+}
+export const DESKTOP_TEXT: TextLayout = { fontSize: 22, lineHeight: 1.5, paragraphGap: 0 }
+export const PHONE_TEXT: TextLayout = { fontSize: 20, lineHeight: 1.8, paragraphGap: 0 }
+export function textLimits(phone: boolean) {
+  return {
+    fontSize: { min: phone ? 16 : 14, max: phone ? 28 : 40, step: 1 },
+    lineHeight: { min: 1.2, max: 2.4, step: 0.1 },
+    paragraphGap: { min: 0, max: 32, step: 1 },
+  }
+}
+export function textLayoutOf(value: Partial<TextLayout> | undefined, phone: boolean): TextLayout {
+  const defaults = phone ? PHONE_TEXT : DESKTOP_TEXT
+  const limits = textLimits(phone)
+  const read = (key: keyof TextLayout) => {
+    const n = value?.[key]
+    const { min, max, step } = limits[key]
+    if (typeof n !== 'number' || !Number.isFinite(n)) return defaults[key]
+    return Math.max(min, Math.min(max, Number((Math.round(n / step) * step).toFixed(1))))
+  }
+  return { fontSize: read('fontSize'), lineHeight: read('lineHeight'), paragraphGap: read('paragraphGap') }
+}
+
 export interface Prefs {
+  desktopText: TextLayout
+  phoneText: TextLayout
+  wheelMode: WheelMode
+  rememberBookView: boolean
   readerFont: ReaderFontId
   quoteFont: QuoteFontId
   /** camera pitch in radians: 0 = looking straight down, larger = more oblique */
@@ -165,6 +198,10 @@ export const TILT_PRESETS = [
 ] as const
 
 const defaults: Prefs = {
+  desktopText: DESKTOP_TEXT,
+  phoneText: PHONE_TEXT,
+  wheelMode: DEFAULT_WHEEL_MODE,
+  rememberBookView: false,
   readerFont: DEFAULT_READER_FONT,
   quoteFont: DEFAULT_QUOTE_FONT,
   tilt: TILT_DEFAULT,
@@ -180,10 +217,14 @@ const defaults: Prefs = {
 export function loadPrefs(): Prefs {
   try {
     const raw = localStorage.getItem(KEY)
-    if (!raw) return { ...defaults }
-    const p = JSON.parse(raw) as Partial<Prefs>
+    const p = (raw ? JSON.parse(raw) : {}) as Partial<Prefs>
+    const legacySize = !p.phoneText && Number(localStorage.getItem('ir:phone-font-size'))
     const tilt = typeof p.tilt === 'number' && isFinite(p.tilt) ? Math.min(TILT_MAX, Math.max(TILT_MIN, p.tilt)) : defaults.tilt
     return {
+      desktopText: textLayoutOf(p.desktopText, false),
+      phoneText: textLayoutOf(p.phoneText ?? (legacySize ? { fontSize: legacySize } : undefined), true),
+      wheelMode: p.wheelMode === 'turn' || p.wheelMode === 'zoom' ? p.wheelMode : DEFAULT_WHEEL_MODE,
+      rememberBookView: p.rememberBookView === true,
       readerFont: readerFontIdOf(p.readerFont),
       quoteFont: quoteFontIdOf(p.quoteFont),
       tilt,

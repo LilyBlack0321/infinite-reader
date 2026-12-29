@@ -90,7 +90,8 @@ export function DeskView({ recentTextMaps, excludedPlaceIds, atlasDockRef, canva
       onReaderTap() {
         st().finishNoteEditing(false)
         st().setPopover(null)
-        useReader.setState({ phoneControls: !st().phoneControls })
+        if (st().immersive) st().setImmersive(false)
+        else useReader.setState({ phoneControls: !st().phoneControls })
       },
       onViewportChange() {
         resizePending = true
@@ -105,6 +106,7 @@ export function DeskView({ recentTextMaps, excludedPlaceIds, atlasDockRef, canva
       onTextPlaceClick(place) {
         st().finishNoteEditing(false)
         st().setPopover(null)
+        if (st().immersive) st().setImmersive(false)
         localDockRef.current?.focusTextPlace(place)
       },
       onFootnoteClick(note, anchor) {

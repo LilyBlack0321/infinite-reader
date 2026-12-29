@@ -4,19 +4,20 @@ import { DESK_SURFACES, ENDPAPER_SURFACES } from '../settings'
 import { useReader } from '../store/useReader'
 import { PageColorOptions } from './PageColorOptions'
 import { FontOptions } from './FontOptions'
+import { TypesettingOptions, WheelOptions } from './ReadingOptions'
 import { ScreenAwakeOptions } from './ScreenAwakeOptions'
 import { SurfaceOptions } from './SurfaceOptions'
 import { Icon } from './icons'
 
 export function AppearanceControl({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
-  const { desk, setDesk, endpaper, setEndpaper } = useReader()
+  const { desk, setDesk, endpaper, setEndpaper, scene } = useReader()
   const root = useRef<HTMLDivElement>(null)
   const toggle = useRef<HTMLButtonElement>(null)
   const id = useId()
 
   useEffect(() => {
     if (!open) return
-    root.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus({ preventScroll: true })
+    root.current?.querySelector<HTMLButtonElement>('[role="radio"][aria-checked="true"]')?.focus({ preventScroll: true })
     const away = (event: PointerEvent) => {
       if (event.target instanceof Node && !root.current?.contains(event.target)) onOpenChange(false)
     }
@@ -36,6 +37,8 @@ export function AppearanceControl({ open, onOpenChange }: { open: boolean; onOpe
         <button type="button" className="ib sm" aria-label={t('Close')} title={t('Close')}
           onClick={() => { onOpenChange(false); toggle.current?.focus({ preventScroll: true }) }}><Icon.close size={15} /></button>
       </div>
+      {scene && <TypesettingOptions scene={scene} />}
+      {scene && <WheelOptions scene={scene} />}
       <SurfaceOptions label={t('Desk')} value={desk} items={DESK_SURFACES} onChange={setDesk} />
       <SurfaceOptions label={t('Endpaper')} value={endpaper} items={ENDPAPER_SURFACES} onChange={setEndpaper} />
       <PageColorOptions />

@@ -62,6 +62,7 @@ export default function ReaderWorkspace() {
   const panel = useReader(s => s.panel)
   const session = useReader(s => s.session)
   const current = useReader(s => s.current)
+  const immersive = useReader(s => s.immersive)
   const loading = useReader(s => s.loading)
   const showLogin = useReader(s => s.showLogin)
   const screenAwakeMinutes = useReader(s => s.screenAwakeMinutes)
@@ -482,11 +483,13 @@ export default function ReaderWorkspace() {
         void canvasApi.patch(current.meta.id, id, { side, offsetX, offsetY, rotation }).catch(() => undefined)
       },
       onEdit(id) {
+        if (useReader.getState().immersive) useReader.getState().setImmersive(false)
         setEditingCanvasId(id)
       },
       onCommand(id) {
         const item = canvasItems.find((x) => x.id === id)
         if (!item) return
+        if (useReader.getState().immersive) useReader.getState().setImmersive(false)
         const rect = scene?.canvasCardScreenRect(id) ?? new DOMRect(window.innerWidth / 2, window.innerHeight / 2, 1, 1)
         setCommandTarget({
           owner,
@@ -556,7 +559,7 @@ export default function ReaderWorkspace() {
     <DeskView excludedPlaceIds={excludedPlaceIds} recentTextMaps={savedTextMap?.owner === owner ? savedTextMap.results : undefined}
       atlasDockRef={atlasDock} canvasHandlersRef={canvasHandlersRef} onPlaceDeleted={placeDeleted} />
     <PdfScanNotice />
-    <PhoneBookmark />
+    {!immersive && <PhoneBookmark />}
     <Toolbar />
     {panel === 'library' && <LibraryDrawer />}
     {panel === 'toc' && (
@@ -609,7 +612,7 @@ export default function ReaderWorkspace() {
         />
       </Suspense>
     )}
-    {scene?.phone && mobileSheetOpen && canvasItems.length > 0 && (
+    {!immersive && scene?.phone && mobileSheetOpen && canvasItems.length > 0 && (
       <div className="canvas-mobile-sheet" data-ui>
         <div className="canvas-command-head">
           <strong>{t('画布纸卡')} ({canvasItems.length})</strong>
@@ -641,6 +644,7 @@ export default function ReaderWorkspace() {
           const currentList = previous?.owner === owner ? previous.results : []
           return { owner, results: [...currentList.filter(r => (r.cacheId ?? r.map?.id) !== id), stored] }
         })
+        if (present && immersive) useReader.getState().setImmersive(false)
         return present && !!atlasDock.current?.presentTextResult(stored)
       }} onClose={() => setTextMap(null)} />}
     <NoteEditor />

@@ -93,6 +93,7 @@ try {
   await reveal(); await page.click('[aria-label="Reading appearance"]'); await page.waitForSelector('.appearance-pop')
   check(await page.$$eval('.appearance-pop .appearance-section', sections => sections.length >= 4), 'dock includes the standard appearance controls')
   await page.evaluate(() => document.activeElement.blur()); await page.mouse.move(100, 100); await sleep(4400)
+  check(await page.$$eval('.appearance-pop .appearance-section', sections => sections.some(s => s.classList.contains('type-options')) && sections.some(s => s.classList.contains('wheel-options'))), 'dock appearance includes typography and wheel controls')
   check(await expanded() && !!await page.$('.appearance-pop'), 'open appearance menu prevents idle hiding without hover or focus')
   await page.click('.appearance-pop [role="radiogroup"][aria-label="Desk"] [aria-label="Linen"]')
   await page.waitForFunction(() => window.__store.getState().desk === 'ash')
