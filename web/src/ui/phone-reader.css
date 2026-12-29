@@ -202,12 +202,56 @@
     height: calc(100dvh - max(12px, env(safe-area-inset-top)) - max(12px, env(safe-area-inset-bottom)));
   }
 }
-.app[data-phone-reading] .pop { max-width: calc(100vw - 20px); flex-wrap: wrap; gap: 6px; background: #f5f3ebf5; }
-.app[data-phone-reading] .pop::after { background: #f5f3eb; }
-.app[data-phone-reading] .pop .askbtn { white-space: nowrap; }
-.app[data-phone-reading] .pop .seg { background: #29362f0c; }
-.app[data-phone-reading] .pop .seg button.on { background: #516d5920; }
-.app[data-phone-reading] .pop .sw { width: 26px; height: 26px; }
+.app[data-phone-reading] .pop:not(.canvas-command-pop) {
+  background: #f7f3ebee; border-color: rgba(68, 52, 34, 0.14);
+  box-shadow: 0 12px 32px -10px rgba(42, 30, 16, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+.app[data-phone-reading] .pop:not(.canvas-command-pop)::after { background: #f7f3ebee; border-right-color: rgba(68, 52, 34, 0.14); border-bottom-color: rgba(68, 52, 34, 0.14); }
+.app[data-phone-reading] .pop:not(.canvas-command-pop) .ib { height: 34px; color: #3d3328; }
+.app[data-phone-reading] .pop:not(.canvas-command-pop) .ib:active:not(:disabled) { background: rgba(68, 52, 34, 0.12); color: #241c13; }
+.app[data-phone-reading] .pop:not(.canvas-command-pop) .ib.on { background: rgba(169, 111, 58, 0.16); color: #7a4c1d; }
+.app[data-phone-reading] .pop:not(.canvas-command-pop) .ib.danger:active:not(:disabled) { color: #a93f32; background: rgba(177, 74, 58, 0.14); }
+.app[data-phone-reading] .pop:not(.canvas-command-pop) .mark-mindmap.is-ready {
+  color: #3f6239; background: rgba(81, 109, 89, 0.14); box-shadow: inset 0 0 0 1px rgba(81, 109, 89, 0.34);
+}
+.app[data-phone-reading] .pop:not(.canvas-command-pop) .toc-mindmap-check { box-shadow: 0 0 0 2px #f7f3eb; }
+.app[data-phone-reading] .pop:not(.canvas-command-pop) .sep { background: rgba(68, 52, 34, 0.14); }
+.app[data-phone-reading] .pop:not(.canvas-command-pop) .notebtn {
+  height: 34px; color: #3a3026; background: rgba(68, 52, 34, 0.07); border-color: rgba(68, 52, 34, 0.18);
+}
+.app[data-phone-reading] .pop:not(.canvas-command-pop) .notebtn:active {
+  background: rgba(68, 52, 34, 0.14); border-color: rgba(68, 52, 34, 0.3); color: #241c13;
+}
+.app[data-phone-reading] .pop:not(.canvas-command-pop) .notebtn.has-note {
+  color: #6c451d; background: rgba(169, 111, 58, 0.11); border-color: rgba(145, 95, 45, 0.32);
+}
+.app[data-phone-reading] .pop:not(.canvas-command-pop) .notebtn.has-note:active {
+  color: #503112; background: rgba(169, 111, 58, 0.2); border-color: rgba(145, 95, 45, 0.48);
+}
+.app[data-phone-reading] .pop:not(.canvas-command-pop) .notebtn .note-dot { background: #c5842a; }
+.app[data-phone-reading] .pop:not(.canvas-command-pop) .askbtn,
+.app[data-phone-reading] .pop:not(.canvas-command-pop) .canvasbtn {
+  height: 34px; white-space: nowrap; color: #6c451d; background: rgba(169, 111, 58, 0.11); border-color: rgba(145, 95, 45, 0.28);
+}
+.app[data-phone-reading] .pop:not(.canvas-command-pop) .askbtn:active,
+.app[data-phone-reading] .pop:not(.canvas-command-pop) .canvasbtn:active {
+  background: rgba(169, 111, 58, 0.2); border-color: rgba(145, 95, 45, 0.48); color: #503112;
+}
+.app[data-phone-reading] .pop:not(.canvas-command-pop) .seg { height: 34px; background: #29362f0d; border-color: #29362f12; }
+.app[data-phone-reading] .pop:not(.canvas-command-pop) .seg button { height: 28px; color: #5b5145; }
+.app[data-phone-reading] .pop:not(.canvas-command-pop) .seg button.on { background: #516d5920; color: #241c13; }
+.app[data-phone-reading] .pop:not(.canvas-command-pop) .sw { width: 22px; height: 22px; }
+.app[data-phone-reading] .pop:not(.canvas-command-pop) .sw::before { content: ''; position: absolute; inset: -6px -3px; }
+.app[data-phone-reading] .pop:not(.canvas-command-pop) .sw.on { box-shadow: 0 0 0 2px #f7f3eb, 0 0 0 3.5px rgba(56, 44, 30, 0.72); }
+@media (hover: hover) {
+  .app[data-phone-reading] .pop:not(.canvas-command-pop) .ib:hover:not(:disabled) { background: rgba(68, 52, 34, 0.08); color: #241c13; }
+  .app[data-phone-reading] .pop:not(.canvas-command-pop) .ib.danger:hover:not(:disabled) { color: #a93f32; background: rgba(177, 74, 58, 0.12); }
+  .app[data-phone-reading] .pop:not(.canvas-command-pop) .notebtn:hover { background: rgba(68, 52, 34, 0.12); border-color: rgba(68, 52, 34, 0.28); color: #241c13; }
+  .app[data-phone-reading] .pop:not(.canvas-command-pop) .notebtn.has-note:hover { color: #503112; background: rgba(169, 111, 58, 0.18); border-color: rgba(145, 95, 45, 0.45); }
+  .app[data-phone-reading] .pop:not(.canvas-command-pop) .askbtn:hover,
+  .app[data-phone-reading] .pop:not(.canvas-command-pop) .canvasbtn:hover { background: rgba(169, 111, 58, 0.18); border-color: rgba(145, 95, 45, 0.42); color: #503112; }
+  .app[data-phone-reading] .pop:not(.canvas-command-pop) .seg button:hover { color: #241c13; }
+}
 @media (prefers-reduced-motion: reduce) { .phone-top, .phone-bottom, .app[data-phone-reading] .agent-launcher { transition: none; } }
 .phone-bookmark-layer { position: fixed; inset: 0; pointer-events: none; z-index: 18; }
 .phone-bookmark-peek {

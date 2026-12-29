@@ -26,7 +26,7 @@ canvas.use("*", requireAuth);
 
 const idField = z.string().min(4).max(64).regex(/^[A-Za-z0-9_-]+$/);
 const num = z.number().finite().min(-1000).max(1000);
-const cardKindSchema = z.enum(["table", "timeline", "diagram", "freeform"]);
+const cardKindSchema = z.enum(["table", "timeline", "diagram", "freeform", "matrix", "cycle", "bar_chart", "venn", "mermaid", "scene"]);
 const sideSchema = z.enum(["left", "right", "free"]);
 
 const anchorSchema = z.object({
@@ -85,6 +85,7 @@ const runSchema = z.object({
   operationId: z.string().regex(/^[\w-]{1,100}$/).default(newId),
   instruction: z.string().trim().min(1).max(4000),
   preferredKind: cardKindSchema.optional(),
+  expandWithBook: z.boolean().optional(),
   model: z.string().max(100).optional(),
   topK: z.number().int().min(1).max(12).default(8),
   selection: z
@@ -430,6 +431,52 @@ canvas.post("/:bookId/canvas/:id/run", async (c) => {
   };
   const scope = { userId: user.id, bookId: book.id, threadId };
   return agentRequest(c.env, scope, "/start", { scope, input });
+});
+
+canvas.get("/:bookId/canvas/:id/status", async (c) => {
+  const book = await ownedBook(c, c.req.param("bookId"));
+  const user = c.get("user");
+  let cur = await ownedItem(c, book.id, c.req.param("id"));
+  let pending: { operationId: string; messageId: string; userMessageId: string } | null = null;
+  if (cur.status === "running" && cur.agent_thread_id) {
+    const res = await agentRequest(
+      c.env,
+      { userId: user.id, bookId: book.id, threadId: cur.agent_thread_id },
+      "/status",
+    );
+    if (res.ok) {
+      const data = await res.json<{ pending: typeof pending }>();
+      pending = data.pending ?? null;
+      // Re-read row in case DO finished/healed it during reconcile().
+      cur = await ownedItem(c, book.id, cur.id);
+      if (!pending && cur.status === "running") {
+        const hasScene = Boolean(cur.scene_json || cur.scene_r2_key);
+        await c.env.DB.prepare(
+          "UPDATE canvas_items SET status = ?2, error = ?3, updated_at = ?4 WHERE id = ?1 AND book_id = ?5 AND user_id = ?6",
+        )
+          .bind(cur.id, hasScene ? "ready" : "failed", hasScene ? null : "Task interrupted", now(), book.id, user.id)
+          .run();
+        cur = await ownedItem(c, book.id, cur.id);
+      }
+    }
+  }
+  return c.json({ item: await rowToItem(c.env.BOOKS, cur), pending });
+});
+
+canvas.get("/:bookId/canvas/:id/stream", async (c) => {
+  const book = await ownedBook(c, c.req.param("bookId"));
+  const user = c.get("user");
+  const cur = await ownedItem(c, book.id, c.req.param("id"));
+  const operationId = c.req.query("operationId") ?? "";
+  if (!/^[\w-]{1,100}$/.test(operationId)) {
+    throw new HttpError(400, "invalid_request", "Invalid operationId");
+  }
+  const threadId = cur.agent_thread_id || `canvas:${cur.id}`;
+  return agentRequest(
+    c.env,
+    { userId: user.id, bookId: book.id, threadId },
+    `/stream?operationId=${encodeURIComponent(operationId)}`,
+  );
 });
 
 canvas.post("/:bookId/canvas/:id/cancel", async (c) => {

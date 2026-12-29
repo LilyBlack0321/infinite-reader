@@ -1,0 +1,388 @@
+import { env } from "cloudflare:workers";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { MAX_CANVAS_SCENE_BYTES, compileCanvasSpec } from "../../shared/canvas";
+import { Client, makeEnv, mockFetch, parseSse, resetDb, setupReaderAgent, sseStream, toolStream } from "./helpers";
+import { canvasR2Key } from "../src/routes/canvas";
+
+beforeEach(resetDb);
+let restore: (() => void) | undefined;
+afterEach(() => { restore?.(); restore = undefined; });
+
+const baseAnchor = { chapter: 0, start: 10, end: 40, quote: "1875 年日本吞并千岛群岛" };
+
+describe("Canvas API and Agent", () => {
+  it("enforces authentication and ownership across CRUD, status, stream, run, and cancel", async () => {
+    const { te, client, bookId } = await setupReaderAgent();
+    const anon = new Client(makeEnv());
+    expect((await anon.fetch(`/api/books/${bookId}/canvas`)).status).toBe(401);
+
+    const created = await client.fetch(`/api/books/${bookId}/canvas`, {
+      method: "POST",
+      json: { anchor: baseAnchor, title: "扩张时间表", cardKind: "table", status: "running" },
+    });
+    expect(created.status).toBe(201);
+    const { item } = await created.json<{ item: { id: string } }>();
+
+    const other = new Client(te);
+    await other.login("other-canvas@example.com");
+    expect((await other.fetch(`/api/books/${bookId}/canvas`)).status).toBe(404);
+    expect((await other.fetch(`/api/books/${bookId}/canvas/${item.id}`, { method: "PATCH", json: { pinned: true } })).status).toBe(404);
+    expect((await other.fetch(`/api/books/${bookId}/canvas/${item.id}/status`)).status).toBe(404);
+    expect((await other.fetch(`/api/books/${bookId}/canvas/${item.id}/stream?operationId=op1`)).status).toBe(404);
+    expect((await other.fetch(`/api/books/${bookId}/canvas/${item.id}/run`, { method: "POST", json: { instruction: "hi" } })).status).toBe(404);
+    expect((await other.fetch(`/api/books/${bookId}/canvas/${item.id}/cancel`, { method: "POST", json: { operationId: "op1" } })).status).toBe(404);
+    expect((await other.fetch(`/api/books/${bookId}/canvas/${item.id}`, { method: "DELETE" })).status).toBe(404);
+  });
+
+  it("supports CRUD, width/pin/collapse updates, oversized R2 spill & shrink cleanup", async () => {
+    const { te, client, scope, bookId } = await setupReaderAgent();
+    const res = await client.fetch(`/api/books/${bookId}/canvas`, {
+      method: "POST",
+      json: { anchor: baseAnchor, title: "初始", cardKind: "table", status: "ready" },
+    });
+    expect(res.status).toBe(201);
+    const { item } = await res.json<{ item: { id: string } }>();
+
+    // Patch position, pin, width, collapse
+    const patched = await client.fetch(`/api/books/${bookId}/canvas/${item.id}`, {
+      method: "PATCH",
+      json: { side: "left", offsetX: 1.4, offsetY: -0.8, width: 9.2, pinned: true, collapsed: true },
+    });
+    expect(patched.status).toBe(200);
+    expect((await patched.json<{ item: any } >()).item).toMatchObject({
+      side: "left", offsetX: 1.4, offsetY: -0.8, width: 9.2, pinned: true, collapsed: true,
+    });
+
+    // Spill large scene to R2
+    const bigScene = {
+      elements: Array.from({ length: 420 }, (_, i) => ({
+        id: `el_${i}`, type: "text", x: i, y: i, width: 80, height: 24,
+        text: "历史事件详情".repeat(60),
+      })),
+      appState: { viewBackgroundColor: "#fbf6ec", currentItemFontFamily: 5, currentItemRoughness: 1 },
+      width: 800,
+      height: 600,
+    };
+    expect(JSON.stringify(bigScene).length).toBeGreaterThan(MAX_CANVAS_SCENE_BYTES);
+    const spillRes = await client.fetch(`/api/books/${bookId}/canvas/${item.id}`, {
+      method: "PATCH",
+      json: { scene: bigScene, userEdited: true },
+    });
+    expect(spillRes.status).toBe(200);
+    const rowAfterSpill = await env.DB.prepare("SELECT scene_json, scene_r2_key, user_edited FROM canvas_items WHERE id = ?").bind(item.id).first<any>();
+    expect(rowAfterSpill.scene_json).toBeNull();
+    expect(rowAfterSpill.scene_r2_key).toBe(canvasR2Key(scope.userId, bookId, item.id));
+    expect(rowAfterSpill.user_edited).toBe(1);
+
+    // List hydrates scene seamlessly from R2
+    const listRes = await client.fetch(`/api/books/${bookId}/canvas`);
+    const listed = await listRes.json<{ items: any[] }>();
+    expect(listed.items[0].scene.elements).toHaveLength(420);
+
+    // Shrink back under threshold removes R2 object and stores inline
+    const smallScene = compileCanvasSpec({ kind: "freeform", title: "精简版", blocks: [{ body: "内容" }] }, item.id);
+    const shrinkRes = await client.fetch(`/api/books/${bookId}/canvas/${item.id}`, {
+      method: "PATCH",
+      json: { scene: smallScene, userEdited: true },
+    });
+    expect(shrinkRes.status).toBe(200);
+    const rowAfterShrink = await env.DB.prepare("SELECT scene_json, scene_r2_key FROM canvas_items WHERE id = ?").bind(item.id).first<any>();
+    expect(rowAfterShrink.scene_json).not.toBeNull();
+    expect(rowAfterShrink.scene_r2_key).toBeNull();
+    expect(await te.env.BOOKS.get(canvasR2Key(scope.userId, bookId, item.id))).toBeNull();
+
+    // Delete item cleans up DB row
+    expect((await client.fetch(`/api/books/${bookId}/canvas/${item.id}`, { method: "DELETE" })).status).toBe(200);
+    const emptyList = await (await client.fetch(`/api/books/${bookId}/canvas`)).json<{ items: any[] }>();
+    expect(emptyList.items).toHaveLength(0);
+  });
+
+  it("runs canvas agent with search_book + canvas_draw_table, streams canvas_card, meters canvas_agent, and keeps chat_messages clean", async () => {
+    const { client, bookId } = await setupReaderAgent();
+    const { item } = await (await client.fetch(`/api/books/${bookId}/canvas`, {
+      method: "POST",
+      json: { anchor: baseAnchor, title: "待生成", cardKind: "table", status: "running" },
+    })).json<{ item: { id: string } }>();
+
+    let callCount = 0;
+    const seenTools: string[][] = [];
+    restore = mockFetch({
+      "https://llm.test/chat/completions": async (req) => {
+        const body = await req.json() as { tools?: Array<{ function: { name: string } }> };
+        seenTools.push((body.tools ?? []).map((t) => t.function.name));
+        callCount += 1;
+        if (callCount === 1) return toolStream("search_book", { query: "volcanoes" }, "tc-search");
+        if (callCount === 2) {
+          return toolStream("canvas_draw_table", {
+            title: "火山知识表",
+            columns: ["阶段", "要点"],
+            rows: [["形成", "地壳运动喷发 [1]"]],
+            rowCitations: [[1]],
+            footer: "来自全书检索",
+          }, "tc-draw");
+        }
+        return sseStream(["已检索全书并在书桌右侧绘制了表格。"]);
+      },
+    }).restore;
+
+    const runRes = await client.fetch(`/api/books/${bookId}/canvas/${item.id}/run`, {
+      method: "POST",
+      json: { operationId: "canvas-op-1", instruction: "整理一下火山形成的完整过程", preferredKind: "table" },
+    });
+    const events = parseSse(await runRes.text());
+    expect(events.at(-1)?.event).toBe("done");
+    expect(seenTools[0]).toContain("canvas_draw_table");
+    expect(seenTools[0]).toContain("search_book");
+    const cardEvent = events.find((e) => e.event === "canvas_card");
+    expect(cardEvent).toBeTruthy();
+    expect(cardEvent?.data.spec.title).toBe("火山知识表");
+    // Inline "[1]" inside cell text is stripped, leaving only validated deduplicated rowCitations.
+    expect(cardEvent?.data.spec.rows[0][1]).toBe("地壳运动喷发");
+    expect(cardEvent?.data.scene.elements.length).toBeGreaterThan(3);
+
+    // Persisted in D1 as ready, never polluting chat_messages
+    const listed = await (await client.fetch(`/api/books/${bookId}/canvas`)).json<{ items: any[] }>();
+    expect(listed.items[0]).toMatchObject({ id: item.id, title: "火山知识表", cardKind: "table", status: "ready", userEdited: false });
+    expect(listed.items[0].citations.length).toBeGreaterThan(0);
+    const chats = await env.DB.prepare("SELECT COUNT(*) AS n FROM chat_messages WHERE book_id = ?").bind(bookId).first<{ n: number }>();
+    expect(chats?.n).toBe(0);
+
+    // Metered separately under canvas_agent
+    const usage = await env.DB.prepare("SELECT feature, status FROM ai_usage WHERE operation_id = 'canvas-op-1'").all<{ feature: string; status: string }>();
+    expect(usage.results.some((r) => r.feature === "canvas_agent" && r.status === "succeeded")).toBe(true);
+  });
+
+  it("exposes book/chapter retrieval tools for NLU scope decisions while stripping hallucinated/duplicate citations when no retrieval tool was called", async () => {
+    const { client, bookId } = await setupReaderAgent();
+    const { item } = await (await client.fetch(`/api/books/${bookId}/canvas`, {
+      method: "POST",
+      json: { anchor: baseAnchor, title: "待生成", cardKind: "table", status: "running" },
+    })).json<{ item: { id: string } }>();
+
+    let callCount = 0;
+    let firstTools: string[] = [];
+    restore = mockFetch({
+      "https://llm.test/chat/completions": async (req) => {
+        const body = await req.json() as { tools?: Array<{ function: { name: string } }> };
+        if (callCount === 0) firstTools = (body.tools ?? []).map((t) => t.function.name);
+        callCount += 1;
+        if (callCount === 1) {
+          return toolStream("canvas_draw_table", {
+            title: "划线时间表",
+            columns: ["年份", "事件"],
+            rows: [["1875", "吞并千岛群岛 [9] [489]"]],
+            rowCitations: [[9, 9, 489]],
+          }, "tc-sel-draw");
+        }
+        return sseStream(["已严格基于划线内容绘制表格。"]);
+      },
+    }).restore;
+
+    const runRes = await client.fetch(`/api/books/${bookId}/canvas/${item.id}/run`, {
+      method: "POST",
+      json: { operationId: "canvas-sel-only", instruction: "严格基于划线内容整理成时间表", preferredKind: "table" },
+    });
+    const events = parseSse(await runRes.text());
+    expect(events.at(-1)?.event).toBe("done");
+    expect(firstTools).toContain("canvas_draw_table");
+    expect(firstTools).toContain("read_book_passage");
+    expect(firstTools).toContain("search_book");
+    expect(firstTools).toContain("get_book_outline");
+    expect(firstTools).not.toContain("search_web");
+    const cardEvent = events.find((e) => e.event === "canvas_card");
+    expect(cardEvent?.data.spec.rows[0][1]).toBe("吞并千岛群岛");
+    expect(cardEvent?.data.spec.rowCitations).toBeUndefined();
+    const allTexts = (cardEvent?.data.scene.elements ?? []).filter((e: any) => e.type === "text").map((e: any) => e.text).join(" ");
+    expect(allTexts).not.toContain("[9]");
+    expect(allTexts).not.toContain("[489]");
+  });
+
+  it("supports L1/L2/L3 tools (matrix, mermaid, scene with warning self-correction) and hides all canvas_* tools on /api/ask", async () => {
+    const { client, bookId } = await setupReaderAgent();
+    // All new card kinds are accepted by POST /canvas
+    const matrixItem = await client.fetch(`/api/books/${bookId}/canvas`, {
+      method: "POST",
+      json: { anchor: baseAnchor, title: "四象限", cardKind: "matrix", status: "running" },
+    });
+    expect(matrixItem.status).toBe(201);
+
+    const mmdItem = await (await client.fetch(`/api/books/${bookId}/canvas`, {
+      method: "POST",
+      json: { anchor: baseAnchor, title: "流程图", cardKind: "mermaid", status: "running" },
+    })).json<{ item: { id: string } }>();
+
+    let call = 0;
+    let canvasToolList: string[] = [];
+    restore = mockFetch({
+      "https://llm.test/chat/completions": async (req) => {
+        const body = await req.json() as { tools?: Array<{ function: { name: string } }> };
+        if (call === 0) canvasToolList = (body.tools ?? []).map((t) => t.function.name);
+        call += 1;
+        if (call === 1) {
+          return toolStream("canvas_draw_mermaid", {
+            title: "扩张流程",
+            source: "```mermaid\nflowchart LR\n  A[起始] --> B[结果]\n```",
+          }, "tc-mmd");
+        }
+        return sseStream(["已生成 Mermaid 流程图。"]);
+      },
+    }).restore;
+
+    const mmdRes = await client.fetch(`/api/books/${bookId}/canvas/${mmdItem.item.id}/run`, {
+      method: "POST",
+      json: { operationId: "canvas-mmd-1", instruction: "画成流程图", preferredKind: "mermaid" },
+    });
+    const mmdEvents = parseSse(await mmdRes.text());
+    expect(mmdEvents.at(-1)?.event).toBe("done");
+    for (const expected of ["canvas_draw_matrix", "canvas_draw_cycle", "canvas_draw_bar_chart", "canvas_draw_venn", "canvas_draw_mermaid", "canvas_draw_scene"]) {
+      expect(canvasToolList).toContain(expected);
+    }
+    const mmdCard = mmdEvents.find((e) => e.event === "canvas_card");
+    expect(mmdCard?.data.spec.kind).toBe("mermaid");
+    // Fences stripped cleanly before persistence
+    expect(mmdCard?.data.spec.source).toBe("flowchart LR\n  A[起始] --> B[结果]");
+    restore();
+
+    // L3 canvas_draw_scene returns warnings back to the LLM so it can self-correct in 1 follow-up call
+    const sceneItem = await (await client.fetch(`/api/books/${bookId}/canvas`, {
+      method: "POST",
+      json: { anchor: baseAnchor, title: "自由图解", cardKind: "scene", status: "running" },
+    })).json<{ item: { id: string } }>();
+
+    let sceneCall = 0;
+    let seenWarningInToolResult = false;
+    restore = mockFetch({
+      "https://llm.test/chat/completions": async (req) => {
+        const body = await req.json() as { messages?: Array<{ role: string; content: unknown }> };
+        sceneCall += 1;
+        if (sceneCall === 1) {
+          return toolStream("canvas_draw_scene", {
+            title: "双层结构",
+            primitives: [
+              { type: "rect", id: "a", x: 0, y: 0, w: 140, h: 60, label: "层一" },
+              { type: "rect", id: "b", x: 20, y: 10, w: 140, h: 60, label: "层二" },
+              { type: "arrow", from: "a", to: "missing" },
+            ],
+          }, "tc-scene-1");
+        }
+        if (sceneCall === 2) {
+          seenWarningInToolResult = JSON.stringify(body.messages ?? []).includes("shape_overlap");
+          return toolStream("canvas_draw_scene", {
+            title: "双层结构",
+            primitives: [
+              { type: "rect", id: "a", x: 0, y: 0, w: 140, h: 60, label: "层一" },
+              { type: "rect", id: "b", x: 220, y: 0, w: 140, h: 60, label: "层二" },
+              { type: "arrow", from: "a", to: "b" },
+            ],
+          }, "tc-scene-fix");
+        }
+        return sseStream(["已自动修正重叠并完成绘制。"]);
+      },
+    }).restore;
+
+    const sceneRes = await client.fetch(`/api/books/${bookId}/canvas/${sceneItem.item.id}/run`, {
+      method: "POST",
+      json: { operationId: "canvas-scene-1", instruction: "自由画出双层结构", preferredKind: "scene" },
+    });
+    const sceneEvents = parseSse(await sceneRes.text());
+    expect(sceneEvents.at(-1)?.event).toBe("done");
+    expect(seenWarningInToolResult).toBe(true);
+    const finalCard = sceneEvents.filter((e) => e.event === "canvas_card").at(-1);
+    expect(finalCard?.data.spec.kind).toBe("scene");
+    expect(finalCard?.data.scene.elements.filter((e: any) => e.type === "arrow").length).toBe(1);
+    restore();
+
+    // Ordinary /api/ask still hides all canvas_* tools
+    let askToolNames: string[] = [];
+    restore = mockFetch({
+      "https://llm.test/chat/completions": async (req) => {
+        const body = await req.json() as { tools?: Array<{ function: { name: string } }> };
+        askToolNames = (body.tools ?? []).map((t) => t.function.name);
+        return sseStream(["普通问答回复"]);
+      },
+    }).restore;
+    const res = await client.fetch("/api/ask", { method: "POST", json: { bookId, question: "这本书讲什么？" } });
+    expect(parseSse(await res.text()).at(-1)?.event).toBe("done");
+    expect(askToolNames.some((n) => n.startsWith("canvas_"))).toBe(false);
+  });
+
+  it("hides canvas_* tools during ordinary /api/ask turns", async () => {
+    const { client, bookId } = await setupReaderAgent();
+    let toolNames: string[] = [];
+    restore = mockFetch({
+      "https://llm.test/chat/completions": async (req) => {
+        const body = await req.json() as { tools?: Array<{ function: { name: string } }> };
+        toolNames = (body.tools ?? []).map((t) => t.function.name);
+        return sseStream(["普通问答回复"]);
+      },
+    }).restore;
+    const res = await client.fetch("/api/ask", { method: "POST", json: { bookId, question: "这本书讲什么？" } });
+    expect(parseSse(await res.text()).at(-1)?.event).toBe("done");
+    expect(toolNames.some((n) => n.startsWith("canvas_"))).toBe(false);
+  });
+
+  it("auto-heals stale running rows on GET /status and preserves prior ready card on failed re-run", async () => {
+    const { client, bookId } = await setupReaderAgent();
+    // Stale running row with no scene
+    const stale = await (await client.fetch(`/api/books/${bookId}/canvas`, {
+      method: "POST",
+      json: { anchor: baseAnchor, title: "中断任务", cardKind: "table", status: "running" },
+    })).json<{ item: { id: string } }>();
+    const stRes = await client.fetch(`/api/books/${bookId}/canvas/${stale.item.id}/status`);
+    expect(stRes.status).toBe(200);
+    expect(await stRes.json()).toMatchObject({ pending: null, item: { status: "failed" } });
+
+    // Ready card survives failed re-run
+    const ready = await (await client.fetch(`/api/books/${bookId}/canvas`, {
+      method: "POST",
+      json: { anchor: baseAnchor, title: "原卡片", cardKind: "freeform", status: "ready" },
+    })).json<{ item: { id: string } }>();
+    const origScene = compileCanvasSpec({ kind: "freeform", title: "原卡片", blocks: [{ body: "保留内容" }] }, ready.item.id);
+    await client.fetch(`/api/books/${bookId}/canvas/${ready.item.id}`, {
+      method: "PATCH",
+      json: { scene: origScene, userEdited: true },
+    });
+    restore = mockFetch({
+      "https://llm.test/chat/completions": () => new Response("boom", { status: 500 }),
+    }).restore;
+    const failRun = await client.fetch(`/api/books/${bookId}/canvas/${ready.item.id}/run`, {
+      method: "POST",
+      json: { operationId: "canvas-fail-preserve", instruction: "尝试修改" },
+    });
+    expect(parseSse(await failRun.text()).at(-1)?.event).toBe("error");
+    const after = await (await client.fetch(`/api/books/${bookId}/canvas`)).json<{ items: any[] }>();
+    const preserved = after.items.find((x) => x.id === ready.item.id);
+    expect(preserved.status).toBe("ready");
+    expect(preserved.scene.elements.length).toBe(origScene.elements.length);
+  });
+
+  it("enforces canvas_agent credit admission when BILLING_MODE is enforce", async () => {
+    const { te, client, bookId } = await setupReaderAgent();
+    const { item } = await (await client.fetch(`/api/books/${bookId}/canvas`, {
+      method: "POST",
+      json: { anchor: baseAnchor, title: "待扣费", cardKind: "table", status: "running" },
+    })).json<{ item: { id: string } }>();
+    const enforced = new Client({ ...te, env: { ...te.env, BILLING_MODE: "enforce" } as Env });
+    enforced.cookie = client.cookie;
+    const denied = await enforced.fetch(`/api/books/${bookId}/canvas/${item.id}/run`, {
+      method: "POST",
+      json: { operationId: "canvas-no-credit", instruction: "画表格" },
+    });
+    expect(denied.status).toBe(402);
+  });
+
+  it("cleans up canvas R2 assets when deleting a book", async () => {
+    const { te, client, scope, bookId } = await setupReaderAgent();
+    const { item } = await (await client.fetch(`/api/books/${bookId}/canvas`, {
+      method: "POST",
+      json: { anchor: baseAnchor, title: "待清理", cardKind: "table", status: "ready" },
+    })).json<{ item: { id: string } }>();
+    const key = canvasR2Key(scope.userId, bookId, item.id);
+    await te.env.BOOKS.put(key, "{}");
+    expect(await te.env.BOOKS.get(key)).not.toBeNull();
+    expect((await client.fetch(`/api/books/${bookId}`, { method: "DELETE" })).status).toBe(200);
+    expect(await te.env.BOOKS.get(key)).toBeNull();
+    const rows = await env.DB.prepare("SELECT COUNT(*) AS n FROM canvas_items WHERE book_id = ?").bind(bookId).first<{ n: number }>();
+    expect(rows?.n).toBe(0);
+  });
+});

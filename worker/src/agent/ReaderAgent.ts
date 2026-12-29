@@ -356,7 +356,7 @@ export class ReaderAgent extends DurableObject<Env> {
             const cites = await this.citations(latest, text, latest.request.mode !== "canvas");
             send("meta", { ...messageIds(op), operationId: id, model: op.model, retrieval: latest.retrieval, citations: cites });
             if (latest.request.mode === "canvas" && latest.canvasSpec && latest.canvasScene) {
-              const rev = `${latest.canvasSpec.title}:${latest.canvasScene.elements.length}`;
+              const rev = `${latest.toolCalls}:${latest.canvasSpec.title}:${latest.canvasScene.elements.length}`;
               if (rev !== sentCanvasRev) {
                 sentCanvasRev = rev;
                 send("canvas_card", { itemId: latest.request.canvasItemId, spec: latest.canvasSpec, scene: latest.canvasScene, citations: cites });

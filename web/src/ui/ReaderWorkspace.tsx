@@ -15,10 +15,15 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import type { AtlasDockHandle } from './AtlasDock'
 import { TextAtlasDialog } from './TextAtlasDialog'
 import { mergeTextLocators, TEXT_ATLAS_MAX_CHARS, type TextAtlasLocator, type TextAtlasResult } from '../../../shared/textAtlas'
-import { canvasKindLabel, type CanvasAnchor, type CanvasCardKind, type CanvasCitation, type CanvasItem, type CanvasSceneData, type CanvasSide } from '../../../shared/canvas'
-import { canvasApi } from '../api/canvas'
+import { canvasItemToMarkdown, canvasKindLabel, isMermaidFallbackScene, type CanvasAnchor, type CanvasCardKind, type CanvasCitation, type CanvasItem, type CanvasSceneData, type CanvasSide } from '../../../shared/canvas'
+import { canvasApi, type CanvasRunEvent } from '../api/canvas'
+import { readCachedCanvasItems, writeCachedCanvasItems } from '../api/canvasCache'
+import { bakeCanvasCardTexture, compileMermaidSceneInBrowser } from '../engine/excalidrawLoader'
+import { webSourceUrl } from '../../../shared/citations'
+import { copyTextToClipboard } from '../book/passageAnchor'
+import { pathForCrossBookCitation } from '../route/passage'
 import { askReadingPosition } from './askReadingPosition'
-import { citationLocator } from './citationTarget'
+import { citationLocator, isSameBookCitation } from './citationTarget'
 import { t } from '../i18n'
 import './canvas.css'
 
@@ -34,6 +39,12 @@ function toolStatusLabel(name: string): string {
     case 'canvas_draw_timeline': return t('正在绘制手写时间轴…')
     case 'canvas_draw_diagram': return t('正在绘制手写关系图…')
     case 'canvas_draw_note': return t('正在绘制读书要点卡…')
+    case 'canvas_draw_matrix': return t('正在绘制四象限矩阵…')
+    case 'canvas_draw_cycle': return t('正在绘制循环图…')
+    case 'canvas_draw_bar_chart': return t('正在绘制对比柱状图…')
+    case 'canvas_draw_venn': return t('正在绘制概念交集图…')
+    case 'canvas_draw_mermaid': return t('正在生成 Mermaid 图表…')
+    case 'canvas_draw_scene': return t('正在编排自由图解…')
     default: return t('Agent 正在思考…')
   }
 }
@@ -76,6 +87,7 @@ export default function ReaderWorkspace() {
   const [editingCanvasId, setEditingCanvasId] = useState<string | null>(null)
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false)
   const canvasAborts = useRef<Map<string, AbortController>>(new Map())
+  const mermaidUpgrades = useRef<Map<string, string>>(new Map())
   const canvasHandlersRef = useRef<CanvasSceneHandlers | null>(null)
   const atlasDock = useRef<AtlasDockHandle>(null)
   const canvasItems = useMemo(() => (canvasState.owner === owner ? canvasState.items : []), [canvasState, owner])
@@ -85,18 +97,93 @@ export default function ReaderWorkspace() {
     return state.current?.meta.id === current?.meta.id && state.session.status === 'user' && session.status === 'user' && state.session.user.id === session.user.id
   }
 
-  // Load persisted canvas cards whenever an uploaded cloud book opens.
+  // Load cached cards immediately (offline-safe), sync cloud list, and recover any running tasks.
   useEffect(() => {
     if (!canUseCanvas || !current) return
     const ctl = new AbortController()
     const targetOwner = owner
     const bookId = current.meta.id
     const aborts = canvasAborts.current
+
+    const applyStream = async (item: CanvasItem, stream: AsyncGenerator<CanvasRunEvent>, itemCtl: AbortController) => {
+      let cur = item
+      let drew = false
+      try {
+        for await (const ev of stream) {
+          if (itemCtl.signal.aborted) break
+          if (ev.type === 'tool') {
+            setCanvasLabels((prev) => ({ ...prev, [cur.id]: toolStatusLabel(ev.name) }))
+          } else if (ev.type === 'canvas_card') {
+            drew = true
+            cur = {
+              ...cur,
+              title: ev.spec.title,
+              cardKind: ev.spec.kind,
+              spec: ev.spec,
+              scene: ev.scene,
+              citations: ev.citations,
+              status: 'ready',
+              error: null,
+              userEdited: false,
+              updatedAt: Date.now(),
+            }
+            setCanvasState((prev) => {
+              const list = prev.owner === targetOwner ? prev.items : []
+              return { owner: targetOwner, items: list.some((x) => x.id === cur.id) ? list.map((x) => (x.id === cur.id ? cur : x)) : [...list, cur] }
+            })
+          } else if (ev.type === 'error') {
+            throw new Error(ev.message)
+          }
+        }
+        if (!drew && !cur.scene) {
+          setCanvasState((prev) => prev.owner !== targetOwner ? prev : {
+            owner: targetOwner,
+            items: prev.items.map((x) => (x.id === cur.id ? { ...x, status: 'failed', error: t('Agent 未生成图形，请换个指令重试。') } : x)),
+          })
+        }
+      } catch (err) {
+        if (!itemCtl.signal.aborted) {
+          const msg = err instanceof Error ? err.message : t('画布生成失败')
+          setCanvasState((prev) => prev.owner !== targetOwner ? prev : {
+            owner: targetOwner,
+            items: prev.items.map((x) => (x.id === cur.id ? (cur.scene ? { ...x, status: 'ready', error: null } : { ...x, status: 'failed', error: msg }) : x)),
+          })
+        }
+      } finally {
+        if (aborts.get(cur.id) === itemCtl) aborts.delete(cur.id)
+      }
+    }
+
+    void readCachedCanvasItems(targetOwner).then((cached) => {
+      if (!ctl.signal.aborted && cached?.length) {
+        setCanvasState((prev) => (prev.owner === targetOwner && prev.items.length ? prev : { owner: targetOwner, items: cached }))
+      }
+    })
+
     void canvasApi.list(bookId, ctl.signal)
       .then((items) => {
-        if (!ctl.signal.aborted) setCanvasState({ owner: targetOwner, items })
+        if (ctl.signal.aborted) return
+        setCanvasState({ owner: targetOwner, items })
+        void writeCachedCanvasItems(targetOwner, items)
+        for (const it of items) {
+          if (it.status !== 'running' || aborts.has(it.id)) continue
+          void canvasApi.status(bookId, it.id, ctl.signal).then(({ item: fresh, pending }) => {
+            if (ctl.signal.aborted) return
+            setCanvasState((prev) => prev.owner !== targetOwner ? prev : {
+              owner: targetOwner,
+              items: prev.items.map((x) => (x.id === fresh.id ? fresh : x)),
+            })
+            if (pending && !aborts.has(fresh.id)) {
+              const itemCtl = new AbortController()
+              aborts.set(fresh.id, itemCtl)
+              setCanvasLabels((prev) => ({ ...prev, [fresh.id]: t('正在恢复生成进度…') }))
+              void applyStream(fresh, canvasApi.stream(bookId, fresh.id, pending.operationId, itemCtl.signal), itemCtl)
+            }
+          }).catch(() => undefined)
+        }
       })
-      .catch(() => { /* Canvas table may not be migrated yet in dev; leave empty silently. */ })
+      .catch(() => { /* Offline or unmigrated backend: cached items remain visible. */ })
+
     return () => {
       ctl.abort()
       for (const ac of aborts.values()) ac.abort()
@@ -104,10 +191,39 @@ export default function ReaderWorkspace() {
     }
   }, [canUseCanvas, current, owner])
 
+  // Persist local IndexedDB snapshot whenever the book's canvas items change.
+  useEffect(() => {
+    if (!canUseCanvas || canvasState.owner !== owner) return
+    void writeCachedCanvasItems(owner, canvasState.items)
+  }, [canUseCanvas, canvasState, owner])
+
   // Push live canvas items & status labels into ReaderScene (Three.js desk cards).
   useEffect(() => {
     scene?.setCanvasItems(canvasItems, canvasLabels)
   }, [scene, canvasItems, canvasLabels])
+
+  // Upgrade L2 Mermaid placeholder cards into native handwritten Excalidraw elements client-side.
+  useEffect(() => {
+    if (!canUseCanvas || !current) return
+    const bookId = current.meta.id
+    const targetOwner = owner
+    for (const item of canvasItems) {
+      if (item.status !== 'ready' || item.userEdited || item.spec?.kind !== 'mermaid') continue
+      if (!isMermaidFallbackScene(item.scene)) continue
+      const source = item.spec.source
+      if (mermaidUpgrades.current.get(item.id) === source) continue
+      mermaidUpgrades.current.set(item.id, source)
+      void compileMermaidSceneInBrowser(item.spec)
+        .then(async (upgradedScene) => {
+          setCanvasState((prev) => prev.owner !== targetOwner ? prev : {
+            owner: targetOwner,
+            items: prev.items.map((x) => (x.id === item.id ? { ...x, scene: upgradedScene, updatedAt: Date.now() } : x)),
+          })
+          await canvasApi.patch(bookId, item.id, { scene: upgradedScene, userEdited: false }).catch(() => undefined)
+        })
+        .catch(() => { /* Keep the readable fallback card if Mermaid syntax cannot be converted. */ })
+    }
+  }, [canUseCanvas, current, owner, canvasItems])
 
   const upsertCanvasItem = useCallback((targetOwner: string, item: CanvasItem) => {
     setCanvasState((prev) => {
@@ -187,7 +303,7 @@ export default function ReaderWorkspace() {
         item = { ...existing, status: 'running', error: null, updatedAt: Date.now() }
         upsertCanvasItem(targetOwner, item)
       } else {
-        const placement = scene?.suggestCanvasPlacement(target.anchor) ?? { side: 'right' as CanvasSide, offsetX: 0.9, offsetY: 0, rotation: -0.022, z: 1 }
+        const placement = scene?.suggestCanvasPlacement(target.anchor) ?? { side: 'right' as CanvasSide, offsetX: 0.9, offsetY: 0, rotation: 0, z: 1 }
         item = await canvasApi.create(bookId, {
           annotationId: target.annotationId,
           anchor: target.anchor,
@@ -203,7 +319,7 @@ export default function ReaderWorkspace() {
       return
     }
 
-    setCanvasLabels((prev) => ({ ...prev, [item.id]: t('正在检索全书…') }))
+    setCanvasLabels((prev) => ({ ...prev, [item.id]: t('Agent 正在思考…') }))
     if (scene && !scene.phone) {
       requestAnimationFrame(() => scene.frameCanvasCard(item.id))
     } else {
@@ -214,6 +330,7 @@ export default function ReaderWorkspace() {
     const ctl = new AbortController()
     canvasAborts.current.set(item.id, ctl)
     const chapter = current.parsed.chapters[target.anchor.chapter]
+    const chapterText = chapter ? chapter.blocks.map((b) => b.text).join('\n') : ''
     const readingPosition = askReadingPosition(current.parsed.chapters, undefined, target.anchor)
     let drew = false
     try {
@@ -225,6 +342,11 @@ export default function ReaderWorkspace() {
           chapterTitle: chapter?.title ?? undefined,
           anchor: target.anchor as unknown as Record<string, unknown>,
         },
+        context: chapterText ? {
+          before: chapterText.slice(Math.max(0, target.anchor.start - 1000), target.anchor.start),
+          after: chapterText.slice(target.anchor.end, target.anchor.end + 1000),
+          chapterTitle: chapter?.title ?? undefined,
+        } : undefined,
         readingPosition,
       }, ctl.signal)) {
         if (ctl.signal.aborted) break
@@ -274,16 +396,83 @@ export default function ReaderWorkspace() {
     }
   }
 
-  const jumpToCitation = useCallback((cite: CanvasCitation) => {
+  const jumpToCitation = useCallback((cite: CanvasCitation): boolean => {
     const st = useReader.getState()
-    if (!current || !scene) return
-    const loc = citationLocator({ kind: 'book', n: cite.n, bookId: cite.bookId ?? current.meta.id, bookTitle: cite.bookTitle ?? current.meta.title, chunkId: '', ordinal: 0, chapterIndex: cite.chapterIndex ?? 0, chapterTitle: cite.chapterTitle ?? null, chapterHref: null, charStart: cite.charStart ?? 0, charEnd: cite.charEnd ?? 0, snippet: cite.snippet ?? '', score: 1 }, current.parsed.chapters)
-    if (loc) {
-      scene.revealLocator(loc)
-    } else {
-      st.say(t('无法在当前版本定位该引用段落'))
+    if (!current || !scene) return false
+    if (cite.kind === 'web') {
+      const safe = cite.url ? webSourceUrl(cite.url) : null
+      if (safe) window.open(safe, '_blank', 'noopener,noreferrer')
+      return false
     }
+    const bookCite = {
+      kind: 'book' as const,
+      n: cite.n,
+      bookId: cite.bookId ?? current.meta.id,
+      bookTitle: cite.bookTitle ?? current.meta.title,
+      chunkId: '',
+      ordinal: 0,
+      chapterIndex: cite.chapterIndex ?? 0,
+      chapterTitle: cite.chapterTitle ?? null,
+      chapterHref: cite.chapterHref ?? null,
+      charStart: cite.charStart ?? 0,
+      charEnd: cite.charEnd ?? 0,
+      snippet: cite.snippet ?? '',
+      score: 1,
+    }
+    if (!isSameBookCitation(bookCite, current.meta.id) && bookCite.bookId) {
+      const href = pathForCrossBookCitation(bookCite.bookId, bookCite)
+      if (href) window.open(href, '_blank', 'noopener,noreferrer')
+      return false
+    }
+    const loc = citationLocator(bookCite, current.parsed.chapters, current.meta.id)
+    if (loc) {
+      scene.resetView()
+      scene.revealLocator(loc)
+      return true
+    }
+    st.say(t('无法在当前版本定位该引用段落'))
+    return false
   }, [current, scene])
+
+  const copyCardMarkdown = useCallback((item: CanvasItem) => {
+    const md = canvasItemToMarkdown(item)
+    void copyTextToClipboard(md).then((ok) => {
+      useReader.getState().say(t(ok ? '已复制为 Markdown' : '复制失败，请重试'))
+    })
+  }, [])
+
+  const exportCardPng = useCallback(async (item: CanvasItem) => {
+    const st = useReader.getState()
+    if (!item.scene) {
+      st.say(t('纸卡尚未生成完成'))
+      return
+    }
+    try {
+      const canvas = await bakeCanvasCardTexture(item.scene, 2.5)
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
+      if (!blob) throw new Error('PNG export failed')
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      const safeName = (item.title || 'canvas-card').replace(/[\\/:*?"<>|]/g, '_').slice(0, 60)
+      a.href = url
+      a.download = `${safeName}.png`
+      a.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+      st.say(t('已导出 PNG 图片'))
+    } catch {
+      st.say(t('导出 PNG 失败，请重试'))
+    }
+  }, [])
+
+  const jumpToCard = useCallback((item: CanvasItem) => {
+    if (!scene) return
+    scene.revealLocator(item.anchor)
+    if (!scene.phone) {
+      window.setTimeout(() => scene.frameCanvasCard(item.id), 450)
+    } else {
+      setMobileSheetOpen(true)
+    }
+  }, [scene])
 
   useEffect(() => {
     canvasHandlersRef.current = {
@@ -324,9 +513,22 @@ export default function ReaderWorkspace() {
         patchLocalItem(owner, id, { collapsed: next, updatedAt: Date.now() })
         void canvasApi.patch(current.meta.id, id, { collapsed: next }).catch(() => undefined)
       },
+      onCopyMarkdown(id) {
+        const item = canvasItems.find((x) => x.id === id)
+        if (item) copyCardMarkdown(item)
+      },
+      onExportPng(id) {
+        const item = canvasItems.find((x) => x.id === id)
+        if (item) void exportCardPng(item)
+      },
+      onResized(id, width) {
+        if (!current) return
+        patchLocalItem(owner, id, { width, updatedAt: Date.now() })
+        void canvasApi.patch(current.meta.id, id, { width }).catch(() => undefined)
+      },
       onJump(id) {
         const item = canvasItems.find((x) => x.id === id)
-        if (item && scene) scene.revealLocator(item.anchor)
+        if (item) jumpToCard(item)
       },
       onDelete(id) {
         if (!current) return
@@ -336,7 +538,7 @@ export default function ReaderWorkspace() {
         void canvasApi.remove(current.meta.id, id).catch(() => undefined)
       },
     }
-  }, [current, owner, scene, canvasItems, patchLocalItem])
+  }, [current, owner, scene, canvasItems, patchLocalItem, copyCardMarkdown, exportCardPng, jumpToCard])
 
   const placeDeleted = (id: string) => {
     if (isCurrentOwner()) setExcluded(previous => ({ owner, ids: [...new Set([...(previous?.owner === owner ? previous.ids : []), id])] }))
@@ -357,7 +559,18 @@ export default function ReaderWorkspace() {
     <PhoneBookmark />
     <Toolbar />
     {panel === 'library' && <LibraryDrawer />}
-    {panel === 'toc' && <TocDrawer />}
+    {panel === 'toc' && (
+      <TocDrawer
+        canvas={{
+          items: canvasItems,
+          onJump: jumpToCard,
+          onEdit: (item) => setEditingCanvasId(item.id),
+          onPin: (item) => canvasHandlersRef.current?.onPin(item.id),
+          onCopyMarkdown: copyCardMarkdown,
+          onDelete: (item) => canvasHandlersRef.current?.onDelete(item.id),
+        }}
+      />
+    )}
     <SelectionPopover onTextMap={openTextMap} onCanvasCommand={() => void openCanvasForSelection()} />
     <MarkPopover key={owner} onTextMap={openTextMap} onCanvasCommand={openCanvasForMark} />
     {commandTarget?.owner === owner && (
@@ -377,7 +590,11 @@ export default function ReaderWorkspace() {
           item={editingCanvasItem}
           scene={scene}
           onJumpCitation={jumpToCitation}
-          onClose={() => setEditingCanvasId(null)}
+          onClose={(opts) => {
+            const targetItem = editingCanvasItem
+            setEditingCanvasId(null)
+            if (opts?.restoreCardView && targetItem) jumpToCard(targetItem)
+          }}
           onSave={async (nextScene: CanvasSceneData) => {
             const updated: CanvasItem = { ...editingCanvasItem, scene: nextScene, userEdited: true, status: 'ready', updatedAt: Date.now() }
             upsertCanvasItem(owner, updated)
