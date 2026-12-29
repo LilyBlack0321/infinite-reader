@@ -176,6 +176,7 @@ export class BookModel {
 
     this.blockR = new StackBlock(1, W, H, this.t)
     this.blockL = new StackBlock(-1, W, H, this.t)
+    this.syncPageTint()
 
     this.rightGroup.add(this.backBoard, this.blockR.mesh)
     this.leftContent.add(this.frontBoard, this.blockL.mesh)
@@ -193,6 +194,11 @@ export class BookModel {
   /** Both inner faces and their exposed margins share this material; no texture allocation on a tint change. */
   setEndpaper(id: EndpaperId) {
     this.innerMat.color.set(endpaperSurface(id).swatch)
+  }
+
+  syncPageTint() {
+    this.blockR.setTint(this.pageTint)
+    this.blockL.setTint(this.pageTint)
   }
 
   private fixBoardUV(geo: THREE.BufferGeometry, width: number) {

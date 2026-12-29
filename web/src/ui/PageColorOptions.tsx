@@ -6,8 +6,8 @@ import { SurfaceOptions } from './SurfaceOptions'
 
 export function PageColorOptions() {
   const scene = useReader(s => s.scene)
-  const [color, setColor] = useState(scene?.pageColor ?? 'original')
+  const [, refresh] = useState(0)
   if (!scene) return null
-  return <SurfaceOptions label={t('Page color')} value={color} items={PAGE_COLORS}
-    onChange={id => { scene.setPageColor(id); setColor(id) }} />
+  return <SurfaceOptions label={t('Page color')} value={scene.pageColor} items={PAGE_COLORS}
+    onChange={id => { scene.setPageColor(id); refresh(n => n + 1) }} />
 }

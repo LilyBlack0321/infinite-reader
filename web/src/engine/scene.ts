@@ -1817,6 +1817,7 @@ export class ReaderScene {
   setPageColor(id: PageColorId) {
     this.pageColor = pageColorOf(id).id
     this.updatePageTint()
+    this.book?.syncPageTint()
     this.needsRender = true
     savePrefs({ pageColor: this.pageColor })
   }
