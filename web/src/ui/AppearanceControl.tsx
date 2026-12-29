@@ -2,6 +2,7 @@ import { useEffect, useId, useRef } from 'react'
 import { t } from '../i18n'
 import { DESK_SURFACES, ENDPAPER_SURFACES } from '../settings'
 import { useReader } from '../store/useReader'
+import { PageColorOptions } from './PageColorOptions'
 import { FontOptions } from './FontOptions'
 import { TypesettingOptions, WheelOptions } from './ReadingOptions'
 import { ScreenAwakeOptions } from './ScreenAwakeOptions'
@@ -40,6 +41,7 @@ export function AppearanceControl({ open, onOpenChange }: { open: boolean; onOpe
       {scene && <WheelOptions scene={scene} />}
       <SurfaceOptions label={t('Desk')} value={desk} items={DESK_SURFACES} onChange={setDesk} />
       <SurfaceOptions label={t('Endpaper')} value={endpaper} items={ENDPAPER_SURFACES} onChange={setEndpaper} />
+      <PageColorOptions />
       <FontOptions />
       <ScreenAwakeOptions />
     </div>}

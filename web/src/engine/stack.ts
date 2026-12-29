@@ -1,6 +1,6 @@
 import * as THREE from 'three'
-import type { GutterFold } from './gutterFold'
-import { LeafSim } from './leafSim'
+import type { GutterFold } from './gutterFold.ts'
+import { LeafSim } from './leafSim.ts'
 
 const SEG = 28
 
@@ -106,6 +106,12 @@ export class StackBlock {
     this.mesh.castShadow = true
     this.mesh.receiveShadow = true
     this.mesh.frustumCulled = false
+  }
+
+  setTint(tint: THREE.Color) {
+    const mat = this.mesh.material as THREE.MeshStandardMaterial
+    mat.color.copy(tint)
+    mat.emissive.setRGB(0.42 * tint.r, 0.4 * tint.g, 0.34 * tint.b)
   }
 
   /** @param profile top surface height as a function of |x| */

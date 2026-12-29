@@ -49,9 +49,11 @@ function beginPress(e: { type: string; preventDefault: () => void; stopPropagati
 
 type Rect = { left: number; top: number; width: number; height: number }
 
+type FloatingPos = { x: number; y: number; below: boolean; arrowX: number; showArrow: boolean }
+
 export function Floating({ rect, children, className = '', gap = 10, onDismiss }: { rect: Rect; children: React.ReactNode; className?: string; gap?: number; onDismiss?: () => void }) {
   const ref = useRef<HTMLDivElement>(null)
-  const [pos, setPos] = useState<{ x: number; y: number; below: boolean } | null>(null)
+  const [pos, setPos] = useState<FloatingPos | null>(null)
   useEffect(() => {
     if (!onDismiss) return
     const onPress = (event: PointerEvent) => {
@@ -64,25 +66,67 @@ export function Floating({ rect, children, className = '', gap = 10, onDismiss }
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
-    const w = el.offsetWidth
-    const h = el.offsetHeight
-    let x = rect.left + rect.width / 2 - w / 2
-    x = Math.max(10, Math.min(window.innerWidth - w - 10, x))
-    let y = rect.top - h - gap
-    let below = false
-    if (y < 56) {
-      y = rect.top + rect.height + gap
-      below = true
+    const place = () => {
+      const w = el.offsetWidth
+      const h = el.offsetHeight
+      const v = window.visualViewport
+      const vLeft = v?.offsetLeft ?? 0
+      const vTop = v?.offsetTop ?? 0
+      const vWidth = v?.width ?? window.innerWidth
+      const vHeight = v?.height ?? window.innerHeight
+      const cs = getComputedStyle(el)
+      const safeTop = parseFloat(cs.getPropertyValue('--pop-safe-top')) || 0
+      const safeRight = parseFloat(cs.getPropertyValue('--pop-safe-right')) || 0
+      const safeBottom = parseFloat(cs.getPropertyValue('--pop-safe-bottom')) || 0
+      const safeLeft = parseFloat(cs.getPropertyValue('--pop-safe-left')) || 0
+      const isPhone = !!el.closest('[data-phone-reading]')
+      const marginX = 10
+      const minX = vLeft + safeLeft + marginX
+      const maxX = Math.max(minX, vLeft + vWidth - safeRight - marginX - w)
+      const anchorX = rect.left + rect.width / 2
+      const x = Math.round(Math.max(minX, Math.min(maxX, anchorX - w / 2)))
+      const minTop = vTop + safeTop + (isPhone ? 12 : 56)
+      const maxBottom = vTop + vHeight - safeBottom - (isPhone ? 48 : 80)
+      const spaceAbove = rect.top - minTop
+      const spaceBelow = maxBottom - (rect.top + rect.height)
+      const below = spaceAbove < h + gap && spaceBelow >= spaceAbove
+      const rawY = below ? rect.top + rect.height + gap : rect.top - h - gap
+      const absMinY = vTop + safeTop + 8
+      const absMaxY = Math.max(absMinY, vTop + vHeight - safeBottom - 8 - h)
+      const clampedBottom = Math.min(absMaxY, Math.max(absMinY, maxBottom - h))
+      const y = Math.round(Math.max(absMinY, Math.min(clampedBottom, rawY)))
+      const overlapsAnchor = y < rect.top + rect.height && y + h > rect.top
+      const arrowX = Math.round(Math.max(18, Math.min(Math.max(18, w - 18), anchorX - x)))
+      const showArrow = !overlapsAnchor && w >= 36
+      setPos((prev) =>
+        prev && prev.x === x && prev.y === y && prev.below === below && prev.arrowX === arrowX && prev.showArrow === showArrow
+          ? prev
+          : { x, y, below, arrowX, showArrow }
+      )
     }
-    y = Math.min(window.innerHeight - h - 80, y)
-    setPos({ x, y, below })
+    place()
+    window.addEventListener('resize', place)
+    window.visualViewport?.addEventListener('resize', place)
+    window.visualViewport?.addEventListener('scroll', place)
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place)
+    ro?.observe(el)
+    return () => {
+      window.removeEventListener('resize', place)
+      window.visualViewport?.removeEventListener('resize', place)
+      window.visualViewport?.removeEventListener('scroll', place)
+      ro?.disconnect()
+    }
   }, [rect.left, rect.top, rect.width, rect.height, gap, children])
   return (
     <div
       ref={ref}
       data-ui
-      className={'pop ' + className + (pos?.below ? ' below' : '')}
-      style={{ transform: `translate(${pos?.x ?? -999}px, ${pos?.y ?? -999}px)`, visibility: pos ? 'visible' : 'hidden' }}
+      className={'pop ' + className + (pos?.below ? ' below' : '') + (pos && !pos.showArrow ? ' no-arrow' : '')}
+      style={{
+        transform: `translate(${pos?.x ?? -999}px, ${pos?.y ?? -999}px)`,
+        visibility: pos ? 'visible' : 'hidden',
+        ['--arrow-x' as string]: pos ? `${pos.arrowX}px` : '50%',
+      }}
       onMouseDown={(e) => e.preventDefault()}
     >
       {children}
@@ -104,10 +148,10 @@ function KindToggle({ value, onPick }: { value: MarkKind; onPick: (k: MarkKind) 
   return (
     <div className="seg">
       <button className={value === 'highlight' ? 'on' : ''} title={t("Highlighter")} onClick={() => onPick('highlight')}>
-        <Icon.highlight size={16} />
+        <Icon.highlight size={15} />
       </button>
       <button className={value === 'underline' ? 'on' : ''} title={t("Underline")} onClick={() => onPick('underline')}>
-        <Icon.underline size={16} />
+        <Icon.underline size={15} />
       </button>
     </div>
   )
@@ -120,34 +164,50 @@ export function SelectionPopover({ onTextMap, onCanvasCommand }: { onTextMap: (t
   const target = range && resolveJudou(current?.parsed.chapters[range.chapter], range, annotations)
   return (
     <Floating rect={popover.rect}>
-      <KindToggle value={lastKind} onPick={(k) => useReader.setState({ lastKind: k })} />
-      <Swatches onPick={(c) => void mark(lastKind, c)} />
-      <span className="sep" />
-      <button className={'ib' + (target?.existing ? ' on' : '')} title={t("句读")} aria-label={t("句读")}
-        aria-pressed={!!target?.existing} disabled={!target} onClick={() => range && void toggleJudou(range)}>
-        <Icon.judou />
-      </button>
-      <button className="ib" title={t("Add inline note")} aria-label={t("Add inline note")} onClick={() => void mark(lastKind, lastColor, true)}>
-        <Icon.note />
-      </button>
-      <button className="askbtn" title={t("Ask AI about this")} onClick={() => startAsk()}>
-        <Icon.sparkle size={16} /> {t("Ask AI")}</button>
-      {onCanvasCommand && (
-        <button className="canvasbtn" data-canvas-command title={t("Agent 指令：在书桌画布绘制")} onClick={() => onCanvasCommand()}>
-          <Icon.canvas size={15} /> {t("Agent 指令")}
-        </button>
-      )}
-      <button className="ib" title={t('生成阅读地图')} aria-label={t('生成阅读地图')} onClick={() => onTextMap(popover.text ?? '', popover.locator)}><Icon.globe /></button>
-      <button
-        className="ib"
-        title={t("Copy")}
-        onClick={() => {
-          void navigator.clipboard?.writeText(popover.text ?? '')
-          say(t("Copied"))
-        }}
-      >
-        <Icon.copy />
-      </button>
+      <div className="pop-row pop-row-main">
+        <div className="pop-group pop-group-style">
+          <KindToggle value={lastKind} onPick={(k) => useReader.setState({ lastKind: k })} />
+          <Swatches onPick={(c) => void mark(lastKind, c)} />
+        </div>
+        <span className="sep pop-sep-note" />
+        <div className="pop-group pop-group-note">
+          <button className={'ib' + (target?.existing ? ' on' : '')} title={t("句读")} aria-label={t("句读")}
+            aria-pressed={!!target?.existing} disabled={!target} onClick={() => range && void toggleJudou(range)}>
+            <Icon.judou size={16} />
+          </button>
+          <button className="notebtn" title={t("Add inline note")} aria-label={t("Add inline note")} onClick={() => void mark(lastKind, lastColor, true)}>
+            <Icon.note size={14} /> <span>{t("笔记")}</span>
+          </button>
+        </div>
+      </div>
+      <span className="sep pop-row-sep" />
+      <div className="pop-row pop-row-actions">
+        <div className="pop-group pop-group-ai">
+          <button className="askbtn" title={t("Ask AI about this")} onClick={() => startAsk()}>
+            <Icon.sparkle size={14} /> <span>{t("Ask AI")}</span>
+          </button>
+          {onCanvasCommand && (
+            <button className="canvasbtn" data-canvas-command title={t("Agent 指令：在书桌画布绘制")} onClick={() => onCanvasCommand()}>
+              <Icon.canvas size={14} /> <span>{t("Agent 指令")}</span>
+            </button>
+          )}
+        </div>
+        <div className="pop-group pop-group-utils">
+          <button className="ib" title={t('生成阅读地图')} aria-label={t('生成阅读地图')} onClick={() => onTextMap(popover.text ?? '', popover.locator)}><Icon.globe size={16} /></button>
+          <span className="sep pop-sep-utils" />
+          <button
+            className="ib"
+            title={t("Copy")}
+            aria-label={t("Copy")}
+            onClick={() => {
+              void navigator.clipboard?.writeText(popover.text ?? '')
+              say(t("Copied"))
+            }}
+          >
+            <Icon.copy size={16} />
+          </button>
+        </div>
+      </div>
     </Floating>
   )
 }
@@ -192,67 +252,82 @@ export function MarkPopover({ onTextMap, onCanvasCommand }: { onTextMap: (text: 
             </Floating>}
         {a && popover && a.kind !== 'judou' &&
             <Floating rect={popover.rect} className="mark-popover" onDismiss={() => setPopover(null)}>
-      <KindToggle value={a.kind} onPick={(k) => void restyle(a.id, { kind: k })} />
-      <Swatches value={a.color} onPick={(c) => {
-        void restyle(a.id, { color: c })
-        setPopover(null)
-      }} />
-      <span className="sep" />
-      {!a.note ? (
-        <button className="ib" title={t("Add inline note")} aria-label={t("Add inline note")} onClick={() => void addNoteToMark(a.id)}>
-          <Icon.note />
-        </button>
-      ) : (
-        <button
-          className="ib"
-          title={t("Edit inline note")} aria-label={t("Edit inline note")}
-          onClick={() => {
-            void useReader.getState().editNote(a.id)
-          }}
-        >
-          <Icon.note />
-        </button>
-      )}
-      <button className="askbtn" title={t("Ask AI about this")} onClick={() => startAsk()}>
-        <Icon.sparkle size={16} /> {t("Ask AI")}</button>
-      {onCanvasCommand && (
-        <button className="canvasbtn" data-canvas-command title={t("Agent 指令：在书桌画布绘制")} onClick={() => onCanvasCommand(a.id)}>
-          <Icon.canvas size={15} /> {t("Agent 指令")}
-        </button>
-      )}
-      <button className="ib" title={t('生成阅读地图')} aria-label={t('生成阅读地图')} onClick={() => onTextMap(a.quote, a.locator)}><Icon.globe /></button>
-      <button type="button" className={'ib mark-mindmap' + (ready ? ' is-ready' : '')} data-mark-mindmap
-        title={preparing ? t("正在保存划线…") : mapLabel} aria-label={mapLabel} disabled={preparing} aria-busy={preparing}
-        onClick={() => void openMap()}>
-        <Icon.mindmap size={20} />
-        {ready && <span className="toc-mindmap-check" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="m2.5 6 2.2 2.2 4.8-4.8" /></svg></span>}
-      </button>
-      <button
-        type="button"
-        className="ib"
-        data-copy-anchor
-        title={t('复制跨书锚点')}
-        aria-label={t('复制跨书锚点')}
-        onClick={() => {
-          if (!current) return
-          const anchorMd = formatPassageAnchorMarkdown({
-            bookId: a.bookId || current.meta.id,
-            bookTitle: current.meta.title,
-            quote: a.quote,
-            locator: a.locator,
-            origin: location.origin,
-            fallbackLabel: t('书籍段落锚点'),
-          })
-          void copyTextToClipboard(anchorMd).then((copied) => {
-            say(t(copied ? '已复制跨书锚点' : '复制失败，请重试'))
-          })
-        }}
-      >
-        <Icon.anchor />
-      </button>
-      <button className="ib danger" title={t("Remove mark")} onClick={() => void removeMark(a.id)}>
-        <Icon.trash />
-      </button>
+      <div className="pop-row pop-row-main">
+        <div className="pop-group pop-group-style">
+          <KindToggle value={a.kind} onPick={(k) => void restyle(a.id, { kind: k })} />
+          <Swatches value={a.color} onPick={(c) => {
+            void restyle(a.id, { color: c })
+            setPopover(null)
+          }} />
+        </div>
+        <span className="sep pop-sep-note" />
+        <div className="pop-group pop-group-note">
+          {!a.note ? (
+            <button className="notebtn" title={t("Add inline note")} aria-label={t("Add inline note")} onClick={() => void addNoteToMark(a.id)}>
+              <Icon.note size={14} /> <span>{t("笔记")}</span>
+            </button>
+          ) : (
+            <button
+              className="notebtn has-note"
+              title={t("Edit inline note")} aria-label={t("Edit inline note")}
+              onClick={() => {
+                void useReader.getState().editNote(a.id)
+              }}
+            >
+              <Icon.note size={14} /> <span>{t("笔记")}</span><span className="note-dot" aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      </div>
+      <span className="sep pop-row-sep" />
+      <div className="pop-row pop-row-actions">
+        <div className="pop-group pop-group-ai">
+          <button className="askbtn" title={t("Ask AI about this")} onClick={() => startAsk()}>
+            <Icon.sparkle size={14} /> <span>{t("Ask AI")}</span>
+          </button>
+          {onCanvasCommand && (
+            <button className="canvasbtn" data-canvas-command title={t("Agent 指令：在书桌画布绘制")} onClick={() => onCanvasCommand(a.id)}>
+              <Icon.canvas size={14} /> <span>{t("Agent 指令")}</span>
+            </button>
+          )}
+        </div>
+        <div className="pop-group pop-group-utils">
+          <button className="ib" title={t('生成阅读地图')} aria-label={t('生成阅读地图')} onClick={() => onTextMap(a.quote, a.locator)}><Icon.globe size={16} /></button>
+          <button type="button" className={'ib mark-mindmap' + (ready ? ' is-ready' : '')} data-mark-mindmap
+            title={preparing ? t("正在保存划线…") : mapLabel} aria-label={mapLabel} disabled={preparing} aria-busy={preparing}
+            onClick={() => void openMap()}>
+            <Icon.mindmap size={16} />
+            {ready && <span className="toc-mindmap-check" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="m2.5 6 2.2 2.2 4.8-4.8" /></svg></span>}
+          </button>
+          <span className="sep pop-sep-utils" />
+          <button
+            type="button"
+            className="ib"
+            data-copy-anchor
+            title={t('复制跨书锚点')}
+            aria-label={t('复制跨书锚点')}
+            onClick={() => {
+              if (!current) return
+              const anchorMd = formatPassageAnchorMarkdown({
+                bookId: a.bookId || current.meta.id,
+                bookTitle: current.meta.title,
+                quote: a.quote,
+                locator: a.locator,
+                origin: location.origin,
+                fallbackLabel: t('书籍段落锚点'),
+              })
+              void copyTextToClipboard(anchorMd).then((copied) => {
+                say(t(copied ? '已复制跨书锚点' : '复制失败，请重试'))
+              })
+            }}
+          >
+            <Icon.anchor size={16} />
+          </button>
+          <button className="ib danger" title={t("Remove mark")} aria-label={t("Remove mark")} onClick={() => void removeMark(a.id)}>
+            <Icon.trash size={16} />
+          </button>
+        </div>
+      </div>
     </Floating>}
     </>
   )

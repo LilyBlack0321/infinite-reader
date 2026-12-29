@@ -138,6 +138,7 @@ export class CanvasCardObject {
   private bakeToken = 0
   private lastSceneKey = ''
   private lastStatusKey = ''
+  private darkDesk = false
   private lastScale = 0
   private disposed = false
   private maxAnisotropy: number
@@ -178,6 +179,24 @@ export class CanvasCardObject {
     this.group.add(this.shadow, this.mesh)
     this.group.rotation.z = item.rotation
     this.updateTexture(item, '正在检索全书…', 2.0)
+  }
+
+  setDeskTone(darkDesk: boolean) {
+    if (this.darkDesk === darkDesk) return
+    this.darkDesk = darkDesk
+    this.mat.emissiveIntensity = darkDesk ? 0.28 : 0.45
+    this.shadowMat.opacity = darkDesk ? 0.42 : 0.24
+  }
+
+  setWidth(nextWidth: number, rebakeScale?: number) {
+    const clamped = Math.min(16, Math.max(4.2, nextWidth))
+    const aspect = this.width / Math.max(0.01, this.height)
+    this.item = { ...this.item, width: clamped }
+    this.applyGeometry(clamped, clamped / Math.max(0.35, aspect))
+    if (rebakeScale !== undefined) {
+      this.lastScale = 0
+      this.updateTexture(this.item, '', rebakeScale)
+    }
   }
 
   private applyGeometry(w: number, h: number) {
@@ -260,7 +279,8 @@ export class CanvasCardObject {
     if (Math.abs(this.lift - this.liftTarget) < 0.004) this.lift = this.liftTarget
     this.group.position.set(this.worldX, this.worldY, this.worldZ + this.lift * 0.22)
     this.shadow.position.set(0.16 + this.lift * 0.14, -0.22 - this.lift * 0.16, -0.015 - this.lift * 0.18)
-    this.shadowMat.opacity = 0.24 - this.lift * 0.05
+    const baseShadow = this.darkDesk ? 0.42 : 0.24
+    this.shadowMat.opacity = baseShadow - this.lift * 0.06
     return Math.abs(this.lift - prev) > 0.0005
   }
 

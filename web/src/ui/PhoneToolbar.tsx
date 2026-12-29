@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { needsOcrProfile } from '../../../shared/pdfProfile.ts'
 import { t } from '../i18n'
 import { useReader } from '../store/useReader'
+import { PageColorOptions } from './PageColorOptions'
 import { FontOptions } from './FontOptions'
 import { ImmersiveControl } from './ImmersiveControl'
 import { TypesettingOptions } from './ReadingOptions'
@@ -54,6 +55,7 @@ export function PhoneToolbar() {
         })()}
         <TypesettingOptions scene={scene} />
         <ScreenAwakeOptions />
+        <PageColorOptions />
         <FontOptions />
       </section>}
       <div className="phone-progress">

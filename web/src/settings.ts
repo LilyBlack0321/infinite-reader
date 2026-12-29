@@ -106,6 +106,20 @@ export function endpaperSurface(id: EndpaperId) {
   return ENDPAPER_SURFACES.find((surface) => surface.id === id) ?? ENDPAPER_SURFACES[0]
 }
 
+/** Page faces use a separate appearance preference. Default keeps the original warm paper. */
+export const PAGE_COLORS = [
+  { id: 'original', label: 'Default', swatch: '#f3e7d3' },
+  { id: 'cream', label: 'Cream', swatch: '#f8e4bd' },
+  { id: 'mist', label: 'Mist blue', swatch: '#d4e5f8' },
+  { id: 'mint', label: 'Mint', swatch: '#d4ecdc' },
+  { id: 'rose', label: 'Blush', swatch: '#f7dce6' },
+] as const
+export type PageColorId = (typeof PAGE_COLORS)[number]['id']
+
+export function pageColorOf(value: unknown) {
+  return PAGE_COLORS.find(color => color.id === value) ?? PAGE_COLORS[0]
+}
+
 /** Auto-release timeouts (minutes) for Screen Wake Lock while reading; 0 follows system sleep. */
 export const SCREEN_AWAKE_OPTIONS = [
   { id: 0, label: 'Follow system' },
@@ -163,6 +177,7 @@ export interface Prefs {
   /** 'right-drag to tilt' onboarding hint shown / used */
   tiltHintSeen: boolean
   /** desk surface, using the original persisted IDs */
+  pageColor: PageColorId
   desk: DeskId
   /** inner cover paper, shared by the front and back boards */
   endpaper: EndpaperId
@@ -193,6 +208,7 @@ const defaults: Prefs = {
   turnHintSeen: false,
   tiltHintSeen: false,
   desk: DEFAULT_DESK,
+  pageColor: PAGE_COLORS[0].id,
   endpaper: DEFAULT_ENDPAPER,
   screenAwakeMinutes: DEFAULT_SCREEN_AWAKE_MINUTES,
   showSpineDouban: true,
@@ -215,6 +231,7 @@ export function loadPrefs(): Prefs {
       turnHintSeen: !!p.turnHintSeen,
       tiltHintSeen: !!p.tiltHintSeen,
       desk: deskIdOf(p.desk),
+      pageColor: pageColorOf(p.pageColor).id,
       endpaper: endpaperIdOf(p.endpaper),
       screenAwakeMinutes: screenAwakeMinutesOf(p.screenAwakeMinutes),
       showSpineDouban: p.showSpineDouban !== false,

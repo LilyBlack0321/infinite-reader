@@ -101,6 +101,13 @@ try {
   await page.click('.appearance-pop [role="radiogroup"][aria-label="Endpaper"] [aria-label="Sage"]')
   await page.waitForFunction(() => window.__store.getState().endpaper === 'sage')
   check(await page.evaluate(() => window.__store.getState().endpaper === 'sage'), 'endpaper selection still works independently')
+  const original = await page.evaluateHandle(() => window.__reader.pagination)
+  await page.click('.appearance-pop [aria-label="Page color"] [aria-label="Mint"]')
+  check(await page.evaluate(pag => window.__reader.pagination === pag && window.__reader.pageColor === 'mint' &&
+    window.__store.getState().endpaper === 'sage', original), 'page color leaves the lining and layout unchanged')
+  await original.dispose()
+  await page.click('.appearance-pop [aria-label="Page color"] [aria-label="Default"]')
+  check(await page.evaluate(() => window.__reader.pageTint.getHex() === 0xffffff), 'default restores the original page material')
   await page.select('.appearance-pop select', 'classic')
   await page.waitForFunction(() => !window.__store.getState().loading && window.__store.getState().readerFont === 'classic', { timeout: 60000 })
   await page.waitForSelector('.appearance-pop')
