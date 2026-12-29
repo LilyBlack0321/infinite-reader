@@ -52,6 +52,7 @@ export interface BookOptions {
   desktopSingleSheet?: boolean
   showThrough?: number
   pageHeight?: number
+  pageTint?: THREE.Color
   leafCount: number
   turned: number
   open: boolean
@@ -95,6 +96,7 @@ export class BookModel {
   private frontBoard: THREE.Mesh
   private backBoard: THREE.Mesh
   private innerMat: THREE.MeshStandardMaterial
+  private readonly pageTint: THREE.Color
 
   private st: Uint8Array
   private nL: number
@@ -148,6 +150,7 @@ export class BookModel {
       roughness: opts.cover.glossy ? 0.38 : 0.62,
       metalness: 0,
     })
+    this.pageTint = opts.pageTint ?? new THREE.Color()
     this.innerMat = new THREE.MeshStandardMaterial({
       map: opts.cover.inner,
       color: endpaperSurface(opts.endpaper ?? DEFAULT_ENDPAPER).swatch,
@@ -264,6 +267,7 @@ export class BookModel {
     lm = this.pool.pop() || new LeafMesh(this.W, this.H)
     lm.mesh.visible = true
     lm.key = k
+    lm.uniforms.uPageTint.value = this.pageTint
     lm.uniforms.uLightDirV.value.copy(this.lightDirV)
     if (this.singlePage) { lm.uniforms.uShowThrough.value = 0; lm.uniforms.uPhone.value = 1 }
     else if (this.customShowThrough !== undefined) lm.uniforms.uShowThrough.value = this.customShowThrough

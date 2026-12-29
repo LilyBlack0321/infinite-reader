@@ -12,7 +12,8 @@ import type { PdfBookSession } from '../book/pdf/session'
 import type { PdfPageLink } from '../book/pdf/textNormalize'
 import { resolveBookPlaceMarks, touchedPlacePages, type PlaceHighlight } from '../book/placeHighlights'
 import { readerWheelIntent, type WebKitGesture } from './viewGestures'
-import { DEFAULT_ENDPAPER, TILT_DEFAULT, TILT_MAX, TILT_MIN, TILT_PRESETS, type DeskId, type EndpaperId } from '../settings'
+import { DEFAULT_ENDPAPER, TILT_DEFAULT, TILT_MAX, TILT_MIN, TILT_PRESETS, type DeskId, type EndpaperId,
+  loadPrefs, pageColorOf, savePrefs, type PageColorId } from '../settings'
 import * as THREE from 'three'
 import { READER_FOV as FOV, updateReaderCamera } from './readerCamera'
 import { hash, judouSymbolOf, type Annotation, type Locator } from '../book/annotations'
@@ -165,6 +166,9 @@ export class ReaderScene {
   readonly scene = new THREE.Scene()
   readonly camera: THREE.PerspectiveCamera
   private desk = createDesk()
+  // Keep one live tint across page turns, recycled leaves and reflows.
+  private readonly pageTint = new THREE.Color()
+  pageColor = loadPrefs().pageColor
   private endpaper: EndpaperId = DEFAULT_ENDPAPER
   private spot: THREE.SpotLight
   private el: HTMLElement
@@ -363,6 +367,7 @@ export class ReaderScene {
     this.canvas.className = 'desk-canvas'
     container.appendChild(this.canvas)
 
+    this.updatePageTint()
     this.camera = new THREE.PerspectiveCamera(FOV, 1, 4, 900)
     this.scene.background = new THREE.Color(0x0b0705)
     this.scene.add(this.desk.mesh)
@@ -686,6 +691,7 @@ export class ReaderScene {
       },
       cover: b.cover,
       endpaper: this.endpaper,
+      pageTint: this.pageTint,
     })
     this.book.onSettle = (physTurned, isOpen) => {
       const logical = physicalTurnedToLogical(physTurned, leafCount, rtl)
@@ -1794,6 +1800,25 @@ export class ReaderScene {
   setDesk(id: DeskId) {
     this.desk.setSurface(id)
     this.needsRender = true
+  }
+
+  private updatePageTint() {
+    const color = pageColorOf(this.pageColor)
+    // A white multiplier leaves the original shader and lamp completely unchanged.
+    // Other swatches are expressed relative to the warm lit stock in linear RGB.
+    if (color.id === 'original') this.pageTint.setRGB(1, 1, 1)
+    else {
+      const paper = new THREE.Color(pageColorOf('original').swatch)
+      const tint = this.pageTint.set(color.swatch)
+      tint.setRGB(tint.r / paper.r, tint.g / paper.g, tint.b / paper.b)
+    }
+  }
+
+  setPageColor(id: PageColorId) {
+    this.pageColor = pageColorOf(id).id
+    this.updatePageTint()
+    this.needsRender = true
+    savePrefs({ pageColor: this.pageColor })
   }
 
   setEndpaper(id: EndpaperId) {
