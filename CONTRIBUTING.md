@@ -1,8 +1,60 @@
-# 参与贡献（Contributing）
+# Contributing to Infinite Reader
 
-欢迎向 Infinite Reader 提交 Issue 和 Pull Request！为了保证改动可以顺利通过 CI 并同步上线，请在提交 PR 前核对以下约定。
+English · [中文指南](#参与贡献)
 
-## 代码规范
+Thank you for helping make Infinite Reader better! Keeping PRs focused and small makes review, CI verification, and deployment fast for everyone.
+
+## Ground Rules
+
+- **Indentation & style**: Use **2 spaces** and follow the existing TypeScript / React / CSS conventions.
+- **Linting**: Run `npm --prefix web run lint` (`oxlint`) with zero errors and no new warnings.
+- **Internationalization (i18n)**: Wrap every user-facing string with `t("...")` and add the matching `[zh, en]` pair to [`shared/messages.json`](./shared/messages.json).
+- **Keep static assets and layout clean**:
+  - Do not remove inline styles from [`web/fonts/licenses.html`](./web/fonts/licenses.html) or rewrite its relative `*-OFL.txt` links to `../public/`.
+  - Do not commit IDE metadata (e.g. `.idea/`), `.DS_Store`, secrets, local `.env`/`.dev.vars`, extra `.epub` files, or unapproved root-level files.
+- **Scope**: For larger architectural changes or local system integrations, please open a [Discussion](https://github.com/dracohu2025-cloud/infinite-reader/discussions) first to align on design and scope.
+
+## Local Verification
+
+Run from the repository root:
+
+```bash
+# 1. Repository contract, font license page, and i18n catalog check
+node web/scripts/check-pr-contract.mjs
+
+# 2. Frontend lint, unit tests, and production build
+cd web
+npm run lint
+find src -name '*.test.ts' -print0 | sort -z | xargs -0 node --experimental-transform-types --test
+npm run build
+cd ..
+
+# 3. Worker typecheck and tests (when changing worker/ or shared/)
+cd worker
+npm run typecheck
+npm test
+cd ..
+
+# 4. DSH plugin checks (when changing dsh-plugin/)
+cd dsh-plugin
+npm run typecheck && npm run build && npm test
+cd ..
+```
+
+For UI, typesetting, or 3D reader changes, please run the relevant Chrome checks under `web/scripts/` (or add focused unit tests).
+
+## Pull Request Tips
+
+- Keep **Allow edits by maintainers** enabled so maintainers can help polish minor style, i18n, or edge-case tests before merging.
+- Briefly describe motivation, scope, verification steps, and attach screenshots for visual changes.
+
+---
+
+## 参与贡献
+
+欢迎向 Infinite Reader 提交 Issue、Discussion 与 Pull Request！保持 PR 小而聚焦，能让评审、CI 验证和同步上线都更顺畅。
+
+### 代码规范
 
 - **缩进与格式**：统一使用 **2 空格** 缩进，遵循现有 TypeScript / React / CSS 风格。
 - **前端 Lint**：提交前运行 `npm --prefix web run lint`（`oxlint`），确保无报错与新增警告。
@@ -10,37 +62,16 @@
 - **保护静态入口与目录结构**：
   - 请勿删改 [`web/fonts/licenses.html`](./web/fonts/licenses.html) 的内联样式或将其 `*-OFL.txt` 相对链接改为 `../public/`。
   - 请勿提交 IDE 配置（如 `.idea/`）、`.DS_Store`、密钥文件、本地 `.env`/`.dev.vars`、额外的 `.epub` 样书或在仓库根目录新增未约定文件。
+- **大改动先讨论**：涉及后端架构调整、额外本地进程/服务或跨系统桥接的提议，建议先在 [Discussions](https://github.com/dracohu2025-cloud/infinite-reader/discussions) 交流方案。
 
-## 提交前本地验证
+### Pull Request 建议
 
-在仓库根目录执行以下命令：
+- 在创建 PR 时，建议保持勾选 **Allow edits by maintainers**，以便维护者在合并前协助补齐小幅样式、文案、冲突消解或边界测试。
+- 涉及界面或交互改动时，欢迎附上桌面端或移动端截图说明效果。
+- 提交前请运行上方英文部分的「Local Verification」命令（仓库契约、`oxlint`、单元测试、构建及涉及模块的检查）。
+- 所有合入 `main` 的变更均会通过 [CI 检查](./.github/workflows/ci.yml)。
 
-```bash
-# 1. 仓库契约与静态页检查
-node web/scripts/check-pr-contract.mjs
+## Code of Conduct & Security
 
-# 2. 前端 Lint、单元测试与构建
-cd web
-npm run lint
-find src -name '*.test.ts' -print0 | sort -z | xargs -0 node --experimental-transform-types --test
-npm run build
-cd ..
-
-# 3. Worker 类型检查与全量测试
-cd worker
-npm run typecheck
-npm test
-```
-
-如果改动涉及阅读器交互或书架逻辑，建议在 `web/scripts/` 中运行对应的浏览器检查脚本（或在新增功能时补充相应测试）。
-
-## Pull Request 建议
-
-- 在创建 PR 时，建议保持勾选 **Allow edits by maintainers**，以便维护者在合并前协助补齐小幅样式、文案或边界测试。
-- PR 描述中简述改动动机、影响范围及验证结果。
-
-## 部署与分支同步约定
-
-- 生产发布统一通过 `origin/main` → [CI 检查](./.github/workflows/ci.yml) → [Release 工作流](./.github/workflows/release.yml) 完成，避免线上代码与仓库主分支漂移。
-- 若因紧急排查或验证从本地工作区直接部署了前端或 Worker（包括已执行的 D1 迁移），**部署后必须立即提交并合并到 `origin/main`**，禁止让生产环境长期包含未提交或未合并的改动，以免后续触发 `release.yml` 时覆盖回退已上线功能。
-- 多 worktree 或并行开发时，在触发 `release.yml` 前先核对主工作区及各活跃分支是否仍有未合并的线上改动。
+- Please follow our [Code of Conduct](./CODE_OF_CONDUCT.md) in all community spaces.
+- Report security issues privately according to [`SECURITY.md`](./SECURITY.md).

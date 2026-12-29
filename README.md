@@ -1,49 +1,164 @@
 <p align="center">
-  <img src="./web/public/favicon.svg" width="64" height="64" alt="Infinite Reader 图标" />
+  <img src="./web/public/favicon.svg" width="68" height="68" alt="Infinite Reader icon" />
 </p>
 
 <h1 align="center">Infinite Reader</h1>
 
-<p align="center">一款适合沉浸阅读的网页 EPUB 阅读器。</p>
-
 <p align="center">
-  <a href="https://ereader.space/shelf">在线体验</a> ·
-  <a href="#本地运行">本地运行</a> ·
-  <a href="./worker/README.md">后端开发</a>
+  A calm, physical 3D reader for <strong>EPUB &amp; PDF</strong> in your browser — with realistic page physics, inline Markdown notes, an AI reading companion, desk canvas cards, and 3D reading maps.
 </p>
 
-<p align="center">开源版会随正式版本更新。</p>
+<p align="center">
+  <strong>English</strong> · <a href="./README.zh-CN.md">简体中文</a>
+</p>
 
-![Infinite Reader 中打开中文样书的仿真双页视图](./web/public/landing/reader-zh-CN.webp)
+<p align="center">
+  <a href="https://ereader.space/shelf"><img src="https://img.shields.io/badge/Live_Demo-ereader.space-c89c54?style=flat-square&logoColor=white" alt="Live Demo" /></a>
+  <a href="https://github.com/dracohu2025-cloud/infinite-reader/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/dracohu2025-cloud/infinite-reader/ci.yml?branch=main&style=flat-square&label=CI" alt="CI Status" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-516d59?style=flat-square" alt="Apache-2.0 License" /></a>
+  <img src="https://img.shields.io/badge/Node.js-22.12%2B-3c3730?style=flat-square" alt="Node.js 22.12+" />
+  <a href="https://github.com/dracohu2025-cloud/infinite-reader/discussions"><img src="https://img.shields.io/badge/Community-Discussions-4d5d6e?style=flat-square" alt="GitHub Discussions" /></a>
+</p>
 
-## 阅读体验
+<p align="center">
+  <a href="https://ereader.space/shelf">Try online</a> ·
+  <a href="#quick-start-local-mode">Quick start</a> ·
+  <a href="#self-hosting">Self-host</a> ·
+  <a href="#dsh-plugin">DSH plugin</a> ·
+  <a href="./CONTRIBUTING.md">Contributing</a>
+</p>
 
-- **仿真翻页**　桌面双页和移动端单页阅读，支持调节字体、字号和主题。
-- **划线与笔记**　用高亮、下划线和 Markdown 笔记记录阅读，随时回到原文。
-- **AI 伴读**　围绕选中文本或全书提问，按引用回到原文。明确要求时可搜索外部资料。
-- **阅读地图**　从正文和书中图片识别地点，在 3D 地图上查看位置和地形。
+<p align="center">
+  <img src="./docs/assets/hero-en.webp" alt="Infinite Reader 3D open book spread showing Alice's Adventures in Wonderland on a walnut desk" width="96%" />
+</p>
 
-## 本地运行
+---
 
-使用 Node.js 22.12 或更新版本，在仓库根目录运行以下命令。
+## Why Infinite Reader?
+
+Digital reading rarely feels like settling down with a real book. Infinite Reader pairs WebGL/Three.js paper physics with modern research tools — keeping everything serene when you just want to read, and close at hand when you want to think deeply.
+
+- **Physical 3D book & typesetting** — Arc-length page curling, subtle show-through from the reverse face, warm desk lighting, **5 desks**, **5 endpapers**, **5 independent page colors** (shader-masked so illustrations, highlights, and dark ink keep true color), live **text size / line spacing / paragraph gap** controls with anchor-locked reflow, **immersive mode** (`I` / `Esc`), **wheel page-turning** (keeping `Ctrl`/`⌘` zoom), and optional **per-book pan/zoom memory**.
+- **EPUB & PDF reading** — Seamless EPUB typography (with CJK & Western font subsets) plus PDF in both **Original** and **Reflow** modes, password-protected PDF unlocking, cloud OCR for scanned/garbled PDFs, and cross-mode annotation bridging.
+- **Annotations, inline Markdown notes & bookmarks** — Highlights, underlines, traditional **Judou** punctuation marks, tags, collapsible inline Markdown notes positioned right in the page margin, and illustrated physical bookmarks you can slip into any spread.
+- **AI companion & 3D desk canvas** — Ask questions about a highlighted passage or the whole book with traceable citation jumps, optional web search, **chapter mindmaps**, and **Excalidraw 3D paper cards** generated on the desk by the Canvas Agent.
+- **3D Reading Maps (Text Atlas)** — Extract places mentioned in the text or book illustrations and explore them on interactive 3D terrain and hydrology maps.
+- **Offline-ready PWA & mobile** — Dedicated single-page phone/tablet reader with touch curl gestures, safe-area layout, screen wake lock, and full offline shell caching.
+- **DeepSeek Harness integration** — Native [`dsh-plugin/`](./dsh-plugin) connecting DSH Desktop/Web to your library with 6 agent tools and an embedded reading companion.
+
+---
+
+## Showcase
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./docs/assets/appearance-en.webp" alt="Reading appearance panel with typography sliders, wheel mode, desk, endpaper, and page color controls" />
+      <br /><sub><strong>Appearance &amp; Typography</strong> — Live sliders, wheel mode, view memory, desks, endpapers &amp; page colors</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="./docs/assets/page-colors.webp" alt="Four independent page color presets: Cream, Mist blue, Mint, and Blush" />
+      <br /><sub><strong>Independent Page Colors</strong> — Cream, Mist blue, Mint &amp; Blush with matching page-stack edges</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./docs/assets/immersive-en.webp" alt="Pure distraction-free immersive reading mode on desktop" />
+      <br /><sub><strong>Immersive Mode</strong> — Press <code>I</code> to hide every control; press <code>Esc</code> to return</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="./docs/assets/bookmark.webp" alt="Illustrated physical bookmark resting inside an open Chinese spread" />
+      <br /><sub><strong>Physical Bookmarks &amp; CJK Typography</strong> — Crisp WenKai subsets &amp; warm paper lighting</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./docs/assets/mobile-reading.webp" alt="Mobile single-page reader in Mint paper next to the 4-column toolbar and appearance sheet" />
+      <br /><sub><strong>Mobile Single-Page Reader</strong> — Touch curl, wake lock, typography sliders &amp; 4-column controls</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="./docs/assets/shelf-en.webp" alt="Infinite Reader bookshelf view with built-in sample books" />
+      <br /><sub><strong>Bookshelf</strong> — Built-in English &amp; Chinese samples, search, progress rings &amp; layouts</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## Quick Start (Local Mode)
+
+No backend or API keys required. Books and annotations stay in your browser's IndexedDB.
+
+**Prerequisites:** Node.js `22.12+`
 
 ```bash
+git clone https://github.com/dracohu2025-cloud/infinite-reader.git
+cd infinite-reader
+
 npm --prefix web ci
 VITE_BACKEND=local npm --prefix web run dev
 ```
 
-打开[本地中文样书](http://localhost:5173/?sample=zh&lang=zh-CN)，也可以在书架导入自己的 EPUB。本地模式将书籍和批注保存在浏览器中。云同步和 AI 功能需要配置 [Cloudflare Worker](./worker/README.md)。
+Open:
+- English sample: <http://localhost:5173/?sample=alice&lang=en>
+- Chinese sample: <http://localhost:5173/?sample=zh&lang=zh-CN>
 
-## 项目结构
+You can also open your own EPUB/PDF files on the local shelf. Cloud sync, AI companion, OCR, desk canvas, and online reading maps are powered by the Cloudflare Worker backend below.
 
-| 目录 | 职责 |
+## Self-Hosting
+
+The full-stack deployment runs on a single Cloudflare Worker serving both static frontend assets and `/api/*` endpoints, backed by D1, R2, Queues, Workers AI, Vectorize, and Durable Objects (plus optional Google OAuth, email login, DeepSeek LLM, and Stripe billing).
+
+- Backend setup, environment variables, and deployment guide: [`worker/README.md`](./worker/README.md)
+- REST & SSE API reference: [`worker/API.md`](./worker/API.md)
+- Frontend development notes: [`web/README.md`](./web/README.md)
+
+## DSH Plugin
+
+Use Infinite Reader inside [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) Desktop or Web with 6 reading agent tools and an embedded 3D companion panel. See [`dsh-plugin/README.md`](./dsh-plugin/README.md) for installation and configuration instructions.
+
+---
+
+## Repository Structure
+
+| Directory | Responsibility |
 | --- | --- |
-| [`web/`](./web) | React 阅读界面、Vite 构建与 Three.js 仿真书页 |
-| [`worker/`](./worker) | Hono 与 Cloudflare Workers 提供的登录、云存储和 AI 服务 |
-| [`shared/`](./shared) | 前后端共用的类型、校验规则和中英文文案 |
+| [`web/`](./web) | React 19 UI, Vite build, Three.js 3D book engine, typesetting, PDF/EPUB loaders, and offline PWA |
+| [`worker/`](./worker) | Hono on Cloudflare Workers for login, D1/R2 storage, vector search, async indexing, AI agent, OCR, and billing |
+| [`shared/`](./shared) | Shared TypeScript types, layout/citation helpers, validation schemas, and `[zh, en]` i18n catalog |
+| [`dsh-plugin/`](./dsh-plugin) | DeepSeek Harness plugin proxying reader views and exposing 6 Agent tools |
+| [`docs/`](./docs) | Architecture specs, rendering deep dives, and gallery assets |
 
-开发文档涵盖 [API](./worker/API.md)、[阅读地图](./docs/text-atlas.md)和 [AI 伴读](./docs/pi-agent-integration.md)。推送到 `main` 或向 `main` 提交 PR 时会运行 [CI 检查](./.github/workflows/ci.yml)。自建部署参考 [Worker 配置文档](./worker/README.md#deploy)。
+### Selected Documentation
 
-## 许可
+- **Reading & UI:** [Phone reading](./docs/phone-reading.md) · [Cross-page selection](./docs/cross-page-selection.md) · [Judou punctuation](./docs/judou.md) · [Inline Markdown notes](./docs/inline-note-markdown.md) · [i18n](./docs/i18n.md)
+- **Formats:** [PDF architecture](./docs/pdf-support-architecture.md) · [Book bibliography](./docs/book-bibliography.md)
+- **AI & Maps:** [Pi Agent integration](./docs/pi-agent-integration.md) · [Desk Canvas Agent](./docs/desk-canvas-agent.md) · [Chapter mindmaps](./docs/chapter-mindmaps.md) · [3D Reading Maps (Text Atlas)](./docs/text-atlas.md)
 
-项目的原创源码和文档采用 [Apache-2.0](./LICENSE) 协议。第三方组件、字体和地图数据遵循各自的许可，相关署名见 [NOTICE](./NOTICE)。
+---
+
+## Verification & Contributing
+
+Every push and pull request runs [CI checks](./.github/workflows/ci.yml) covering repository contract, linting, unit tests, production build, Worker tests, DSH plugin checks, and Chrome E2E suites.
+
+```bash
+# Repository contract, font licenses & i18n catalog
+node web/scripts/check-pr-contract.mjs
+
+# Frontend lint, unit tests & build
+npm --prefix web run lint
+(cd web && find src -name '*.test.ts' -print0 | sort -z | xargs -0 node --experimental-transform-types --test)
+npm --prefix web run build
+
+# Worker typecheck & test suite
+npm --prefix worker run typecheck
+npm --prefix worker test
+```
+
+Contributions are warmly welcomed! Please read [`CONTRIBUTING.md`](./CONTRIBUTING.md), our [`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md), and [`SECURITY.md`](./SECURITY.md) before opening a PR or reporting an issue.
+
+> Public source snapshots are published alongside production releases of [`ereader.space`](https://ereader.space).
+
+## License
+
+Original source code and documentation are licensed under the [Apache License 2.0](./LICENSE). Third-party libraries, fonts, and map data retain their respective terms and attributions — see [`NOTICE`](./NOTICE).
