@@ -7,12 +7,13 @@ import './reading-options.css'
 
 export function TypesettingOptions({ scene }: { scene: ReaderScene }) {
   const id = useId()
-  const [values, setValues] = useState(scene.textLayout)
+  const [, refresh] = useState(0)
+  const values = scene.textLayout
   const defaults = scene.phone ? PHONE_TEXT : DESKTOP_TEXT
   const limits = textLimits(scene.phone)
   const update = (layout: TextLayout) => {
     scene.setTextLayout(layout)
-    setValues(scene.textLayout)
+    refresh(n => n + 1)
   }
   const row = (key: keyof TextLayout, label: string) => {
     const value = values[key]
@@ -46,12 +47,13 @@ export function TypesettingOptions({ scene }: { scene: ReaderScene }) {
 }
 
 export function WheelOptions({ scene }: { scene: ReaderScene }) {
-  const [mode, setMode] = useState(scene.wheelMode)
-  const [remember, setRemember] = useState(scene.rememberBookView)
+  const [, refresh] = useState(0)
+  const mode = scene.wheelMode
+  const remember = scene.rememberBookView
   const hint = useId()
   const mac = DEFAULT_WHEEL_MODE === 'pan'
   const option = (value: WheelMode, label: string) => <button type="button" data-wheel={value}
-    aria-pressed={mode === value} onClick={() => { scene.setWheelMode(value); setMode(value) }}>{label}</button>
+    aria-pressed={mode === value} onClick={() => { scene.setWheelMode(value); refresh(n => n + 1) }}>{label}</button>
   return <section className="appearance-section wheel-options">
     <div className="wheel-row">
       <h2>{t('Mouse wheel')}</h2>
@@ -63,7 +65,7 @@ export function WheelOptions({ scene }: { scene: ReaderScene }) {
     </div>
     {mode === 'turn' && <p>{t('Scroll down to go forward and up to go back. Hold {0} to zoom.', mac ? '⌘' : 'Ctrl')}</p>}
     <button type="button" className="remember-book-view" role="switch" aria-checked={remember} aria-describedby={hint}
-      onClick={() => { scene.setRememberBookView(!remember); setRemember(scene.rememberBookView) }}>
+      onClick={() => { scene.setRememberBookView(!remember); refresh(n => n + 1) }}>
       {t('Remember book position and zoom')}
       <span className="shelf-switch-track" aria-hidden="true"><span className="shelf-switch-thumb" /></span>
     </button>

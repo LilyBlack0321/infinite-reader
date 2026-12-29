@@ -83,7 +83,8 @@ function useImmersiveKeys() {
       const toggle = e.key === 'i' || e.key === 'I'
       if (!toggle && e.key !== 'Escape') return
       const s = useReader.getState()
-      if (!s.current || s.loading || s.showLogin || s.editingNote || s.ask || document.querySelector('dialog[open]')) return
+      if (!s.current || s.loading || s.showLogin || s.editingNote || s.ask ||
+        document.querySelector('dialog[open], .excalidraw-card-editor, .canvas-peek-bar, .canvas-command-pop, .canvas-mobile-sheet')) return
       if (!toggle && !s.immersive) return
       if (!canPageFrom(e.target, e.key) && !(e.target instanceof Element && e.target.closest('.immersive-exit'))) return
       e.preventDefault()

@@ -483,11 +483,13 @@ export default function ReaderWorkspace() {
         void canvasApi.patch(current.meta.id, id, { side, offsetX, offsetY, rotation }).catch(() => undefined)
       },
       onEdit(id) {
+        if (useReader.getState().immersive) useReader.getState().setImmersive(false)
         setEditingCanvasId(id)
       },
       onCommand(id) {
         const item = canvasItems.find((x) => x.id === id)
         if (!item) return
+        if (useReader.getState().immersive) useReader.getState().setImmersive(false)
         const rect = scene?.canvasCardScreenRect(id) ?? new DOMRect(window.innerWidth / 2, window.innerHeight / 2, 1, 1)
         setCommandTarget({
           owner,
@@ -610,7 +612,7 @@ export default function ReaderWorkspace() {
         />
       </Suspense>
     )}
-    {scene?.phone && mobileSheetOpen && canvasItems.length > 0 && (
+    {!immersive && scene?.phone && mobileSheetOpen && canvasItems.length > 0 && (
       <div className="canvas-mobile-sheet" data-ui>
         <div className="canvas-command-head">
           <strong>{t('画布纸卡')} ({canvasItems.length})</strong>
