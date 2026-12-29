@@ -13,6 +13,41 @@ body { overscroll-behavior: none; -webkit-font-smoothing: antialiased; }
 .app { position: fixed; inset: 0; }
 .desk { position: absolute; inset: 0; overflow: hidden; touch-action: none; user-select: none; }
 .desk-canvas { display: block; touch-action: none; }
+.paper-edge-hint {
+  position: absolute;
+  z-index: 8;
+  pointer-events: none;
+  color: #fffdf6;
+  background: rgba(29, 28, 27, 0.91);
+  border: 1px solid rgba(0, 0, 0, 0.28);
+  border-radius: 8px;
+  box-shadow: 0 4px 14px #21180e29, inset 0 1px #fff2;
+  width: min(184px, 50vw);
+  font-size: 13px;
+  line-height: 1.65;
+  overflow: hidden;
+}
+.paper-edge-hint strong {
+  display: block;
+  padding: 5px 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.paper-edge-hint span:not(:empty) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-weight: 400;
+  border-top: 1px solid #ffffff2b;
+  padding: 7px 11px 0;
+  margin-bottom: 9px;
+  color: #f4f1eb;
+}
 .note-connectors { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; }
 .note-connectors path { fill: none; stroke: #988d79; stroke-opacity: 0.55; stroke-width: 1.2; stroke-dasharray: 3 6; stroke-linecap: round; }
 .note-drag-handles { position: absolute; inset: 0; z-index: 2; overflow: hidden; pointer-events: none; }

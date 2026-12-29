@@ -49,8 +49,11 @@ export class IndexedDbAdapter implements StorageAdapter {
 
   async updateBook(id: string, patch: Partial<BookMeta>) {
     const db = await this.db
-    const cur = await db.get('books', id)
-    if (cur) await db.put('books', { ...cur, ...patch })
+    // Background page counts and reading progress can arrive together.
+    const tx = db.transaction('books', 'readwrite')
+    const cur = await tx.store.get(id)
+    if (cur) await tx.store.put({ ...cur, ...patch })
+    await tx.done
   }
 
   async deleteBook(id: string) {

@@ -4,6 +4,8 @@ import { hash, rng } from '../book/annotations'
 export interface CoverSet {
   outer: THREE.Texture
   outerBump: THREE.Texture
+  /** Generated only when the reader turns the book over. Owned by the back board. */
+  makeBack?: () => THREE.Texture
   inner: THREE.Texture
   cloth: THREE.Color
   glossy: boolean
@@ -46,6 +48,50 @@ function groove(c: CanvasRenderingContext2D, x: number, h: number, alpha: number
   g.addColorStop(1, 'rgba(0,0,0,0)')
   c.fillStyle = g
   c.fillRect(x - 14, 0, 28, h)
+}
+
+function backCover(title: string, author: string, family: string, cloth: THREE.Color, seed: number) {
+  const canvas = document.createElement('canvas')
+  canvas.width = CW
+  canvas.height = CH
+  const c = canvas.getContext('2d')!
+  c.fillStyle = '#' + cloth.getHexString()
+  c.fillRect(0, 0, CW, CH)
+  const shade = c.createRadialGradient(CW * 0.38, CH * 0.31, 24, CW / 2, CH / 2, CH * 0.76)
+  shade.addColorStop(0, 'rgba(255,255,255,.09)')
+  shade.addColorStop(1, 'rgba(0,0,0,.38)')
+  c.fillStyle = shade
+  c.fillRect(0, 0, CW, CH)
+  weave(c, CW, CH, 0.07, seed)
+  groove(c, CW - 66, CH, 0.55)
+  const foil = c.createLinearGradient(0, 0, CW, CH)
+  foil.addColorStop(0, '#a57e40')
+  foil.addColorStop(0.44, '#f6dfa1')
+  foil.addColorStop(0.62, '#cc9e55')
+  foil.addColorStop(1, '#e7c888')
+  c.strokeStyle = c.fillStyle = foil
+  c.globalAlpha = 0.75
+  c.lineWidth = 3
+  c.strokeRect(66, 96, CW - 152, CH - 192)
+  c.lineWidth = 1.5
+  c.strokeRect(78, 108, CW - 176, CH - 216)
+  c.globalAlpha = 1
+  c.translate(CW / 2 - 10, CH * 0.45)
+  // A small foil printer's mark, mirrored leaves around the spine.
+  c.lineWidth = 4
+  for (const side of [-1, 1]) {
+    c.save()
+    c.scale(side, 1)
+    c.stroke(new Path2D('M0 34 Q24 5 78 9 L78 -59 Q27 -58 0 -20 Z M0 42 Q30 20 94 24 V-45 H80'))
+    c.restore()
+  }
+  c.fill(new Path2D('M0 -112 Q3 -76 26 -74 Q3 -72 0 -36 Q-3 -72 -26 -74 Q-3 -76 0 -112'))
+  c.textAlign = 'center'
+  c.font = `500 40px ${family}`
+  c.fillText(title, 0, 134, CW - 260)
+  c.font = `400 28px ${family}`
+  c.fillText(author, 0, 190, CW - 300)
+  return tex(canvas)
 }
 
 export function makeCover(title: string, author: string, bmp: ImageBitmap | null, family: string): CoverSet {
@@ -169,6 +215,7 @@ export function makeCover(title: string, author: string, bmp: ImageBitmap | null
   return {
     outer: outerTex,
     outerBump: bumpTex,
+    makeBack: () => backCover(title, author, family, clothColor, seed),
     inner: innerTex,
     cloth: clothColor,
     glossy: !!bmp,

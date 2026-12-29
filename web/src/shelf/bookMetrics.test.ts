@@ -6,6 +6,8 @@ import {
   estimateBookPages,
   isCjkBook,
   packBooksIntoShelves,
+  desktopPageHeight,
+  sizePatch,
 } from './bookMetrics.ts'
 
 test('isCjkBook detects language tags and CJK titles', () => {
@@ -47,6 +49,23 @@ test('estimateBookPages prefers exact measured pageCount over chunk and size est
   assert.ok(fromChunksZh.pages > fromChunksEn.pages, 'same char chunks produce more CJK pages than Latin pages')
   assert.ok(fromChunksZh.pages > 400 && fromChunksZh.pages < 520)
   assert.ok(fromChunksEn.pages > 160 && fromChunksEn.pages < 240)
+})
+
+test('size overrides are independent, bounded, and clearing them restores automatic sizing', () => {
+  const book = { id: 'book', title: 'Test', language: 'en', pageCount: 160 }
+  const auto = computeBookDimensions(book)
+  const custom = computeBookDimensions({ ...book, bookSize: { thickness: 4.2 } })
+  assert.ok(Math.abs(custom.width - .42) < 1e-8)
+  assert.deepEqual({ ...custom, width: auto.width }, auto)
+  assert.equal(computeBookDimensions({ ...book, bookSize: { height: 26 } }).height, 2.6)
+  assert.equal(computeBookDimensions({ ...book, bookSize: { thickness: -1 } }).width, .12)
+  assert.deepEqual(computeBookDimensions({ ...book, bookSize: {} }), auto)
+  assert.equal(desktopPageHeight(920, { height: NaN }), 920)
+  assert.equal(desktopPageHeight(920, { height: 26 }), 1087)
+  const meta = { ...book, author: '', addedAt: 0 }
+  const taller = { ...meta, ...sizePatch(meta, { height: 25 }), pageCount: 130 }
+  const again = { ...taller, ...sizePatch(taller, { height: 24 }), pageCount: 145 }
+  assert.deepEqual(computeBookDimensions({ ...again, ...sizePatch(again, {}) }), auto)
 })
 
 test('bookThicknessFromPages scales monotonically with strong visual contrast', () => {

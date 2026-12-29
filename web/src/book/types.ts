@@ -101,7 +101,16 @@ export interface TocItem {
   sourcePage?: number
 }
 
+/** Centimetres on the 3D shelf. An absent axis follows automatic sizing. */
+export interface BookSize {
+  thickness?: number
+  height?: number
+}
+
 export interface BookMeta {
+  bookSize?: BookSize
+  /** Last measured count before switching to a custom page height. */
+  defaultPageCount?: number
   id: string
   title: string
   author: string
