@@ -102,12 +102,17 @@ export interface TocItem {
 }
 
 export interface BookMeta {
+  /** Whole TXT estimate until desktop pagination has finished. */
+  estimatedPages?: number
+  txtEncoding?: string
+  customCover?: boolean
+  txtPosition?: { chapter: number; start: number }
   id: string
   title: string
   author: string
   language: string
   addedAt: number
-  format?: BookFormat
+  format?: BookFormat | 'txt'
   /** Physical PDF page count from server/pdf.js, or paginated desktop page count measured locally. */
   pageCount?: number
   pdfProfile?: PdfProfile
@@ -134,6 +139,7 @@ export interface BookMeta {
 }
 
 export interface ParsedBook {
+  textWindow?: import('./novel').WindowedBook
   meta: Omit<BookMeta, 'id' | 'addedAt'>
   chapters: Chapter[]
   toc: TocItem[]

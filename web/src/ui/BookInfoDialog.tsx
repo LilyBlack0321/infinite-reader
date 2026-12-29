@@ -1,5 +1,5 @@
 import { t, getLocale } from '../i18n'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { BookBibliography, MetadataSource, MetadataValue } from '../../../shared/bibliography'
 import { needsOcrProfile } from '../../../shared/pdfProfile.ts'
 import { localMonthKey, type BookReadingStatsResponse } from '../../../shared/readingStats'
@@ -12,6 +12,8 @@ import { useReader } from '../store/useReader'
 import { Icon } from './icons'
 import { DoubanInfoSection } from './DoubanInfoSection'
 import './book-info.css'
+
+const EditTxtBook = lazy(() => import('./TxtEditor').then(m => ({ default: m.EditTxtBook })))
 
 const PDF_PROFILE_LABELS: Record<string, string> = {
   digital_good: '数字原生',
@@ -52,6 +54,7 @@ export function BookInfoDialog({ book, cloud, anchor, onClose }: {
   const [request, setRequest] = useState({ method: 'GET', sequence: 0 })
   const [waiting, setWaiting] = useState(false)
   const [rawOpen, setRawOpen] = useState(false)
+  const editable = !cloud && book.format === 'txt' && currentBookId !== book.id
   const [readingStats, setReadingStats] = useState<BookReadingStatsResponse | null>(null)
   const sessionUserId = useReader((s) => (s.session.status === 'user' ? s.session.user.id : null))
 
@@ -155,7 +158,8 @@ export function BookInfoDialog({ book, cloud, anchor, onClose }: {
     <header><div><span className="book-info-eyebrow">{t("书籍信息")}</span><h2 id="book-info-title">{book.title || t("Untitled")}</h2></div>
       <button ref={close} type="button" className="ib" aria-label={t("关闭书籍信息")} onClick={onClose}><Icon.close /></button></header>
     <div className="book-info-content">
-      <div className="book-info-status" role="status" aria-live="polite">{status}</div>
+      {editable ? <Suspense fallback={null}><EditTxtBook book={book} close={onClose} /></Suspense> :
+        <div className="book-info-status" role="status" aria-live="polite">{status}</div>}
       {error && <p className="book-info-error" role="alert">{t(error)}</p>}
       {cloud && <DoubanInfoSection bookId={book.id} ready={ready} />}
       {cloud && !b && <div className="book-info-actions">
@@ -188,7 +192,7 @@ export function BookInfoDialog({ book, cloud, anchor, onClose }: {
         <p className="book-info-muted">{t("以上信息来自电子书文件，尚未通过外部书目核验；ISBN 校验通过不代表版本已确认。")}</p>
         <details className="book-info-raw" onToggle={e => setRawOpen(e.currentTarget.open)}><summary>{t("查看提取来源与原始记录")}</summary>
           {rawOpen && <pre>{JSON.stringify(b, null, 2)}</pre>}</details>
-      </> : <dl className="book-info-fields"><div className="book-info-row"><dt>{t("书架作者")}</dt><dd>{book.author || t("未提供")}</dd></div></dl>}
+      </> : !editable && <dl className="book-info-fields"><div className="book-info-row"><dt>{t("书架作者")}</dt><dd>{book.author || t("未提供")}</dd></div></dl>}
       <dl className="book-info-fields book-info-file"><div className="book-info-row"><dt>{t("文件名")}</dt><dd>{book.filename || t("未提供")}</dd></div>
         {book.format === 'pdf' && effectivePdfProfile && <div className="book-info-row"><dt>{t("PDF 文档类型")}</dt><dd>{t(PDF_PROFILE_LABELS[effectivePdfProfile] ?? effectivePdfProfile)}{book.hasOcrDoc ? ` · ${t("已完成 OCR 文字识别")}` : ''}</dd></div>}
         {book.format === 'pdf' && typeof book.pageCount === 'number' && <div className="book-info-row"><dt>{t("共 {0} 页", book.pageCount)}</dt><dd>{cloud && currentBookId === book.id && (needsOcrProfile(effectivePdfProfile) || book.hasOcrDoc) && <button type="button" className="btn small" onClick={() => { onClose(); openPdfOcr() }}>{book.hasOcrDoc ? t("管理 / 查看 OCR") : t("云端 OCR 识别文字")}</button>}</dd></div>}

@@ -3,6 +3,7 @@ import type { BookMeta } from '../book/types.ts'
 export type BookLengthInput = Pick<
   BookMeta,
   'id' | 'title' | 'language' | 'pageCount' | 'chunkCount' | 'chapterCount' | 'lastLeaf' | 'lastPercent' | 'size'
+  | 'format' | 'estimatedPages'
 >
 
 export interface EstimatedPages {
@@ -70,6 +71,15 @@ const CJK_LANG_RE = /^(?:zh|ja|ko)(?:\b|[-_])/i
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 
+/** Include the title sheet and pad to a whole number of physical leaves. */
+export function boundPages(body: number) {
+  return (1 + Math.ceil(body / 2)) * 2
+}
+
+export function estimateTxtPages(parts: readonly { title: string; body: string }[]) {
+  return boundPages(parts.reduce((sum, p) => sum + Math.max(1, Math.ceil((p.title.length + p.body.length) / 350)), 0))
+}
+
 export function stableBookHash(text: string): number {
   let h = 2166136261
   for (let i = 0; i < text.length; i++) {
@@ -109,6 +119,15 @@ export function isCjkBook(book: Pick<BookMeta, 'language' | 'title'>): boolean {
 export function estimateBookPages(book: BookLengthInput): EstimatedPages {
   if (typeof book.pageCount === 'number' && Number.isFinite(book.pageCount) && book.pageCount >= 4) {
     return { pages: Math.round(book.pageCount), exact: true }
+  }
+  // lastLeaf is local to a TXT chapter window. It cannot be divided by
+  // the whole-book percentage. Old imports may only have a file size.
+  if (book.format === 'txt') {
+    const estimate = book.estimatedPages
+    if (estimate && Number.isFinite(estimate) && estimate >= 4) return { pages: estimate, exact: false }
+    const chapters = book.chapterCount || 1
+    const body = (book.size || 0) / 950 + chapters * 0.5
+    return { pages: boundPages(Math.max(chapters, body)), exact: false }
   }
   const cjk = isCjkBook(book)
   if (typeof book.chunkCount === 'number' && Number.isFinite(book.chunkCount) && book.chunkCount > 0) {

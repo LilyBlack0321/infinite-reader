@@ -303,7 +303,9 @@ function DeleteBookDialog({ title, busy, error, onCancel, onConfirm }: {
       onCancel={(e) => { e.preventDefault(); if (!busy) onCancel() }}>
       <h2 id="shelf-delete-title">{t("Delete book?")}</h2>
       <p className="shelf-delete-name">{title}</p>
-      <p id="shelf-delete-description">{t("The EPUB, highlights, inline notes, AI conversations and search data for this book will be permanently deleted. This cannot be undone.")}</p>
+      <p id="shelf-delete-description">{
+        import.meta.env.VITE_BACKEND === 'local' ? t('删除本机副本、批注和阅读进度。原始文件会保留。') :
+          t("The EPUB, highlights, inline notes, AI conversations and search data for this book will be permanently deleted. This cannot be undone.")}</p>
       {error && <p className="shelf-delete-error" role="alert">{t(error)}</p>}
       <div className="shelf-delete-actions">
         <button ref={cancel} type="button" className="shelf-delete-cancel" disabled={busy} onClick={onCancel}>{t("Cancel")}</button>

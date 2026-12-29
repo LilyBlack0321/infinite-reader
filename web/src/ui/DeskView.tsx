@@ -5,6 +5,7 @@ import { FootnotePopover, type OpenFootnote } from './FootnotePopover'
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { ReaderScene } from '../engine/scene'
 import { useReader } from '../store/useReader'
+import { windowTurn } from '../book/novel'
 import { AtlasDialog, type AtlasSelection } from './AtlasDialog'
 import { ImagePreviewDialog } from './ImagePreviewDialog'
 import { getStorageMode } from '../storage/mode'
@@ -83,7 +84,29 @@ export function DeskView({ recentTextMaps, excludedPlaceIds, atlasDockRef, canva
       scene.clearSelection()
       setImageOverlay({ kind: 'preview', bookId: current.meta.id, book: current.parsed, path, map, scene, canRecognize: st().session.status === 'user' && getStorageMode() === 'api' && Boolean(current.meta.status) })
     }
-    const scene = new ReaderScene(el, {
+    const scene: ReaderScene = new ReaderScene(el, {
+      onNovelEnd(dir) {
+        const parts = st().current?.parsed.textWindow?.novel.parts
+        if (!parts) return
+        const chapter = dir > 0 ? parts.length - 1 : 0
+        const part = parts[chapter]
+        st().seekTxt({ chapter, start: dir > 0 && part.body ? part.title.length + 1 + part.body.length : 0 })
+      },
+      onChapterBoundary(dir) {
+        const { current, loading, seekTxt } = st()
+        const windowed = current?.parsed.textWindow
+        if (!windowed || !scene.pagination) return false
+        if (loading) return true
+        const { pages, chapterFirstPage } = scene.pagination
+        const last = pages.length - (pages.at(-1)?.special === 'blank' ? 2 : 1)
+        const join = windowTurn(windowed, chapterFirstPage[windowed.first], last, scene.turnedLeaves, scene.phone, dir)
+        if (!join) {
+          st().readAheadTxt(dir)
+          return false
+        }
+        seekTxt({ chapter: join.chapter, start: 0, join })
+        return true
+      },
       onReaderTap() {
         st().finishNoteEditing(false)
         st().setPopover(null)

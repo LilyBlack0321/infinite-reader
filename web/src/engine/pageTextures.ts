@@ -4,6 +4,7 @@ import type { Annotation } from '../book/annotations'
 import { decodeBoundedBitmap } from '../book/bitmapPool'
 import type { Paginated, Page } from '../book/layout'
 import { renderPage } from '../book/pageRender'
+import { startNovelIndex } from '../book/novelIndexRunner'
 import type { PlaceHighlight } from '../book/placeHighlights'
 import type { FontSpec, FromWorker, ToWorker } from '../book/pageWorker'
 import garamondLatin from '@fontsource-variable/eb-garamond/files/eb-garamond-latin-wght-normal.woff2?url'
@@ -13,6 +14,9 @@ import garamondLatinExtItalic from '@fontsource-variable/eb-garamond/files/eb-ga
 
 export const TEX_SCALE = 2
 const MAX_IMAGE_CACHE = 12
+const SEEK_CANVAS_BYTES = 72 * 1024 * 1024
+type SeekCanvas = { label: string; side: number; canvas: HTMLCanvasElement }
+type EdgeFan = { from: number; start: number }
 
 const LATIN = 'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD'
 const LATIN_EXT =
@@ -62,6 +66,9 @@ export interface PageTextureProvider {
 export class PageTextures implements PageTextureProvider {
   /** finished textures (LRU, most recent last) */
   private cache = new Map<number, THREE.Texture>()
+  // Old faces stay on the departing sheets only. They must never enter
+  // the new window's cache or overwrite a page returned by the worker.
+  private departing = new Map<number, THREE.Texture>()
   private wanted = new Set<number>()
   private marks: Annotation[] = []
   private placeMarks: PlaceHighlight[] = []
@@ -73,7 +80,9 @@ export class PageTextures implements PageTextureProvider {
   private version = new Map<number, number>()
   private active = 0
   private focus = 0
+  private bound = new Set<number>()
   private syncRaf = 0
+  private seekTimer = 0
   /** called whenever a texture finished, so the owner can rebind it and redraw */
   onTextureReady?: () => void
 
@@ -85,6 +94,8 @@ export class PageTextures implements PageTextureProvider {
   private bitmapCache = new Map<string, ImageBitmap>()
   private inflightImages = new Map<string, Promise<ImageBitmap | null>>()
   private disposed = false
+  private releaseIndex?: () => void
+  private seekCanvases?: Map<Page['lines'], SeekCanvas>
   private limit: number
 
   constructor(
@@ -94,6 +105,7 @@ export class PageTextures implements PageTextureProvider {
     images: Map<string, ImageBitmap>,
     limit = 16,
     getImage?: (path: string) => Promise<Blob | null | undefined>,
+    previous?: PageTextures,
   ) {
     this.pag = pag
     this.title = title
@@ -101,18 +113,154 @@ export class PageTextures implements PageTextureProvider {
     this.images = images
     this.getImage = getImage
     this.limit = limit
+    if (import.meta.env.VITE_BACKEND === 'local' && pag.chapterWindow && pag.novelIndex) {
+      this.releaseIndex = startNovelIndex(pag, pag.novelIndex, FONTS)
+      if (!pag.config.singlePage) {
+        this.seekCanvases = previous?.pag.novelIndex === pag.novelIndex && previous.title === title
+          ? previous.seekCanvases : new Map()
+      }
+    }
+    this.resolveFolios(pag)
     if (typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined') {
       try {
-        const w = new Worker(new URL('../book/pageWorker.ts', import.meta.url), { type: 'module' })
+        // Keep the worker's decoded CJK fonts across chapter jumps. Never
+        // take a worker with in-flight pages belonging to the old window.
+        let w: Worker
+        if (pag.chapterWindow && pag.novelIndex && previous?.pag.novelIndex === pag.novelIndex &&
+            previous.worker && !previous.active) {
+          w = previous.worker
+          previous.worker = null
+        } else {
+          w = new Worker(new URL('../book/pageWorker.ts', import.meta.url), { type: 'module' })
+        }
+        this.worker = w
         w.onmessage = (e: MessageEvent<FromWorker>) => this.onMessage(e.data)
         w.onerror = () => this.dropWorker()
         w.onmessageerror = () => this.dropWorker()
         w.postMessage({ t: 'init', locale: getLocale(), fonts: [...FONTS, ...(pag.fonts ?? [])] } satisfies ToWorker)
-        this.worker = w
       } catch {
-        this.worker = null
+        this.dropWorker()
       }
     }
+  }
+
+  private resolveFolios(pag: Paginated) {
+    if (!pag.resolveFolios) return
+    const cancelled = () => this.disposed || this.pag !== pag
+    pag.foliosReady = pag.resolveFolios(cancelled).then(() => {
+      if (cancelled() || pag.config.singlePage) return
+      const repaint = new Set([...this.cache.keys(), ...this.wanted])
+      for (const job of this.inflight.values()) repaint.add(job.page)
+      for (const page of repaint) this.request(page, this.bound.has(page) ? 0 : 1)
+    }).catch(() => { /* Keep chapter-relative labels if the count cannot finish. */ })
+  }
+
+  matchesPage(next: Paginated, shift: number, i: number) {
+    const a = this.pag.pages[i], b = next.pages[i + shift]
+    // Front matter is recreated with each window, even when the identical
+    // title sheet is still visible behind the first departing page.
+    return !!a && !!b && (a.special ? a.special === b.special : a.lines === b.lines && a.label === b.label)
+  }
+
+  /** Shift the addresses of already painted pages, never the pixels. Keep
+   * the same page worker and ignore replies for anything that fell out. */
+  slideWindow(next: Paginated, shift: number) {
+    if (this.departing.size && shift) {
+      this.departing = new Map([...this.departing].map(([i, texture]) => [i + shift, texture]))
+    }
+    const same = (i: number) => this.matchesPage(next, shift, i)
+    const keep = new Map<number, THREE.Texture>()
+    for (const [i, texture] of this.cache) {
+      if (same(i)) keep.set(i + shift, texture)
+      else {
+        if (texture.image instanceof ImageBitmap) texture.image.close()
+        texture.dispose()
+      }
+    }
+    this.cache = keep
+    this.bound.clear()
+    this.focus += shift
+    this.wanted = new Set([...this.wanted].filter(same).map(i => i + shift))
+    this.version = new Map([...this.version].filter(([i]) => same(i)).map(([i, v]) => [i + shift, v]))
+    this.pending = new Map([...this.pending.values()].filter(j => same(j.page)).map(j =>
+      [j.page + shift, { ...j, page: j.page + shift }]))
+    for (const [id, job] of this.inflight) {
+      if (same(job.page)) job.page += shift
+      else this.inflight.delete(id)
+    }
+    this.adoptWindow(next)
+  }
+
+  // Carry the visible spread and any already-warm neighbouring faces
+  // through the turn. Never substitute a face of the final spread.
+  private holdDeparting({ from, start }: EdgeFan, turned: number) {
+    const dir = Math.sign(turned - start)
+    for (let leaf = start; leaf !== turned; leaf += dir) {
+      for (const index of [2 * leaf - 1, 2 * leaf]) {
+        const old = index + 2 * (from - start)
+        const texture = this.cache.get(old)
+        if (!texture) continue
+        this.departing.set(index, texture)
+        this.cache.delete(old)
+      }
+    }
+  }
+
+  /** Paint both exposed faces before invalidating the previous spread. The
+   * caller has checked that the source, layout, fonts and book are the same. */
+  jumpWindow(next: Paginated, turned: number, fan?: EdgeFan) {
+    const spread = next.pages.slice(Math.max(0, 2 * turned - 1), 2 * turned + 1)
+    const ready = spread.map(pg => this.paint(pg, this.images, true))
+    this.releaseDeparting()
+    if (fan) this.holdDeparting(fan, turned)
+    this.clearTextures()
+    this.focus = 2 * turned
+    this.wanted.clear()
+    this.bound.clear()
+    this.version.clear()
+    this.pending.clear()
+    // Keep the active count and monotonic request IDs. Outstanding replies
+    // release their worker slots but cannot overwrite a new page at that ID.
+    this.inflight.clear()
+    this.adoptWindow(next)
+    spread.forEach((pg, i) => this.finish(pg.index, ready[i], false))
+    this.deferPrefetch()
+  }
+
+  releaseDeparting() {
+    if (!this.departing.size) return false
+    for (const texture of this.departing.values()) {
+      if (texture.image instanceof ImageBitmap) texture.image.close()
+      texture.dispose()
+    }
+    this.departing.clear()
+    return true
+  }
+
+  private deferPrefetch() {
+    // During rapid seeks let the new spread reach the screen before sending
+    // thousands of words for hidden faces. An actual turn bypasses the delay.
+    cancelAnimationFrame(this.syncRaf)
+    this.syncRaf = 0
+    window.clearTimeout(this.seekTimer)
+    this.seekTimer = window.setTimeout(() => this.resumePrefetch(), 100)
+  }
+
+  private resumePrefetch() {
+    window.clearTimeout(this.seekTimer)
+    this.seekTimer = 0
+    if (this.worker) this.pump()
+    else if (this.pending.size) this.flushSync()
+  }
+
+  private adoptWindow(next: Paginated) {
+    const old = this.pag
+    next.indexReady = old.indexReady
+    this.pag = next
+    if (this.worker && next.fonts?.some(f => !old.fonts?.some(a => a.url === f.url))) {
+      this.worker.postMessage({ t: 'init', locale: getLocale(), fonts: [...FONTS, ...next.fonts] } satisfies ToWorker)
+    }
+    this.resolveFolios(next)
   }
 
   setAnisotropy(n: number) {
@@ -218,25 +366,70 @@ export class PageTextures implements PageTextureProvider {
     return task
   }
 
-  /** Paint both faces of the exposed leaves before replacing an existing book.
-   * Fonts are already loaded by pagination. Keep this bounded to the current
-   * spread; uncached images decode asynchronously in the worker.
-   */
-  primeSpread(turned: number) {
+  /** Paint the exposed text before replacing a novel window. The worker
+   * prepares reverse faces and prepareTurn covers immediate turns. */
+  primeSpread(turned: number, fan?: EdgeFan) {
+    // A direct seek replaces the previous set of physical leaves.
+    if (this.releaseDeparting()) this.onTextureReady?.()
+    if (fan) this.holdDeparting(fan, turned)
+    this.bound.clear()
+    if (this.pag.chapterWindow) {
+      // A bound provider is seeking inside the current window. Opening a
+      // book still starts its first batch of background pages immediately.
+      if (this.onTextureReady && !this.pag.config.singlePage) this.deferPrefetch()
+      this.paintMissing(turned, 2 * turned - (this.pag.config.singlePage ? 0 : 1), 2 * turned, true)
+    } else {
+      this.paintMissing(turned, 2 * turned - 2, 2 * turned + 1)
+    }
+  }
+
+  /** Pages in the air can still be visible far behind the leading spread.
+   * Pin their textures only until the corresponding meshes are released. */
+  setBoundPages(pages: Set<number>) {
+    this.bound = pages
+    this.evict()
+  }
+
+  prepareTurn(turned: number, single: boolean, dir: number) {
+    // Never wait for the worker (possibly still loading fonts) for the
+    // exposed faces. Usually both are already warm from the preceding turn.
+    this.paintMissing(turned, 2 * turned - (single ? 0 : 1), 2 * turned)
+    this.prefetchAround(turned, 3, dir)
+    if (this.seekTimer) this.resumePrefetch()
+  }
+
+  private paintMissing(turned: number, first: number, last: number, seek = false) {
     this.focus = 2 * turned
-    for (let page = 2 * turned - 2; page <= 2 * turned + 1; page++) {
+    for (let page = first; page <= last; page++) {
       const pg = this.pag.pages[page]
-      if (!pg || this.cache.has(page)) continue
+      if (!pg || this.cache.has(page) || this.departing.has(page)) continue
+      this.pending.delete(page)
+      this.version.set(page, (this.version.get(page) ?? 0) + 1)
       const { map, missing } = this.collectImages(pg)
-      const canvas = renderPage(pg, {
-        cfg: this.pag.config, scale: TEX_SCALE, bookTitle: this.title,
-        author: this.author, marks: this.marks, placeMarks: this.placeMarks, images: map,
-      })
-      this.finish(page, canvas as HTMLCanvasElement)
+      this.finish(page, this.paint(pg, map, seek))
       if (missing.length > 0 && this.getImage) {
         this.request(page, 0)
       }
     }
+  }
+
+  private paint(pg: Page, images: Map<string, ImageBitmap>, seek: boolean) {
+    const marks = this.marksFor(pg), placeMarks = this.placeMarksFor(pg)
+    // Never reuse a different page number, margin or annotated image.
+    const recent = seek && !pg.special && !marks.length && !placeMarks.length ? this.seekCanvases : undefined
+    const hit = recent?.get(pg.lines)
+    const side = pg.index % 2
+    const canvas = hit && hit.label === pg.label && hit.side === side ? hit.canvas : renderPage(pg, {
+      cfg: this.pag.config, scale: TEX_SCALE, bookTitle: this.title,
+      author: this.author, marks, placeMarks, images,
+    }) as HTMLCanvasElement
+    if (recent) {
+      recent.delete(pg.lines)
+      recent.set(pg.lines, { label: pg.label, side, canvas })
+      const capacity = Math.min(8, Math.floor(SEEK_CANVAS_BYTES / (canvas.width * canvas.height * 4)))
+      while (recent.size > capacity) recent.delete(recent.keys().next().value!)
+    }
+    return canvas
   }
 
   private dropWorker() {
@@ -248,13 +441,11 @@ export class PageTextures implements PageTextureProvider {
     for (const p of this.cache.keys()) this.request(p, 1)
   }
 
-  private marksFor(page: number) {
-    const pg = this.pag.pages[page]
+  private marksFor(pg: Page) {
     return this.marks.filter((m) => m.locator.chapter === pg.chapter && m.locator.end > pg.start && m.locator.start < pg.end)
   }
 
-  private placeMarksFor(page: number) {
-    const pg = this.pag.pages[page]
+  private placeMarksFor(pg: Page) {
     return this.placeMarks.filter((m) => m.locator.chapter === pg.chapter && m.locator.end > pg.start && m.locator.start < pg.end)
   }
 
@@ -283,7 +474,7 @@ export class PageTextures implements PageTextureProvider {
 
   /** without a worker support: raster one page per frame, so the main thread is at least never blocked for long */
   private flushSync() {
-    if (this.syncRaf || this.disposed) return
+    if (this.syncRaf || this.seekTimer || this.disposed) return
     this.syncRaf = requestAnimationFrame(() => {
       this.syncRaf = 0
       if (this.disposed) return
@@ -332,8 +523,8 @@ export class PageTextures implements PageTextureProvider {
         scale: TEX_SCALE,
         title: this.title,
         author: this.author,
-        marks: this.marksFor(page),
-        placeMarks: this.placeMarksFor(page),
+        marks: this.marksFor(pg),
+        placeMarks: this.placeMarksFor(pg),
         images,
       } satisfies ToWorker)
       this.evictBitmaps(needed)
@@ -346,7 +537,7 @@ export class PageTextures implements PageTextureProvider {
 
   private pump() {
     const w = this.worker
-    if (!w || this.disposed) return
+    if (!w || this.seekTimer || this.disposed) return
     while (this.active < 2) {
       const page = this.takeNext()
       if (page === undefined) return
@@ -370,8 +561,8 @@ export class PageTextures implements PageTextureProvider {
         scale: TEX_SCALE,
         title: this.title,
         author: this.author,
-        marks: this.marksFor(page),
-        placeMarks: this.placeMarksFor(page),
+        marks: this.marksFor(pg),
+        placeMarks: this.placeMarksFor(pg),
         images,
       } satisfies ToWorker)
       this.evictBitmaps(needed)
@@ -392,7 +583,7 @@ export class PageTextures implements PageTextureProvider {
     this.pump()
   }
 
-  private finish(page: number, image: HTMLCanvasElement | ImageBitmap) {
+  private finish(page: number, image: HTMLCanvasElement | ImageBitmap, notify = true) {
     const existing = this.cache.get(page)
     if (existing) {
       const old = existing.image as unknown
@@ -414,7 +605,7 @@ export class PageTextures implements PageTextureProvider {
       this.wanted.delete(page)
       this.evict()
     }
-    this.onTextureReady?.()
+    if (notify) this.onTextureReady?.()
   }
 
   private evict() {
@@ -422,13 +613,14 @@ export class PageTextures implements PageTextureProvider {
       let victim: number | undefined
       let far = -1
       for (const k of this.cache.keys()) {
+        if (this.bound.has(k)) continue
         const d = Math.abs(k - this.focus)
         if (d > far) {
           far = d
           victim = k
         }
       }
-      if (victim === undefined || far < 6) return
+      if (victim === undefined) return
       const t = this.cache.get(victim)!
       if (t.image instanceof ImageBitmap) t.image.close()
       t.dispose()
@@ -437,6 +629,8 @@ export class PageTextures implements PageTextureProvider {
   }
 
   get(index: number): THREE.Texture {
+    const departing = this.departing.get(index)
+    if (departing) return departing
     const tex = this.cache.get(index)
     if (tex) {
       this.cache.delete(index)
@@ -453,12 +647,28 @@ export class PageTextures implements PageTextureProvider {
   /** warm pages around the reader, favouring the direction of travel, during idle frames */
   prefetchAround(turned: number, span = 3, dir = 0) {
     this.focus = 2 * turned
+    // Flying sheets and the top three leaves on each side already pin
+    // both faces. Don't paint extra bitmaps just to evict them immediately.
+    const full = this.pag.chapterWindow && this.bound.size >= this.limit
+    // Drop obsolete prefetch requests, leaving bound leaves and deliberate
+    // repaints (e.g. a changed annotation) alone.
+    for (const page of this.pending.keys()) {
+      if (this.bound.has(page) || !this.wanted.has(page) || (!full && Math.abs(page - this.focus) <= 2 * span + 2)) continue
+      this.pending.delete(page)
+      this.wanted.delete(page)
+    }
     for (let d = 0; d <= span; d++) {
       const order = dir >= 0 ? [turned + d, turned - 1 - d] : [turned - 1 - d, turned + d]
       for (const leaf of d === 0 ? [turned - 1, turned] : order) {
         if (leaf < 0) continue
         for (const p of [2 * leaf, 2 * leaf + 1]) {
-          if (p >= this.pag.pages.length || this.cache.has(p) || this.wanted.has(p)) continue
+          if (p >= this.pag.pages.length || this.cache.has(p)) continue
+          if (full && !this.bound.has(p)) continue
+          if (this.wanted.has(p)) {
+            const job = this.pending.get(p)
+            if (job && d <= 1) job.prio = 0
+            continue
+          }
           this.wanted.add(p)
           this.request(p, d <= 1 ? 0 : 1)
         }
@@ -466,16 +676,23 @@ export class PageTextures implements PageTextureProvider {
     }
   }
 
-  dispose() {
-    this.disposed = true
-    cancelAnimationFrame(this.syncRaf)
-    this.worker?.terminate()
-    this.worker = null
+  private clearTextures() {
     for (const t of this.cache.values()) {
       if (t.image instanceof ImageBitmap) t.image.close()
       t.dispose()
     }
     this.cache.clear()
+  }
+
+  dispose() {
+    this.disposed = true
+    this.releaseIndex?.()
+    cancelAnimationFrame(this.syncRaf)
+    window.clearTimeout(this.seekTimer)
+    this.worker?.terminate()
+    this.worker = null
+    this.releaseDeparting()
+    this.clearTextures()
     for (const bmp of this.bitmapCache.values()) bmp.close()
     this.bitmapCache.clear()
     this.inflightImages.clear()

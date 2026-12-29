@@ -59,10 +59,12 @@ import { noteConnector, type Point } from './noteConnectorGeometry'
 import { reflowTarget } from './reflowTarget'
 import { CrossPageSelection } from './crossPageSelection'
 import { canPageFrom, pageKeyDirection } from './readerKeyboard'
+import { visiblePosition, type NovelTurn } from '../book/novel'
 
 export interface LoadedBook {
   /** Desktop pagination keeps the existing cloud lastLeaf format device-independent. */
   progressPag?: Paginated
+  txtPosition?: Pick<Locator, 'chapter' | 'start'>
   id: string
   title: string
   author: string
@@ -79,6 +81,8 @@ export interface LoadedBook {
 }
 
 export interface SceneHooks {
+  onChapterBoundary?(direction: 1 | -1): boolean
+  onNovelEnd?(direction: 1 | -1): void
   onReaderTap?(): void
   onViewportChange?(): void
   selectionText?(locator: Locator): string
@@ -159,6 +163,8 @@ interface DragState {
 export class ReaderScene {
   readonly phone = isPhoneBrowser()
   phoneFontSize = (() => { try { return clamp(Number(localStorage.getItem('ir:phone-font-size')) || 20, 16, 28) } catch { return 20 } })()
+  private reflowAnchor: Pick<Locator, 'chapter' | 'start'> | null = null
+  private retiredBook?: BookModel
   private sizeObserver: ResizeObserver
   private phoneGestures: PhoneGestures
   readonly renderer: THREE.WebGLRenderer
@@ -275,7 +281,8 @@ export class ReaderScene {
     this.phoneGestures = new PhoneGestures({
       begin: (side, _x, y) => {
         const b = this.book
-        if (!b || b.busy || !b.beginDrag(side, .95, 1 - (y - this.el.getBoundingClientRect().top) / this.h)) return false
+        if (!b || b.busy || this.hooks.onChapterBoundary?.(side) ||
+            !b.beginDrag(side, .95, 1 - (y - this.el.getBoundingClientRect().top) / this.h)) return false
         this.clearSelection(); this.needsRender = true
         return true
       },
@@ -458,7 +465,12 @@ export class ReaderScene {
     const changed = Math.abs(this.w - r.width) > 1 || Math.abs(this.h - r.height) > 1
     this.w = Math.max(1, r.width)
     this.h = Math.max(1, r.height)
-    this.renderer.setSize(this.w, this.h, false)
+    // Three writes canvas.width/height even when unchanged, clearing the
+    // current picture and resetting the drawing buffer during a TXT seek.
+    const ratio = this.renderer.getPixelRatio()
+    if (this.canvas.width !== Math.floor(this.w * ratio) || this.canvas.height !== Math.floor(this.h * ratio)) {
+      this.renderer.setSize(this.w, this.h, false)
+    }
     this.canvas.style.width = this.w + 'px'
     this.canvas.style.height = this.h + 'px'
     this.camera.aspect = this.w / this.h
@@ -488,6 +500,13 @@ export class ReaderScene {
     this.phoneFontSize = clamp(size, 16, 28)
     try { localStorage.setItem('ir:phone-font-size', String(this.phoneFontSize)) } catch { /* Storage may be disabled. */ }
     this.hooks.onViewportChange?.()
+  }
+
+  get txtPosition() {
+    const pag = this.loaded?.pag
+    if (!pag?.novelIndex) return
+    const { left, right } = this.visiblePages
+    return visiblePosition(pag, [left, right], this.reflowAnchor)
   }
 
   /** Preserve the desktop cloud progress contract when phone pages have different dimensions. */
@@ -529,6 +548,8 @@ export class ReaderScene {
   /* ------------------------------- book ------------------------------- */
 
   clearBook(retireBook?: (book: BookModel) => void) {
+    if (!retireBook) this.releaseRetiredBook()
+    this.reflowAnchor = null
     this.phoneGestures.cancel(true)
     this.cancelKeyTurns()
     this.crossSelection?.dispose()
@@ -585,7 +606,8 @@ export class ReaderScene {
     b = { ...b, turned: logicalTurned }
     const textures: PageTextureProvider = b.pdfSession && b.pag.fixedLayout
       ? new PdfPageTextures(b.pdfSession, b.pag, b.title, b.author, this.phone ? 10 : 16)
-      : new PageTextures(b.pag, b.title, b.author, b.images, 16, b.getImage)
+      : new PageTextures(b.pag, b.title, b.author, b.images, 16, b.getImage,
+        this.tex instanceof PageTextures ? this.tex : undefined)
     textures.setAnisotropy(Math.min(8, this.renderer.capabilities.getMaxAnisotropy()))
     const activeAnnotations = b.pag.fixedLayout && b.chapters
       ? projectAnnotationsForOriginal(this.rawAnnotations, b.pag, b.chapters)
@@ -603,6 +625,7 @@ export class ReaderScene {
     }
     // Keep the old spread intact until its replacement has real page textures.
     this.clearBook(retireBook)
+    this.reflowAnchor = b.txtPosition ?? null
     this.phoneZoom = 1
     this.phonePanX = 0
     this.phonePanY = 0
@@ -687,13 +710,31 @@ export class ReaderScene {
       cover: b.cover,
       endpaper: this.endpaper,
     })
+    if (textures instanceof PageTextures) {
+      this.book.onLeavesChanged = (leaves, turned, dir) => {
+        const bound = new Set<number>()
+        for (const k of leaves) {
+          if (singleSheet) bound.add(k)
+          else {
+            bound.add(physicalToLogicalPage(2 * k, leafCount, rtl))
+            bound.add(physicalToLogicalPage(2 * k + 1, leafCount, rtl))
+          }
+        }
+        textures.setBoundPages(bound)
+        if (dir) {
+          const logical = physicalTurnedToLogical(turned, leafCount, rtl)
+          textures.prepareTurn(singleSheet ? logical / 2 : logical, singleSheet, rtl ? -dir : dir)
+        }
+      }
+    }
     this.book.onSettle = (physTurned, isOpen) => {
+      if (textures instanceof PageTextures && textures.releaseDeparting()) this.book?.refreshTextures()
       const logical = physicalTurnedToLogical(physTurned, leafCount, rtl)
       if (this.phone && this.phoneZoom > 1) {
         this.phoneZoom = 1; this.phonePanX = 0; this.phonePanY = 0
       }
       this.hooks.onTurned(logical, isOpen)
-      this.tex?.prefetchAround(singleSheet ? logical / 2 : logical)
+      this.tex?.prefetchAround(singleSheet ? this.turnedLeaves / 2 : this.turnedLeaves)
     }
     this.crossSelection = new CrossPageSelection(this.text, {
       phone: this.phone,
@@ -735,7 +776,7 @@ export class ReaderScene {
     this.syncCanvasCards()
     this.syncBookmark(true)
     this.computeFit()
-    this.frameBook(false)
+    if (!retireBook) this.frameBook(false)
     this.needsRender = true
     // A load/font request can finish after the viewport that started it has changed.
     this.resize()
@@ -745,24 +786,139 @@ export class ReaderScene {
   reflow(pag: Paginated, noteId?: string) {
     if (!this.loaded) return
     const loaded = this.loaded
-    const target = reflowTarget(loaded.pag, pag, [this.visiblePages.left, this.visiblePages.right], noteId)
+    const visible = [this.visiblePages.left, this.visiblePages.right]
+    // Repeated reflows must not walk backward to the start of each new spread.
+    // Prefer the exact passage we opened while still visible.
+    const first = visible.map(i => loaded.pag.pages[i]).find(p => p && !p.special && !p.blank)
+    let anchor = this.reflowAnchor
+    if (noteId || !first || !first.lines.some(l => l.words.some(w => w.s >= 0))) anchor = null
+    else if (!anchor || !visible.includes(loaded.pag.pageForOffset(anchor.chapter, anchor.start))) {
+      anchor = { chapter: first.chapter, start: first.start }
+    }
+    const target = anchor ? pag.pageForOffset(anchor.chapter, anchor.start) : reflowTarget(loaded.pag, pag, visible, noteId)
+    this.replacePagination(pag, target, anchor)
+  }
+
+  /** Continuous wheel or click input can keep several sheets in flight
+   * indefinitely. Extend the stack as soon as the new chapters are ready. */
+  slideNovelWindow(next: Paginated, chapters: Chapter[], shift: number) {
+    const old = this.loaded?.pag, book = this.book, textures = this.tex
+    const step = this.phone ? 1 : 2
+    if (!book || !this.loaded || !old?.chapterWindow || !old.novelIndex || old.novelIndex !== next.novelIndex ||
+        !(textures instanceof PageTextures) || this.isRtl || (this.drag && this.drag.kind !== 'page') ||
+        this.interactionSuspended || !book.isOpen || !book.fullyOpen || book.coverHeld || this.bookmarkReturn) return false
+    if (!book.canSlideWindow(next.pages.length / step, shift / step, i => textures.matchesPage(next, shift, i))) return false
+    textures.slideWindow(next, shift)
+    this.loaded.pag = next
+    this.loaded.chapters = chapters
+    this.loaded.progressPag = undefined
+    book.slideWindow(next.pages.length / step, shift / step)
+    this.lastTextSig = ''
+    if (this.textAtlasResults.length) this.refreshPlaceMarks()
+    textures.prefetchAround(this.phone ? book.turned / 2 : book.turned)
+    this.syncBookmark(true)
+    this.needsRender = true
+    return true
+  }
+
+  /** Continue across a window boundary or jump to a new text position. */
+  seekTextPage(target: number, anchor: Pick<Locator, 'chapter' | 'start'>,
+    replacement?: { pag: Paginated; chapters: Chapter[] }, turn?: NovelTurn) {
+    const book = this.book
+    if (!book) return
+    this.clearSelection()
+    const turned = this.pageToLeafTurned(target)
+    // Window-relative leaf numbers can even run backwards on a forward
+    // seek. Use the physical edge, leaving one resting sheet under the fan.
+    const end = replacement ? replacement.pag.pages.length / 2 : book.N
+    const dir = turn?.direction ?? 1
+    const room = dir === 1 ? turned : end - turned
+    const distance = replacement ? room - (room > 1 ? 1 : 0) : dir * (turned - book.turned)
+    const count = turn && !this.isSingleSheet && !this.isRtl && book.fullyOpen
+      ? Math.max(0, Math.min(turn.count, distance)) : 0
+    const start = turned - dir * count
+    if (replacement) {
+      const { pag, chapters } = replacement
+      const loaded = this.loaded, textures = this.tex
+      // Only the local numbering changes. Keep the binding, camera,
+      // text layer, material programs, page worker and decoded fonts.
+      if (loaded?.pag.chapterWindow && pag.chapterWindow && pag.novelIndex &&
+          loaded.pag.novelIndex === pag.novelIndex && textures instanceof PageTextures &&
+          !this.isSingleSheet && !this.isRtl && !this.textAtlasResults.length &&
+          book.isOpen && book.fullyOpen && !book.coverHeld && !this.bookmarkReturn) {
+        this.onDragInterrupted()
+        textures.jumpWindow(pag, turned, count ? { from: book.turned, start } : undefined)
+        this.loaded = { ...loaded, pag, chapters, turned, progressPag: undefined }
+        this.flutter = null
+        this.lastTextSig = ''
+        book.jumpWindow(end, start)
+      } else {
+        this.replacePagination(pag, target, anchor, chapters)
+        if (!count) {
+          if (!this.isOpen) this.setOpen(true)
+          return
+        }
+        this.book?.jumpTo(start, true)
+      }
+    } else {
+      this.onDragInterrupted()
+      if (count && start !== book.turned && this.tex instanceof PageTextures) {
+        this.tex.primeSpread(turned, { from: book.turned, start })
+        book.refreshTextures()
+      } else this.tex?.primeSpread(this.isSingleSheet ? turned / 2 : turned)
+      book.jumpTo(start, true)
+    }
+    const active = this.book!
+    if (count) {
+      if (this.tex instanceof PageTextures) this.tex.prepareTurn(start, false, dir)
+      if (active.turn(dir, count, 'quick') !== count) {
+        if (this.tex instanceof PageTextures) this.tex.releaseDeparting()
+        active.jumpTo(turned, true)
+        active.refreshTextures()
+      }
+    }
+    active.update(0)
+    this.reflowAnchor = anchor
+    this.syncBookmark(true)
+    this.tex?.prefetchAround(this.isSingleSheet ? turned / 2 : turned)
+    if (replacement || count) this.needsRender = true
+    else this.renderNow()
+    if (!this.isOpen) this.setOpen(true)
+  }
+
+  private replacePagination(pag: Paginated, target: number, anchor: Pick<Locator, 'chapter' | 'start'> | null, chapters?: Chapter[]) {
+    const loaded = this.loaded
+    if (!loaded) return
     // An outside press can both finish editing and begin a page/desk drag while
     // pagination runs. End that gesture before replacing the model it belongs to.
     this.onDragInterrupted()
-    const view = { ...this.view }
     const open = this.isOpen
     const suspended = this.interactionSuspended
     let retired: BookModel | undefined
     try {
       // Disposing every old paper material first evicts its shared GPU programs.
       // Keep them alive through the replacement's first render to avoid recompilation.
-      this.loadBook({ ...loaded, pag, turned: this.pageToLeafTurned(target) }, open, true, book => { retired = book })
+      this.loadBook({ ...loaded, pag, turned: this.pageToLeafTurned(target),
+        ...(chapters && { chapters, progressPag: undefined }) }, open, true, book => { retired = book })
+      this.reflowAnchor = anchor
       // A picture/map modal may open while its outside click finishes note editing.
       // Rebuilding the book must not revoke the modal's ownership of reader input.
       if (suspended) this.suspendInteraction(true)
-      Object.assign(this.view, view)
-      this.renderNow()
+      // Coalesce back-to-back TXT seeks into one screen update. Drawing
+      // every superseded spread stalls the GPU on the next real turn.
+      if (chapters && pag.novelIndex) {
+        if (!this.retiredBook) {
+          this.retiredBook = retired
+          retired = undefined
+        }
+        this.needsRender = true
+      } else this.renderNow()
     } finally { retired?.dispose() }
+  }
+
+  private releaseRetiredBook() {
+    this.retiredBook?.dispose()
+    this.retiredBook = undefined
   }
 
   get isOpen() {
@@ -845,6 +1001,7 @@ export class ReaderScene {
       if (dir === 1) this.setOpen(true)
       return true
     }
+    if (this.hooks.onChapterBoundary?.(dir)) return true
     const logicalSettled = physicalTurnedToLogical(b.settledTurned, b.N, this.isRtl)
     if (dir === -1 && logicalSettled === 0 && !b.busy) {
       if (this.isSingleSheet) return true
@@ -1008,6 +1165,12 @@ export class ReaderScene {
   bookmarkPageIndex(bookmark: Bookmark | null = this.bookmark): number | null {
     const pag = this.loaded?.pag
     if (!bookmark || !pag) return null
+    const range = pag.chapterWindow
+    if (range && (bookmark.chapter < range.first || bookmark.chapter > range.last)) {
+      // Estimate depth only for the physical ribbon. Navigation always
+      // uses the original chapter and offset to paginate the actual text.
+      return Math.floor(pag.pages.length * (bookmark.chapter - range.first) / (range.last - range.first + 1))
+    }
     if (pag.fixedLayout && typeof bookmark.pdfPage === 'number') {
       const idx = pag.pages.findIndex((p) => !p.special && p.pdfSpec?.pdfPage === bookmark.pdfPage)
       if (idx >= 0) return idx
@@ -2177,6 +2340,8 @@ export class ReaderScene {
       }
       if (zone?.zone === 'page' && this.inGrabZone(zone.u, zone.v) && !this.pickImage(e.clientX, e.clientY)) {
         if (this.bookmarkReturn) return
+        const direction = this.isRtl ? (zone.side === 1 ? -1 : 1) : zone.side
+        if (this.hooks.onChapterBoundary?.(direction)) return
         if (zone.side === -1 && b.settledTurned === 0 && !b.busy) {
           if (this.needsBookmarkReturn()) {
             this.startBookmarkReturn(() => this.setOpen(false))
@@ -2834,9 +2999,11 @@ export class ReaderScene {
     }
     switch (e.key) {
       case 'Home':
+        if (this.pagination?.chapterWindow) { this.hooks.onNovelEnd?.(-1); break }
         this.goToLeaf(0)
         break
       case 'End':
+        if (this.pagination?.chapterWindow) { this.hooks.onNovelEnd?.(1); break }
         this.goToLeaf(this.book?.N ?? 0)
         break
       case 't':
@@ -2937,7 +3104,9 @@ export class ReaderScene {
     if (!pag) return
     const pageIdx = pag.pageForOffset(loc.chapter, loc.start)
     this.clearSelection()
-    this.goToLeaf(this.pageToLeafTurned(pageIdx))
+    const target = this.pageToLeafTurned(pageIdx)
+    if (this.turnedLeaves !== target || !this.isOpen) this.goToLeaf(target)
+    this.reflowAnchor = { chapter: loc.chapter, start: loc.start }
     this.pendingReveal = loc
     this.needsRender = true
   }
@@ -2978,6 +3147,7 @@ export class ReaderScene {
     this.syncNoteOverlays()
     this.syncCanvasOverlays()
     this.renderer.render(this.scene, this.camera)
+    this.releaseRetiredBook()
     this.needsRender = false
   }
 
@@ -3011,6 +3181,7 @@ export class ReaderScene {
       this.syncNoteOverlays()
       this.syncCanvasOverlays()
       this.renderer.render(this.scene, this.camera)
+      this.releaseRetiredBook()
       this.needsRender = false
       this.fpsFrames++
     }
@@ -3299,6 +3470,16 @@ export class ReaderScene {
     const pag = this.loaded?.pag
     if (!b || !tl || !pag) return
     const live = b.fullyOpen && !b.busy && !this.drag?.moved && !this.phoneGestures.turning
+    // Novel textures already contain the ink. During a burst, intermediate
+    // spreads never become selectable, so skip their per-character DOM.
+    if (pag.chapterWindow && b.busy) {
+      if (tl.visible) {
+        tl.setVisible(false)
+        tl.setInteractive(false)
+        this.imageLinks?.update([])
+      }
+      return
+    }
     // Prepare the destination's word boxes while hidden, so the settling frame
     // can restore hit-testing and selection without first rebuilding the whole DOM.
     const left = this.isSingleSheet ? -1 : physicalToLogicalPage(b.turned * 2 - 1, b.N, this.isRtl)

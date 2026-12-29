@@ -4,7 +4,7 @@ import { FontOptions } from './FontOptions'
 import { useEffect, useId, useRef, useState } from 'react'
 import { isDshEmbedded } from '../embed'
 import { DESK_SURFACES } from '../settings'
-import { canImportBook, useReader } from '../store/useReader'
+import { bookFileAccept, canImportBook, openBookFile, useReader } from '../store/useReader'
 import { AccountChip } from './Login'
 import { SurfaceOptions } from './SurfaceOptions'
 import { DshPluginDialog } from './DshPluginDialog'
@@ -12,7 +12,8 @@ import { Icon } from './icons'
 
 /** One compact home for shelf actions; only one dropdown opens at a time. */
 export function ShelfControls({ onOpenCosts }: { onOpenCosts?: () => void }) {
-  const { desk, setDesk, showSpineDouban, setShowSpineDouban, session, online, openBlob, setShowLogin, say } = useReader()
+  const { desk, setDesk, showSpineDouban, setShowSpineDouban, session, online, setShowLogin, say } = useReader()
+  const local = import.meta.env.VITE_BACKEND === 'local'
   const guest = session.status === 'local' || session.status === 'checking'
   const [open, setOpen] = useState<'account' | 'theme' | null>(null)
   const [dshOpen, setDshOpen] = useState(false)
@@ -110,18 +111,18 @@ export function ShelfControls({ onOpenCosts }: { onOpenCosts?: () => void }) {
           </section>
         </div>
       )}
-      {!guest && <button
+      {(!guest || (local && session.status === 'local')) && <button
         type="button"
         className="shelf-control shelf-upload"
         aria-label={t("Add book")}
-        title={t("Add EPUB or PDF")}
+        title={local ? t("添加 EPUB、PDF 或 TXT") : t("Add EPUB or PDF")}
         onClick={() => {
           setOpen(null)
           if (!canImportBook()) {
             void setShowLogin(true)
             return
           }
-          if (!online) {
+          if (!local && !online) {
             say(t("当前处于离线状态，联网后才能上传新书。"))
             return
           }
@@ -136,13 +137,14 @@ export function ShelfControls({ onOpenCosts }: { onOpenCosts?: () => void }) {
       <input
         ref={fileInput}
         type="file"
-        accept=".epub,.pdf,application/epub+zip,application/pdf"
+        accept={bookFileAccept}
+        aria-label={local ? t("添加 EPUB、PDF 或 TXT") : t("Add EPUB or PDF")}
         hidden
-        disabled={session.status !== 'user' || !canImportBook()}
+        disabled={!canImportBook()}
         onChange={(e) => {
           const file = e.target.files?.[0]
           e.target.value = ''
-          if (file) void openBlob(file, file.name)
+          if (file) openBookFile(file)
         }}
       />
       {dshOpen && <DshPluginDialog onClose={() => setDshOpen(false)} />}

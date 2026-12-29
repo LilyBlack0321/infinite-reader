@@ -87,6 +87,12 @@ VITE_BACKEND=local npm run dev                # never talk to the backend (Index
 Notes: the session cookie is `Secure`; Chrome accepts it on `http://localhost`, Safari does not (use Chrome or HTTPS there).
 "Continue offline" on the sign-in card keeps working with local data; the account chip (top right) lets you sign in later or out.
 
+### Browser-only TXT reading
+
+With `VITE_BACKEND=local`, use the shelf file picker or drop a .txt file. Check the encoding, chapter preview, title and optional cover before adding it. Reimporting identical bytes opens the existing copy. To change its title, author or cover, return to the shelf and open book information.
+
+The book, annotations and chapter-relative position stay in this browser's IndexedDB. A worker builds a reusable page index while the reader lays out nearby chapters. Clearing site data removes the local copy and its progress. Keep the original file. The hosted upload flow continues to accept EPUB and PDF only.
+
 ## Typesetting notes
 
 `src/book/layout.ts` paginates onto the true page content box (page minus margins). Text is tokenised per ideograph

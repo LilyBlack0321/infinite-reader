@@ -8,6 +8,8 @@ import { noteFontFamily } from './noteFontCatalog.ts'
 import type { FontAsset } from './fontCatalog'
 import type { Align, Block, BlockKind, Footnote, ParsedBook } from './types'
 import { isSourceQuote } from './typography.ts'
+import { blocksFor, type Novel } from './novel.ts'
+import { novelIndex, type NovelIndex } from './novelIndex.ts'
 import { noteLayoutSignature, noteTextColorOf, type Annotation, type Locator, type NoteTextColor } from './annotations.ts'
 
 export interface LayoutConfig {
@@ -135,6 +137,8 @@ export interface Page {
   /** page is intentionally blank (padding) */
   blank?: boolean
   label: string
+  /** Body text from a standalone or phone TXT, with no rich inline runs. */
+  plainText?: boolean
   special?: 'title' | 'blank'
   /** True for fixed-layout PDF pages rendered directly onto the leaf canvas (origin = 0,0). */
   fixedLayout?: boolean
@@ -145,6 +149,12 @@ export interface Page {
 }
 
 export interface Paginated {
+  novelIndex?: NovelIndex
+  indexReady?: Promise<'memory' | 'disk' | 'worker' | 'fallback' | 'cancelled'>
+  /** Only the chapters in this inclusive range have been laid out. */
+  chapterWindow?: { first: number; last: number; count: number }
+  resolveFolios?: (cancelled: () => boolean) => Promise<void>
+  foliosReady?: Promise<void>
   /** Snapshot of the note content actually used to lay out these pages. */
   noteSignature: string
   fonts?: FontAsset[]
@@ -173,6 +183,27 @@ interface PaginationCache {
 }
 // Keep reusable chapter geometry out of serializable pagination/worker payloads.
 const paginationCaches = new WeakMap<Paginated, PaginationCache>()
+
+// Keep measured lines across TXT window changes, never rendered bitmaps.
+// Bound both short chapters and very long chapters by a shared LRU budget.
+const recentChapters = new WeakMap<Novel, Map<string, ChapterLayout>>()
+function chapterCache(novel: Novel) {
+  let lru = recentChapters.get(novel)
+  if (!lru) recentChapters.set(novel, lru = new Map())
+  return lru
+}
+
+function retainChapter(lru: Map<string, ChapterLayout>, key: string, value: ChapterLayout) {
+  lru.delete(key)
+  lru.set(key, value)
+  let pages = 0
+  for (const chapter of lru.values()) pages += chapter.pages.length
+  while (lru.size > 96 || pages > 320) {
+    const oldest = lru.keys().next().value!
+    pages -= lru.get(oldest)!.pages.length
+    lru.delete(oldest)
+  }
+}
 
 interface Token {
   footnote?: Footnote
@@ -205,6 +236,7 @@ const FW_PUNCT = /[\u3000-\u303f\uff00-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\u
 
 const firstCh = (t: string) => String.fromCodePoint(t.codePointAt(0)!)
 const lastCh = (t: string) => {
+  if (t.length === 1) return t
   const a = Array.from(t)
   return a[a.length - 1]
 }
@@ -244,17 +276,28 @@ function ctx2d() {
   return measureCtx
 }
 
-const widthCache = new Map<string, number>()
-export function clearMeasureCache() { widthCache.clear() }
+// Repeatedly concatenating a full font stack and a single ideograph costs
+// more than looking up the width. Keep the same global bound across fonts.
+const widthCache = new Map<string, Map<string, number>>()
+let widthCount = 0
+export function clearMeasureCache() {
+  widthCache.clear()
+  widthCount = 0
+}
 export function measure(font: string, text: string) {
-  const key = font + '|' + text
-  let w = widthCache.get(key)
+  let widths = widthCache.get(font)
+  let w = widths?.get(text)
   if (w === undefined) {
     const c = ctx2d()
     c.font = font
     w = c.measureText(text).width
-    if (widthCache.size > 60000) widthCache.clear()
-    widthCache.set(key, w)
+    if (widthCount >= 60000) {
+      clearMeasureCache()
+      widths = undefined
+    }
+    if (!widths) widthCache.set(font, widths = new Map())
+    widths.set(text, w)
+    widthCount++
   }
   return w
 }
@@ -662,12 +705,64 @@ function breakLines(tokens: Token[], st: BlockStyle, maxW: number, cfg: LayoutCo
   return lines
 }
 
+function numberNovelPages(book: ParsedBook, pag: Paginated, chapters: ChapterLayout[], notes: Map<number, Annotation[]>) {
+  const { novel, first, last } = book.textWindow!
+  const key = JSON.stringify([pag.config, getLocale(), pag.noteSignature])
+  const index = pag.novelIndex = novelIndex(novel, key, notes)
+  const { counts } = index
+  for (let i = first; i <= last; i++) index.record(i, Uint32Array.from(chapters[i].pages, p => p.start))
+
+  function number(before?: number) {
+    let page = before ?? 0
+    for (const p of pag.pages) {
+      if (p.special) continue
+      p.plainText = true
+      const relative = (p.index - pag.chapterFirstPage[p.chapter] + 1) + '/' + counts[p.chapter]
+      p.label = before === undefined ? relative : ++page + ' · ' + relative
+    }
+  }
+  const unknown = counts.indexOf(0)
+  if (unknown === -1 || unknown >= first) {
+    number(counts.subarray(0, first).reduce((sum, n) => sum + n, 0))
+    return
+  }
+  number()
+  // Start only once this layout actually gets displayed. A far TOC jump
+  // must not block the spread while we paginate the preceding chapters.
+  pag.resolveFolios = async cancelled => {
+    // Without worker support, or on a font/storage failure, retain the
+    // incremental foreground fallback. Never await this on the seek path.
+    if (pag.indexReady) await index.waitForPrefix(first, pag.indexReady)
+    if (cancelled()) return
+    let before = 0
+    let deadline = 0
+    for (let i = 0; i < first; i++) {
+      if (!counts[i]) {
+        if (performance.now() >= deadline) {
+          await new Promise(resolve => setTimeout(resolve, 0))
+          deadline = performance.now() + 6
+        }
+        if (cancelled()) return
+        const chapter = { ...book.chapters[i], index: 0, blocks: blocksFor(novel.parts[i]) }
+        const chapterNotes = notes.get(i)?.map(a => ({ ...a, locator: { ...a.locator, chapter: 0 } }))
+        const one = await paginate({
+          meta: book.meta, chapters: [chapter], toc: [], getImage: book.getImage,
+        }, pag.config, undefined, chapterNotes)
+        index.record(i, Uint32Array.from(one.pages.filter(p => !p.special), p => p.start))
+      }
+      before += counts[i]
+    }
+    if (!cancelled()) number(before)
+  }
+}
+
 export async function paginate(
   book: ParsedBook,
   cfg: LayoutConfig = DEFAULT_LAYOUT,
   onProgress?: (p: number) => void,
   annotations: readonly Annotation[] = [],
   previous?: Paginated,
+  beforeChapter?: () => Promise<void>,
 ): Promise<Paginated> {
   const contentW = cfg.pageW - cfg.marginInner - cfg.marginOuter
   const contentH = cfg.pageH - cfg.marginTop - cfg.marginBottom
@@ -698,7 +793,8 @@ export async function paginate(
   }
   const configKey = JSON.stringify(cfg), locale = getLocale()
   const prior = previous && paginationCaches.get(previous)
-  const reusable = prior?.book === book && prior.configKey === configKey && prior.locale === locale ? prior : undefined
+  const sameSource = prior?.book === book || (book.textWindow && prior?.book.textWindow?.novel === book.textWindow.novel)
+  const reusable = sameSource && prior?.configKey === configKey && prior.locale === locale ? prior : undefined
   const chapters: ChapterLayout[] = []
   const notes = annotations.filter((a) => a.note && Number.isInteger(a.locator.chapter) &&
     Number.isInteger(a.locator.start) && Number.isInteger(a.locator.end) && a.locator.start >= 0 &&
@@ -740,8 +836,10 @@ export async function paginate(
     index: pages.length, chapter: 0, chapterTitle: '', lines: [], images: [], rules: [], start: 0, end: 0,
     chapterStart: false, label: '', special,
   })
-  pages.push(front('title'))
-  if (!cfg.singlePage) pages.push(front('blank'))
+  if (!book.textWindow?.first) {
+    pages.push(front('title'))
+    if (!cfg.singlePage) pages.push(front('blank'))
+  }
   const contentStart = pages.length
 
   const placeNote = (a: Annotation) => {
@@ -885,25 +983,33 @@ export async function paginate(
 
   // Keep definitions containing reader notes visible so their notes remain editable.
   const annotatedDefinitions = new Set<string>()
-  for (const chapter of book.chapters) for (const b of chapter.blocks) {
+  if (!book.textWindow) for (const chapter of book.chapters) for (const b of chapter.blocks) {
     if (b.footnoteDefinition && notes.some(a => a.locator.chapter === chapter.index && a.locator.start < b.start + b.text.length && a.locator.end > b.start)) annotatedDefinitions.add(b.footnoteDefinition)
   }
   const hiddenDefinition = (b: Block) => !!b.footnoteDefinition && !annotatedDefinitions.has(b.footnoteDefinition)
 
   const definitions = JSON.stringify([...annotatedDefinitions].sort())
-  for (let ci = 0; ci < book.chapters.length; ci++) {
+  const recent = book.textWindow && chapterCache(book.textWindow.novel)
+  const firstChapter = book.textWindow?.first ?? 0
+  const lastChapter = book.textWindow?.last ?? book.chapters.length - 1
+  let deadline = performance.now() + 14
+  for (let ci = firstChapter; ci <= lastChapter; ci++) {
     const chapter = book.chapters[ci]
-    chapterFirstPage.push(pages.length)
+    chapterFirstPage[ci] = pages.length
     const startPage = pages.length
     const signature = noteLayoutSignature(notesByChapter.get(ci) ?? [])
-    const cached = reusable?.definitions === definitions ? reusable.chapters[ci] : undefined
+    const key = recent ? JSON.stringify([ci, configKey, locale, signature]) : ''
+    const existing = reusable?.definitions === definitions ? reusable.chapters[ci] : undefined
+    const cached = existing?.noteSignature === signature ? existing : recent?.get(key)
     if (cached?.noteSignature === signature) {
       // Chapters start on new pages, so a note cannot alter another chapter's
       // line breaks. Copy page shells before renumbering; keep old snapshots intact.
       chapters[ci] = cached
+      if (recent) retainChapter(recent, key, cached)
       for (const page of cached.pages) pages.push({ ...page })
       continue
     }
+    if (beforeChapter) await beforeChapter()
     const rawBlocks = chapter.blocks.filter(b => !hiddenDefinition(b))
     const flowsWithText = new Set<number>()
     for (const b of rawBlocks) {
@@ -1170,26 +1276,45 @@ export async function paginate(
       firstInChapter = false
     }
     chapters[ci] = { noteSignature: signature, pages: pages.slice(startPage) }
+    if (recent) retainChapter(recent, key, chapters[ci])
     onProgress?.((ci + 1) / book.chapters.length)
-    if (ci % 2 === 1) await new Promise((r) => setTimeout(r, 0))
+    if (recent ? (!beforeChapter && ci < lastChapter && performance.now() >= deadline) : ci % 2 === 1) {
+      await new Promise((r) => setTimeout(r, 0))
+      deadline = performance.now() + 14
+    }
   }
 
   // drop trailing empty pages
   while (pages.length > 1 && !pages[pages.length - 1].lines.length && !pages[pages.length - 1].images.length && !pages[pages.length - 1].notes?.length) pages.pop()
 
-  // chapters start on a right-hand (even index) page when cheap? keep continuous; just number pages
+  // At a window change the next unread page must be on the left (odd),
+  // or on the right (even) when going backwards. Adjust only the backing
+  // sheet, never the text or the number of pages in a chapter.
+  const join = book.textWindow?.join
+  if (join && !cfg.singlePage) {
+    const first = chapterFirstPage[join.chapter]
+    const target = first + (join.edge === 'last' ? chapters[join.chapter].pages.length - 1 : 0)
+    if (target % 2 !== (join.direction === 1 ? 1 : 0)) {
+      if (contentStart) pages.splice(1, 1)
+      else pages.unshift(front('blank'))
+      for (let i = firstChapter; i <= lastChapter; i++) chapterFirstPage[i] += contentStart ? -1 : 1
+    }
+  }
   if (!cfg.singlePage && pages.length % 2 === 1) pages.push(front('blank'))
+  const windowed = book.textWindow && (book.textWindow.first > 0 || book.textWindow.last < book.chapters.length - 1)
   pages.forEach((p, i) => {
     p.index = i
-    p.label = i >= contentStart && !p.special ? String(i - contentStart + 1) : ''
+    p.label = p.special ? '' : String(i - contentStart + 1)
   })
 
   const referencePages = new Map<string, number>()
-  for (const p of pages) for (const line of p.lines) for (const w of line.words) {
-    if (w.footnote && !referencePages.has(w.footnote.id)) referencePages.set(w.footnote.id, p.index)
-  }
-  for (const chapter of book.chapters) {
-    if (chapter.blocks.every(hiddenDefinition)) chapterFirstPage[chapter.index] = referencePages.get(chapter.blocks[0]?.footnoteDefinition ?? '') ?? 0
+  if (!book.textWindow) {
+    for (const p of pages) for (const line of p.lines) for (const w of line.words) {
+      if (w.footnote && !referencePages.has(w.footnote.id)) referencePages.set(w.footnote.id, p.index)
+    }
+    for (const chapter of book.chapters) {
+      if (chapter.blocks.every(hiddenDefinition)) chapterFirstPage[chapter.index] = referencePages.get(chapter.blocks[0]?.footnoteDefinition ?? '') ?? 0
+    }
   }
   const pageForOffset = (chapter: number, offset: number) => {
     const definition = book.chapters[chapter]?.blocks.find(b => hiddenDefinition(b) && b.start <= offset && offset < b.start + b.text.length + 1)
@@ -1208,7 +1333,9 @@ export async function paginate(
     return found
   }
 
-  const result = { pages, config: cfg, chapterFirstPage, pageForOffset, noteSignature: noteLayoutSignature(annotations) }
+  const result: Paginated = { pages, config: cfg, chapterFirstPage, pageForOffset, noteSignature: noteLayoutSignature(annotations) }
+  if (windowed && book.textWindow) result.chapterWindow = { first: book.textWindow.first, last: book.textWindow.last, count: book.chapters.length }
+  if (book.textWindow) numberNovelPages(book, result, chapters, notesByChapter)
   paginationCaches.set(result, { book, configKey, locale, definitions, chapters })
   return result
 }

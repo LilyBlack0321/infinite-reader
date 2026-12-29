@@ -43,6 +43,7 @@ import {
   type Bookmark,
 } from '../book/bookmark'
 import type { BookMeta, ParsedBook } from '../book/types'
+import type { Paginated } from '../book/layout'
 import type { ReaderScene } from '../engine/scene'
 import { deskIdOf, endpaperIdOf, loadPrefs, savePrefs, screenAwakeMinutesOf, TILT_MAX, TILT_MIN, type DeskId, type EndpaperId, type ScreenAwakeMinutes } from '../settings'
 import { BOOK_UNAVAILABLE, bookIdFromPath } from '../route/bookPath'
@@ -71,6 +72,12 @@ import type { OfflineBookInfo } from '../storage/offlineCache'
 import { clearOfflineUser, isBrowserOnline, loadOfflineUser, saveOfflineUser } from '../storage/offlineSession'
 import { readCachedPageCount, rememberBookPageCount } from '../shelf/bookMetrics'
 import { warmServiceWorkerUrls } from '../pwa/register'
+import { boundPages } from '../shelf/bookMetrics'
+import { MIME, parseNovel, type Novel, type WindowJoin } from '../book/novel'
+import { identifyNovel } from '../book/novelIndex'
+import { extendNovel, planReadAhead } from '../book/readAhead'
+
+type TxtTarget = { chapter: number; start: number; join?: WindowJoin }
 
 export type Session =
   | { status: 'checking' }
@@ -113,7 +120,7 @@ interface ReaderState {
   scene: ReaderScene | null
   library: BookMeta[]
   current: CurrentBook | null
-  loading: { progress: number; label: string } | null
+  loading: { progress: number; label: string; delayed?: boolean } | null
   error: string | null
   annotations: Annotation[]
   bookmark: Bookmark | null
@@ -156,6 +163,7 @@ interface ReaderState {
   /** While a /book/<id> link is resolving, or after a transient miss, don't strip it from the address. */
   urlLock: UrlLock
   pdfPasswordPrompt: PdfPasswordPrompt | null
+  txtFile: File | null
   pdfJumpHistory: number[]
   pdfOcrOpen: boolean
 
@@ -203,7 +211,9 @@ interface ReaderState {
   dismissTiltHint(): void
   refreshLibrary(): Promise<'ok' | 'anon' | 'error'>
   patchBookDouban(bookId: string, douban: BookMeta['douban']): void
-  openBlob(blob: Blob, name?: string, knownId?: string, opts?: { sample?: boolean; password?: string }): Promise<void>
+  openBlob(blob: Blob, name?: string, knownId?: string, opts?: { sample?: boolean; password?: string; novel?: Novel }): Promise<void>
+  seekTxt(target: TxtTarget): void
+  readAheadTxt(dir: 1 | -1): void
   submitPdfPassword(password: string): Promise<void>
   cancelPdfPassword(): void
   setPdfReadingMode(mode: ReadingMode): Promise<void>
@@ -215,7 +225,7 @@ interface ReaderState {
   closePdfOcr(): void
   applyCompletedPdfOcr(bookId: string, opts?: { closeDialog?: boolean; quiet?: boolean }): Promise<void>
   openSample(name?: string): Promise<void>
-  openFromLibrary(id: string, opts?: { quiet?: boolean }): Promise<void>
+  openFromLibrary(id: string, opts?: { quiet?: boolean; imported?: { blob: Blob; novel: Novel } }): Promise<void>
   removeBook(id: string): Promise<void>
   setPanel(p: Panel): void
   setPopover(p: Popover | null): void
@@ -265,6 +275,17 @@ function clearBillingTimers() {
   billingTimers = []
 }
 let noteLayoutVersion = 0
+const readingAhead = new WeakMap<Paginated, { dir: 1 | -1 }>()
+const seekingNovel = new WeakMap<ReaderScene, object>()
+
+function idleChapter() {
+  return new Promise<void>(resolve => {
+    // A sustained animation can leave no idle frames. Make progress even
+    // then, before the turn reaches the edge of the window.
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(() => resolve(), { timeout: 40 })
+    else setTimeout(resolve, 24)
+  })
+}
 const noteFontSelections = new Map<string, symbol>()
 /** Read times recorded in this page session, merged over a refresh that may not see them yet. */
 const sessionReadAt = new Map<string, number>()
@@ -286,7 +307,8 @@ function recordRead(books: BookMeta[], id: string, at: number) {
 }
 
 function bookAndNoteText(parsed: ParsedBook, annotations: Annotation[]) {
-  return '笔记·续写下你的想法Note continued Write your thoughts' + parsed.meta.title + parsed.meta.author + parsed.chapters.map((ch) => ch.blocks.map((b) => b.text).join('')).join('') +
+  const chapters = parsed.textWindow ? parsed.chapters.slice(parsed.textWindow.first, parsed.textWindow.last + 1) : parsed.chapters
+  return '笔记·续写下你的想法Note continued Write your thoughts' + parsed.meta.title + parsed.meta.author + chapters.map((ch) => ch.blocks.map((b) => b.text).join('')).join('') +
     annotations.map((a) => a.note ? a.note.text + (a.note.tags ?? []).join('') : '').join('')
 }
 
@@ -372,9 +394,21 @@ function waitForScene() {
   })
 }
 
-/** A new EPUB may be uploaded only for a signed-in API session. */
+/** Local files stay in IndexedDB. Uploads still require a signed-in API session. */
 export function canImportBook() {
+  if (import.meta.env.VITE_BACKEND === 'local') return getStorageMode() === 'local' && useReader.getState().session.status === 'local'
   return useReader.getState().session.status === 'user' && getStorageMode() === 'api'
+}
+
+export const bookFileAccept = '.epub,.pdf,application/epub+zip,application/pdf' +
+  (import.meta.env.VITE_BACKEND === 'local' ? ',.txt,text/plain' : '')
+
+export function openBookFile(file: File) {
+  if (import.meta.env.VITE_BACKEND === 'local' && /\.txt$/i.test(file.name)) {
+    useReader.setState({ txtFile: file })
+  } else {
+    void useReader.getState().openBlob(file, file.name)
+  }
 }
 
 onSyncError((err) => {
@@ -396,6 +430,7 @@ onBillingError((err) => {
 })
 
 export const useReader = create<ReaderState>((set, get) => ({
+  txtFile: null,
   scene: null,
   library: [],
   current: null,
@@ -993,9 +1028,20 @@ export const useReader = create<ReaderState>((set, get) => ({
   async saveReadingProgress() {
     const { current, scene, session } = get()
     if (!current || !scene) return
-    const progress = scene.savedProgress
+    const progress: typeof scene.savedProgress & Pick<BookMeta, 'txtPosition'> = scene.savedProgress
+    if (current.parsed.textWindow) {
+      const first = scene.txtPosition
+      const chapters = current.parsed.chapters
+      if (first) {
+        progress.txtPosition = { chapter: first.chapter, start: first.start }
+        const fraction = first.start / Math.max(1, chapters[first.chapter].textLength)
+        progress.lastPercent = Math.round(100 * (first.chapter + fraction) / chapters.length)
+      } else {
+        progress.lastPercent = get().library.find(b => b.id === current.meta.id)?.lastPercent ?? 0
+      }
+    }
     const page = scene.pagination?.pages[scene.visiblePages.right]
-    if (scene.phone && page) {
+    if (scene.phone && !current.parsed.textWindow && page) {
       const scope = session.status === 'user' ? session.user.id : 'local'
       try {
         localStorage.setItem(phonePositionKey(scope, current.meta.id), JSON.stringify({ leaf: progress.lastLeaf,
@@ -1006,7 +1052,7 @@ export const useReader = create<ReaderState>((set, get) => ({
     const lastReadAt = nextReadAt()
     set({
       library: recordRead(get().library, current.meta.id, lastReadAt).map((book) =>
-        book.id === current.meta.id ? { ...book, lastLeaf: progress.lastLeaf, lastPercent: progress.lastPercent } : book),
+        book.id === current.meta.id ? { ...book, ...progress } : book),
     })
     await storage.updateBook(current.meta.id, { ...progress, lastReadAt })
   },
@@ -1135,6 +1181,7 @@ export const useReader = create<ReaderState>((set, get) => ({
   async openBlob(blob, name, knownId, opts) {
     // Samples and books already stored are not uploads. Anything else must not be saved while signed out.
     if (!knownId && !opts?.sample && !canImportBook()) {
+      if (import.meta.env.VITE_BACKEND === 'local') return
       await get().setShowLogin(true)
       return
     }
@@ -1144,6 +1191,29 @@ export const useReader = create<ReaderState>((set, get) => ({
     try {
       const { prepareBook } = await import('../book/loader')
       const existingScene = get().scene
+      const display = knownId ? get().library.find(b => b.id === knownId) : undefined
+      let localNovel: ParsedBook | undefined
+      let target: BookMeta['txtPosition']
+      if (import.meta.env.VITE_BACKEND === 'local' && knownId && knownId.startsWith('bk_txt_') && blob.type === MIME) {
+        let novel = opts?.novel
+        if (!novel) {
+          const bytes = await blob.arrayBuffer()
+          const stored: Novel = JSON.parse(new TextDecoder().decode(bytes))
+          identifyNovel(stored, bytes)
+          novel = stored
+        }
+        const saved = display?.txtPosition
+        target = saved && novel.parts[saved.chapter] && Number.isFinite(saved.start)
+          ? saved : { chapter: 0, start: 0 }
+        localNovel = parseNovel(novel, target.chapter)
+        if (display) {
+          localNovel.meta.title = display.title
+          localNovel.meta.author = display.author
+          if (/^data:image\/(png|jpeg|webp);base64,/.test(display.coverDataUrl ?? '')) {
+            localNovel.cover = await fetch(display.coverDataUrl!).then(r => r.blob()).catch(() => undefined)
+          }
+        }
+      }
       const prepared = await prepareBook(
         blob,
         undefined,
@@ -1151,6 +1221,7 @@ export const useReader = create<ReaderState>((set, get) => ({
           if (!get().error) set({ loading: { progress: p, label } })
         },
         {
+          localNovel,
           filename: name,
           password: opts?.password,
           phone: existingScene?.phone ?? false,
@@ -1215,7 +1286,7 @@ export const useReader = create<ReaderState>((set, get) => ({
       const desktopPageCount = prepared.parsed.meta.format === 'pdf'
         ? (prepared.parsed.meta.pageCount ?? prepared.loaded.pag.pages.length)
         : prepared.loaded.pag.pages.length
-      if (desktopPageCount > 0) {
+      if (desktopPageCount > 0 && !localNovel) {
         rememberBookPageCount(id, desktopPageCount)
         if (meta.pageCount !== desktopPageCount) {
           meta = { ...meta, pageCount: desktopPageCount }
@@ -1241,7 +1312,9 @@ export const useReader = create<ReaderState>((set, get) => ({
         prepared.loaded = { ...prepared.loaded, progressPag: desktop, pag }
       }
       const initialPassage = bookIdFromPath(location.pathname) === id ? resolveHashLocator(location.hash, prepared.parsed.chapters) : null
-      if (initialPassage) {
+      if (target && localNovel) {
+        turned = scene.pageToLeafTurned(prepared.loaded.pag.pageForOffset(target.chapter, target.start))
+      } else if (initialPassage) {
         turned = scene.pageToLeafTurned(prepared.loaded.pag.pageForOffset(initialPassage.chapter, initialPassage.start))
       }
       get().current?.pdfSession?.dispose()
@@ -1249,7 +1322,18 @@ export const useReader = create<ReaderState>((set, get) => ({
       scene?.setTextAtlasResults([], prepared.parsed.chapters)
       scene?.setBookmark(null, true)
       // Choosing a book opens it, so the address can carry this book's existing id.
-      scene?.loadBook({ ...prepared.loaded, id, turned, chapters: prepared.parsed.chapters }, true)
+      scene.loadBook({ ...prepared.loaded, id, turned, txtPosition: target, chapters: prepared.parsed.chapters }, true, !!localNovel)
+      const pag = prepared.loaded.pag
+      if (localNovel && !scene.phone && pag.novelIndex) {
+        void Promise.resolve(pag.indexReady).then(async () => {
+          const count = pag.novelIndex?.bodyPages
+          if (!count || get().current?.meta.id !== id || scene.pagination?.novelIndex !== pag.novelIndex) return
+          const pageCount = boundPages(count)
+          if (get().library.find(b => b.id === id)?.pageCount === pageCount) return
+          await storage.updateBook(id, { pageCount })
+          set({ library: get().library.map(b => b.id === id ? { ...b, pageCount } : b) })
+        }).catch(() => undefined)
+      }
       set({
         current: {
           meta,
@@ -1583,8 +1667,8 @@ export const useReader = create<ReaderState>((set, get) => ({
     const downloading = { progress: 0, label: t("Loading book") }
     set({ loading: downloading, error: null, panel: 'none', popover: null, ask: null, editingNote: null })
     try {
-      const blob = await storage.getBookFile(id)
-      if (blob) await get().openBlob(blob, undefined, id)
+      const blob = opts?.imported?.blob ?? await storage.getBookFile(id)
+      if (blob) await get().openBlob(blob, undefined, id, { novel: opts?.imported?.novel })
       else if (!opts?.quiet) get().say(t("Book file not found"))
     } catch (err) {
       if (!opts?.quiet) get().say(err instanceof Error ? err.message : t("Could not open the book"))
@@ -1642,6 +1726,7 @@ export const useReader = create<ReaderState>((set, get) => ({
   jumpToBookmark() {
     const { scene, bookmark } = get()
     if (!scene || !bookmark) return
+    if (get().current?.parsed.textWindow) return get().seekTxt({ chapter: bookmark.chapter, start: bookmark.start })
     const pageIdx = scene.bookmarkPageIndex(bookmark)
     if (pageIdx === null) return
     scene.goToLeaf(scene.pageToLeafTurned(pageIdx))
@@ -1968,6 +2053,129 @@ export const useReader = create<ReaderState>((set, get) => ({
     toastTimer = window.setTimeout(() => set({ toast: null }), 2600)
   },
 
+  async readAheadTxt(dir) {
+    const { current, scene, loading, annotations, readerFont, editingNote } = get()
+    const pag = scene?.pagination
+    if (!scene || !pag?.chapterWindow || !current?.parsed.textWindow || loading || editingNote) return
+    if (readingAhead.get(pag)?.dir === dir) return
+    const plan = planReadAhead(pag, scene.turnedLeaves, dir)
+    if (!plan) return
+    const job = { dir }
+    readingAhead.set(pag, job)
+    const release = () => { if (readingAhead.get(pag) === job) readingAhead.delete(pag) }
+    const version = noteLayoutVersion
+    const stale = () => {
+      const s = get()
+      return job !== readingAhead.get(pag) || version !== noteLayoutVersion || s.current !== current ||
+        s.scene !== scene || scene.pagination !== pag || !!s.loading || !!s.editingNote ||
+        s.annotations !== annotations || !s.open || scene.viewportNeedsReflow
+    }
+    // Short chapters may share a time slice. Waiting an entire frame for
+    // each one can strand a burst at the window edge despite cheap layout.
+    let deadline = 0
+    const pause = async () => {
+      if (performance.now() >= deadline) {
+        await idleChapter()
+        deadline = performance.now() + 4
+      }
+      if (stale()) throw new DOMException('Read ahead cancelled', 'AbortError')
+    }
+    try {
+      await pause()
+      const parsed = extendNovel(current.parsed, plan)
+      const [{ ensureReaderFont }, { paginate }] = await Promise.all([import('../book/fonts'), import('../book/layout')])
+      const { first, last, novel } = current.parsed.textWindow
+      const added = novel.parts.slice(dir > 0 ? last + 1 : plan.first, dir > 0 ? plan.last + 1 : first)
+      const fonts = await ensureReaderFont(readerFont, added.map(p => p.title + p.body).join(''), { allowOfflineFallback: true })
+      if (stale()) return
+      const next = await paginate(parsed, pag.config, undefined, annotations, pag, pause)
+      next.fonts = [...new Map([...(pag.fonts ?? []), ...fonts].map(f => [f.url, f])).values()]
+      const shift = next.chapterFirstPage[plan.anchor] - pag.chapterFirstPage[plan.anchor]
+      if (stale() || !planReadAhead(pag, scene.turnedLeaves, dir)) return
+      if (scene.slideNovelWindow(next, parsed.chapters, shift)) {
+        // Preserve the last reported position, not the destination of the
+        // flying leaves. onTurned must still save that destination on landing.
+        const reported = get().turned + shift / (scene.phone ? 1 : 2)
+        const turned = Math.max(0, Math.min(scene.leafCount - (scene.phone ? 1 : 0), reported))
+        set({ current: { ...current, parsed }, turned, leafCount: scene.leafCount })
+      }
+    } catch {
+      // A failed speculative font or chapter load must not interrupt reading.
+      // The boundary handler retains its normal on-demand path.
+    } finally {
+      release()
+    }
+  },
+
+  async seekTxt(target) {
+    const { current, scene, loading, readerFont, quoteFont, annotations } = get()
+    if (!current?.parsed.textWindow || !scene?.pagination) return
+    // A second explicit destination supersedes a slow font load, but
+    // cannot displace opening another book or a settings/note reflow.
+    const previous = seekingNovel.get(scene)
+    if ((loading && previous !== loading) || (previous && target.join)) return
+    const { first, last, novel } = current.parsed.textWindow
+    const { chapter, start, join } = target
+    if (!novel.parts[chapter]) return
+    // The outer chapters are facing-page buffers. A seek into either one
+    // needs its own neighbours, even when part of it is already visible.
+    const replace = !!previous || !!join || chapter < first || chapter > last ||
+      (chapter === first && first > 0) || (chapter === last && last + 1 < novel.parts.length)
+    const turn = join && !scene.phone ? { direction: join.direction, count: 1 } : undefined
+    // A physical turn keeps the old spread and controls on screen. Give
+    // it its own cancellation token without entering the app's loading UI.
+    const pending = replace && !turn ? { progress: 0.3, label: t('正在重新排版…'), delayed: true } : null
+    const request = replace ? pending ?? {} : undefined
+    if (request) seekingNovel.set(scene, request)
+    const version = replace ? ++noteLayoutVersion : noteLayoutVersion
+    const stale = () => version !== noteLayoutVersion || seekingNovel.get(scene) !== request || get().loading !== pending ||
+      get().current !== current || get().scene !== scene
+    set({ panel: 'none', popover: null, phoneControls: false, loading: pending })
+    let parsed = current.parsed
+    let pag = scene.pagination
+    try {
+      if (replace) {
+        scene.suspendInteraction(true)
+        parsed = parseNovel(novel, chapter, join, current.parsed,
+          turn && { ...turn, counts: pag.novelIndex?.counts })
+        parsed.meta = current.parsed.meta
+        parsed.cover = current.parsed.cover
+        const [{ ensureBookFonts }, { paginate }] = await Promise.all([import('../book/fonts'), import('../book/layout')])
+        if (stale()) return
+        const fonts = await ensureBookFonts(readerFont, bookAndNoteText(parsed, annotations), annotations,
+          { id: quoteFont, book: parsed }, { allowOfflineFallback: true })
+        if (stale()) return
+        pag = await paginate(parsed, scene.readingLayout(pag.config), undefined, annotations, pag)
+        if (stale()) return
+        pag.fonts = fonts
+      }
+      const index = join?.edge === 'last' ? pag.pages.findLastIndex(p => !p.special && p.chapter === chapter)
+        : pag.pageForOffset(chapter, start)
+      if (index < 0) throw Error(t('未找到目标章节'))
+      // An automatic backward turn lands on the right page. Save the start
+      // of the spread, but keep explicit TOC and bookmark offsets exact.
+      const left = !scene.phone && index % 2 === 0 ? pag.pages[index - 1] : undefined
+      const page = left && !left.special ? left : pag.pages[index]
+      const anchor = join ? { chapter: page.chapter, start: page.start } : { chapter, start }
+      scene.seekTextPage(index, anchor, replace ? { pag, chapters: parsed.chapters } : undefined, turn)
+      set({ current: replace ? { ...current, parsed } : current, turned: scene.turnedLeaves,
+        leafCount: scene.leafCount, open: true, loading: null })
+      const length = parsed.chapters[chapter].textLength
+      if (!join && start > 0 && start < length) {
+        scene.revealLocator({ chapter, start, end: Math.min(start + 12, length) })
+      }
+      void get().saveReadingProgress().catch(() => undefined)
+    } catch (error) {
+      if (!stale()) get().say(error instanceof Error ? error.message : t('无法打开目标章节'))
+    } finally {
+      if (request && seekingNovel.get(scene) === request) {
+        seekingNovel.delete(scene)
+        if (get().scene === scene && (!get().loading || get().loading === pending)) scene.suspendInteraction(false)
+        if (pending && get().loading === pending) set({ loading: null })
+      }
+    }
+  },
+
   goToToc(chapter, block) {
     get().finishNoteEditing(false)
     const { scene, current } = get()
@@ -1976,6 +2184,7 @@ export const useReader = create<ReaderState>((set, get) => ({
     if (!pag) return
     const ch = current.parsed.chapters[chapter]
     const offset = block !== undefined ? ch.blocks[block]?.start ?? 0 : 0
+    if (current.parsed.textWindow) return get().seekTxt({ chapter, start: offset })
     const page = pag.pageForOffset(chapter, offset)
     scene.goToLeaf(scene.pageToLeafTurned(page))
     set({ panel: 'none' })
@@ -1985,6 +2194,7 @@ export const useReader = create<ReaderState>((set, get) => ({
     get().finishNoteEditing(false)
     const { scene, current } = get()
     if (!scene || !current) return
+    if (current.parsed.textWindow) return get().seekTxt({ ...annotation.locator })
     // 1. Prefer the active view's already-projected locator (works for EPUB, same-mode PDF, and bridged PDF).
     const projected = scene.projectedLocatorFor(annotation.id)
     if (projected) {

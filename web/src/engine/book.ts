@@ -82,8 +82,8 @@ export class BookModel {
   private readonly customShowThrough?: number
   readonly OH = BOOK.OH
   readonly tb = BOOK.TB
-  readonly N: number
-  readonly t: number
+  N: number
+  t: number
   readonly zh: number
 
   private rightGroup = new THREE.Group()
@@ -119,6 +119,7 @@ export class BookModel {
   private peelV = 0.5
   private peelTargetV = 0.5
   onSettle?: (turned: number, open: boolean) => void
+  onLeavesChanged?: (leaves: ReadonlySet<number>, turned: number, direction?: 1 | -1) => void
   private wasStatic = true
 
   constructor(opts: BookOptions) {
@@ -295,8 +296,12 @@ export class BookModel {
     return out
   }
 
-  private rebuildRest() {
-    const fold = this.psi > 0 && this.psi < Math.PI ? new GutterFold(Math.PI - this.psi, this.zh) : undefined
+  private gutterFold() {
+    return this.psi > 0 && this.psi < Math.PI ? new GutterFold(Math.PI - this.psi, this.zh) : undefined
+  }
+
+  private rebuildRest(direction?: 1 | -1) {
+    const fold = this.gutterFold()
     const needed = new Set<number>()
     // A phone only exposes the top right sheet and any flyer. Compressed stacks can
     // quantize to the same GPU depth, letting the second/third sheet overwrite its ink.
@@ -305,7 +310,9 @@ export class BookModel {
     R.forEach((k) => needed.add(k))
     L.forEach((k) => needed.add(k))
     for (const f of this.flyers) needed.add(f.k)
+    const changed = needed.size !== this.used.size
     for (const k of [...this.used.keys()]) if (!needed.has(k)) this.release(k)
+    if (direction || changed || needed.size !== this.used.size) this.onLeavesChanged?.(needed, this.turned, direction)
 
     const place = (list: number[], side: 1 | -1) => {
       const stackN = side === 1 ? this.nR : this.nL
@@ -571,7 +578,7 @@ export class BookModel {
     if (this.singlePage) mesh.writePhoneCurl(f.phi / Math.PI, f.grabV, f.v, this.tb + .006 + TURN_CLEARANCE)
     else mesh.write(sim, f.peel, f.peelV)
     this.restDirty = true
-    this.rebuildRest()
+    this.rebuildRest(fromSide)
     return f
   }
 
@@ -711,8 +718,64 @@ export class BookModel {
       this.flyers.every((f) => f.fromSide === side && f.targetPhi === (side === 1 ? Math.PI : 0))
   }
 
+  /** The window may discard resting leaves at either end, never a flying one. */
+  canSlideWindow(count: number, delta: number, samePage: (page: number) => boolean) {
+    if (!Number.isInteger(delta) || !Number.isInteger(count) ||
+        this.nL + delta < 0 || this.nR + count - this.N - delta < 0) return false
+    // Sheets can land out of order. Check the actual top faces of both
+    // piles and both sides of every moving sheet, even during a drag.
+    const right = this.restList(1, 1)[0]
+    const left = this.restList(-1, 1)[0]
+    const step = this.singlePage ? 1 : 2
+    return (right === undefined || samePage(right * step)) &&
+      (this.singlePage || left === undefined || samePage(left * 2 + 1)) &&
+      this.flyers.every(({ k }) => k + delta >= 0 && k + delta < count &&
+        samePage(k * step) && (this.singlePage || samePage(k * step + 1)))
+  }
+
+  /** Readdress a TXT stack without interrupting the motion of any leaf.
+   * Unlike jumpTo, this keeps the simulation, drag, shadows and settle event. */
+  slideWindow(count: number, delta: number) {
+    this.t *= this.N / count
+    const states = new Uint8Array(count)
+    if (delta > 0) states.fill(1, 0, delta)
+    states.set(this.st.subarray(Math.max(0, -delta), count - delta), Math.max(0, delta))
+    this.st = states
+    this.nL += delta
+    this.nR += count - this.N - delta
+    this.N = count
+    for (const k of [...this.used.keys()]) if (k + delta < 0 || k + delta >= count) this.release(k)
+    if (delta) {
+      for (const f of this.flyers) f.k += delta
+      const moved = new Map<number, LeafMesh>()
+      for (const [k, mesh] of this.used) {
+        mesh.key = k + delta
+        moved.set(mesh.key, mesh)
+      }
+      this.used = moved
+    }
+    // A former padding face may now have text. Rebind before the next frame.
+    this.onLeavesChanged?.(new Set(this.used.keys()), this.turned)
+    this.refreshTextures()
+    this.restDirty = true
+  }
+
+  /** A distant TXT seek replaces the contents of the stack, not the binding.
+   * Recycle even leaves with identical local numbers: their textures changed. */
+  jumpWindow(count: number, turned: number) {
+    for (const k of this.used.keys()) this.release(k)
+    this.t *= this.N / count
+    this.N = count
+    this.st = new Uint8Array(count)
+    this.peel = this.peelTarget = 0
+    this.jumpTo(turned, true)
+  }
+
   /** instantly rebase the book so that `turned` leaves lie on the left (no animation). */
-  jumpTo(turned: number) {
+  jumpTo(turned: number, silent = false) {
+    // A direct text seek records the exact offset itself, even if it
+    // interrupted a turn that was about to emit a spread-level position.
+    if (silent) this.wasStatic = true
     for (const f of this.flyers) this.release(f.k)
     this.flyers = []
     const T = clamp(turned, 0, this.singlePage ? this.N - 1 : this.N)
