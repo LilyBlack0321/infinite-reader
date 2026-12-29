@@ -64,6 +64,7 @@ import { NoteHandleLayer, type NoteHandle } from './noteHandleLayer'
 import { noteConnector, type Point } from './noteConnectorGeometry'
 import { reflowTarget } from './reflowTarget'
 import { CrossPageSelection } from './crossPageSelection'
+import { formatEdgeExcerpt } from './edgeExcerpt'
 import { canPageFrom, pageKeyDirection } from './readerKeyboard'
 
 export interface LoadedBook {
@@ -2092,8 +2093,7 @@ export class ReaderScene {
     const page = spread.find(p => p?.label && !p.blank) ?? spread.find(Boolean)
     const folio = page?.label.split(' · ')[0]
     const percent = Math.round(100 * leaf / Math.max(1, this.lastSpread)) + '%'
-    const text = page?.lines.slice(0, 6).map(line =>
-      line.words.map(word => word.text + (word.space ? ' ' : '')).join('')).join('').trim()
+    const text = formatEdgeExcerpt(page?.lines, 6)
     return {
       label: folio ? percent + ' · ' + t('第 {0} 页', folio) : percent,
       excerpt: text || page?.chapterTitle || this.loaded?.title || '',

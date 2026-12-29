@@ -64,13 +64,25 @@ function backCover(title: string, author: string, family: string, cloth: THREE.C
   c.fillRect(0, 0, CW, CH)
   weave(c, CW, CH, 0.07, seed)
   groove(c, CW - 66, CH, 0.55)
+  const lum = 0.2126 * cloth.r + 0.7152 * cloth.g + 0.0722 * cloth.b
+  const lightCloth = lum > 0.13
   const foil = c.createLinearGradient(0, 0, CW, CH)
-  foil.addColorStop(0, '#a57e40')
-  foil.addColorStop(0.44, '#f6dfa1')
-  foil.addColorStop(0.62, '#cc9e55')
-  foil.addColorStop(1, '#e7c888')
+  if (lightCloth) {
+    foil.addColorStop(0, '#5c3f14')
+    foil.addColorStop(0.44, '#8d6524')
+    foil.addColorStop(0.62, '#4e3510')
+    foil.addColorStop(1, '#78541c')
+  } else {
+    foil.addColorStop(0, '#a57e40')
+    foil.addColorStop(0.44, '#f6dfa1')
+    foil.addColorStop(0.62, '#cc9e55')
+    foil.addColorStop(1, '#e7c888')
+  }
   c.strokeStyle = c.fillStyle = foil
-  c.globalAlpha = 0.75
+  c.shadowColor = lightCloth ? 'rgba(255,244,214,0.28)' : 'rgba(0,0,0,0.42)'
+  c.shadowBlur = 2
+  c.shadowOffsetY = lightCloth ? 1 : 1.5
+  c.globalAlpha = lightCloth ? 0.86 : 0.75
   c.lineWidth = 3
   c.strokeRect(66, 96, CW - 152, CH - 192)
   c.lineWidth = 1.5

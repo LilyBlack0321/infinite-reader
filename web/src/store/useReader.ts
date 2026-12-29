@@ -1301,7 +1301,7 @@ export const useReader = create<ReaderState>((set, get) => ({
       scene?.setTextAtlasResults([], prepared.parsed.chapters)
       scene?.setBookmark(null, true)
       // Choosing a book opens it, so the address can carry this book's existing id.
-      scene.loadBook({ ...prepared.loaded, id, turned, chapters: prepared.parsed.chapters,
+      scene?.loadBook({ ...prepared.loaded, id, turned, chapters: prepared.parsed.chapters,
         bookSize: meta.bookSize, viewMemory: bookViewMemory(meta, owner) }, true)
       set({
         current: {
