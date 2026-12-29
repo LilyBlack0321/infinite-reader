@@ -15,6 +15,7 @@ import { PdfPasswordDialog } from './ui/PdfPasswordDialog'
 import { PdfOcrDialog } from './ui/PdfOcrDialog'
 import { useReader } from './store/useReader'
 
+const TxtImport = lazy(() => import('./ui/TxtImport'))
 const ReaderWorkspace = lazy(() => import('./ui/ReaderWorkspace'))
 
 class ReaderBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -42,6 +43,7 @@ export default function App() {
   const desk = useReader((s) => s.desk)
   const session = useReader((s) => s.session)
   const showLogin = useReader((s) => s.showLogin)
+  const txtFile = useReader(s => s.txtFile)
   const current = useReader((s) => s.current)
   const immersive = useReader(s => !!s.current && s.immersive)
   const phone = useReader((s) => s.scene?.phone ?? false)
@@ -70,6 +72,7 @@ export default function App() {
   return (
     <div className="app" data-phone-reading={phone && !!current || undefined} data-immersive={immersive || undefined} style={{ background: `center / cover url("${SHELF_BACKGROUNDS[desk]}")` }}>
       {readerStarted && <ReaderBoundary><Suspense fallback={null}><ReaderWorkspace /></Suspense></ReaderBoundary>}
+      {txtFile && <Suspense fallback={null}><TxtImport file={txtFile} /></Suspense>}
       {!phone && !immersive && <ShelfUp />}
       {shelfVisible && <Shelf onOpenCosts={() => setCostsOpen(true)} />}
       {!immersive && !shelfVisible && !(phone && current) && <AccountChip onOpenCosts={() => setCostsOpen(true)} />}

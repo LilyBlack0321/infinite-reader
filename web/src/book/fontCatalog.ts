@@ -41,10 +41,34 @@ export function fontRangeContains(range: string, codepoint: number) {
   return fontRangeIntersects(range, [codepoint])
 }
 export function fontRangeIntersects(range: string, codepoints: readonly number[]) {
-  return range.split(',').some((part) => {
+  return parseRanges(range).some(([start, end]) => codepoints.some(cp => cp >= start && cp <= end))
+}
+
+function parseRanges(range: string) {
+  return range.split(',').map((part) => {
     const [first, last] = part.trim().replace(/^U\+/i, '').split('-')
     const start = parseInt(first.replace(/\?/g, '0'), 16)
     const end = parseInt((last ?? first).replace(/\?/g, 'F'), 16)
-    return codepoints.some((cp) => cp >= start && cp <= end)
+    return [start, end] as const
+  })
+}
+
+// CJK stylesheets contain thousands of small Unicode ranges. Compile each
+// asset once and search the distinct characters of the current chapters.
+const ranges = new WeakMap<FontAsset, ReturnType<typeof parseRanges>>()
+export function selectFontAssets(assets: readonly FontAsset[], codes: ReadonlySet<number>) {
+  const sorted = Array.from(codes).sort((a, b) => a - b)
+  return assets.filter(asset => {
+    let segments = ranges.get(asset)
+    if (!segments) ranges.set(asset, segments = parseRanges(asset.range))
+    return segments.some(([start, end]) => {
+      let lo = 0, hi = sorted.length
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1
+        if (sorted[mid] < start) lo = mid + 1
+        else hi = mid
+      }
+      return lo < sorted.length && sorted[lo] <= end
+    })
   })
 }

@@ -1,7 +1,7 @@
 import { t } from '../i18n/runtime.ts'
 import { noteFontIdOf, type NoteFontId } from './noteFontCatalog'
 import type { Annotation } from './annotations'
-import { READER_FONTS, fontAssetsFromCss, fontRangeIntersects, type FontAsset, type ReaderFontId, type QuoteFontId } from './fontCatalog'
+import { READER_FONTS, fontAssetsFromCss, selectFontAssets, type FontAsset, type ReaderFontId, type QuoteFontId } from './fontCatalog'
 import { isSourceQuote } from './typography'
 import type { ParsedBook } from './types'
 import { SERIF_STACK, clearMeasureCache } from './layout'
@@ -34,7 +34,26 @@ const loadFace = createFontDownloadCache<FontAsset>(async (url, asset) => {
   const face = new FontFace(asset.family!, bytes, { weight: asset.weight, style: asset.style, unicodeRange: asset.range })
   await face.load()
   document.fonts.add(face)
+  clearMeasureCache()
 })
+
+// Parsing the full CJK subset stylesheet on every seek costs more than
+// laying out a short chapter. Cache descriptors, not failed font requests.
+const catalogs = new Map<string, FontAsset[]>()
+function catalog(id: string, css: string) {
+  let assets = catalogs.get(id)
+  if (!assets) {
+    assets = fontAssetsFromCss(css)
+    catalogs.set(id, assets)
+  }
+  return assets
+}
+
+export async function novelFontCatalog(family: string) {
+  const id = READER_FONTS.find(f => readerFontFamily(f.id) === family)?.id
+  if (!id || id === 'classic') return []
+  return catalogs.get(id) ?? catalog(id, (await cssLoaders[id]()).default)
+}
 
 export function readerFontFamily(id: ReaderFontId) {
   return id === 'classic' ? SERIF_STACK : `"${READER_FONTS.find((f) => f.id === id)!.family}", ${SERIF_STACK}`
@@ -45,7 +64,7 @@ export function quoteFontFamily(id: QuoteFontId) {
 }
 
 async function ensureQuoteFont(id: QuoteFontId, book: ParsedBook, opts?: FontLoadOptions): Promise<FontAsset[]> {
-  if (id === 'inherit') return []
+  if (id === 'inherit' || book.textWindow) return []
   const parts: string[] = []
   for (const ch of book.chapters) {
     for (const b of ch.blocks) {
@@ -67,8 +86,9 @@ export async function ensureReaderFont(id: ReaderFontId, text: string, opts?: Fo
   return id === 'classic' ? [] : ensureFont(id, text, opts)
 }
 
-async function ensureFont(id: keyof typeof cssLoaders, text: string, opts?: FontLoadOptions): Promise<FontAsset[]> {
-  const offlineFallback = Boolean(opts?.allowOfflineFallback && !isBrowserOnline())
+async function loadCatalog(id: keyof typeof cssLoaders, offlineFallback: boolean) {
+  const cached = catalogs.get(id)
+  if (cached) return cached
   // Only the stylesheet import has a total deadline. A large Chinese book can need
   // many subsets: downloads have independent deadlines and a bounded shared queue.
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -81,17 +101,24 @@ async function ensureFont(id: keyof typeof cssLoaders, text: string, opts?: Font
       }),
     ])
   } catch (error) {
-    if (offlineFallback) return []
+    if (offlineFallback) return
     if (!isBrowserOnline()) throw new Error(t("当前处于离线状态，该字体尚未缓存到本地。"), { cause: error })
     throw error
   } finally { clearTimeout(timer) }
-  const codepoints = [...new Set(Array.from(text + '0123456789 Read on the desk 在桌面上阅读').map((c) => c.codePointAt(0)!))]
-  const assets = fontAssetsFromCss(css).filter((asset) => fontRangeIntersects(asset.range, codepoints))
+  return catalog(id, css)
+}
+
+async function ensureFont(id: keyof typeof cssLoaders, text: string, opts?: FontLoadOptions): Promise<FontAsset[]> {
+  const offlineFallback = Boolean(opts?.allowOfflineFallback && !isBrowserOnline())
+  const available = await loadCatalog(id, offlineFallback)
+  if (!available) return []
+  const codepoints = new Set<number>()
+  for (const c of text + '0123456789 Read on the desk 在桌面上阅读') codepoints.add(c.codePointAt(0)!)
+  const assets = selectFontAssets(available, codepoints)
   if (!assets.length || assets.some((asset) => !asset.url || !asset.family)) throw new Error(t("字体资源不可用，请重试。"))
   if (offlineFallback) {
     const settled = await Promise.allSettled(assets.map(asset => loadFace(asset.url, asset)))
     const loaded = assets.filter((_, index) => settled[index]?.status === 'fulfilled')
-    if (loaded.length) clearMeasureCache()
     return loaded
   }
   try {
@@ -100,7 +127,6 @@ async function ensureFont(id: keyof typeof cssLoaders, text: string, opts?: Font
     if (!isBrowserOnline()) throw new Error(t("当前处于离线状态，该字体尚未缓存到本地。"), { cause: error })
     throw error
   }
-  clearMeasureCache()
   const urlsToWarm = assets.map((asset) => asset.url)
   if (typeof performance !== 'undefined' && typeof location !== 'undefined') {
     for (const entry of performance.getEntriesByType('resource')) {

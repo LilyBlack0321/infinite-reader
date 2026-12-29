@@ -3,7 +3,7 @@ import type { BookMeta, BookSize } from '../book/types.ts'
 export type BookLengthInput = Pick<
   BookMeta,
   'id' | 'title' | 'language' | 'pageCount' | 'chunkCount' | 'chapterCount' | 'lastLeaf' | 'lastPercent' | 'size'
-  | 'bookSize'
+  | 'bookSize' | 'format' | 'estimatedPages'
 >
 
 export interface EstimatedPages {
@@ -99,6 +99,8 @@ export function sizePatch(book: BookMeta, value: BookSize): Partial<BookMeta> {
   }
   if (book.bookSize?.height && !size.height) {
     if (book.defaultPageCount) return { bookSize: size, pageCount: book.defaultPageCount }
+    // First measured at a custom height. Use the import estimate until the next layout.
+    if (book.format === 'txt') return { bookSize: size, pageCount: 0 }
   }
   return { bookSize: size }
 }
@@ -115,6 +117,15 @@ export function saveCloudBookSize(user: string, id: string, size: BookSize) {
   const key = sizeKey(user, id)
   if (size.height || size.thickness) localStorage.setItem(key, JSON.stringify(size))
   else localStorage.removeItem(key)
+}
+
+/** Include the title sheet and pad to a whole number of physical leaves. */
+export function boundPages(body: number) {
+  return (1 + Math.ceil(body / 2)) * 2
+}
+
+export function estimateTxtPages(parts: readonly { title: string; body: string }[]) {
+  return boundPages(parts.reduce((sum, p) => sum + Math.max(1, Math.ceil((p.title.length + p.body.length) / 350)), 0))
 }
 
 export function stableBookHash(text: string): number {
@@ -157,6 +168,15 @@ export function estimateBookPages(book: BookLengthInput): EstimatedPages {
   if (typeof book.pageCount === 'number' && Number.isFinite(book.pageCount) && book.pageCount >= 4) {
     return { pages: Math.round(book.pageCount), exact: true }
   }
+  // lastLeaf is local to a TXT chapter window. It cannot be divided by
+  // the whole-book percentage. Old imports may only have a file size.
+  if (book.format === 'txt') {
+    const estimate = book.estimatedPages
+    if (estimate && Number.isFinite(estimate) && estimate >= 4) return { pages: estimate, exact: false }
+    const chapters = book.chapterCount || 1
+    const body = (book.size || 0) / 950 + chapters * 0.5
+    return { pages: boundPages(Math.max(chapters, body)), exact: false }
+  }
   const cjk = isCjkBook(book)
   if (typeof book.chunkCount === 'number' && Number.isFinite(book.chunkCount) && book.chunkCount > 0) {
     const pagesPerChunk = cjk ? 1.45 : 0.56
@@ -194,10 +214,16 @@ export function bookThicknessFromPages(pages: number): number {
   return 0.165 + 0.615 * Math.pow(norm, 0.66)
 }
 
+// Match the normal shelf curve, leaving room for multi-volume TXT files.
+export function novelThickness(pages: number) {
+  return pages <= 1500 ? bookThicknessFromPages(pages)
+    : Math.min(SIZE_LIMITS.thickness[1] / 10, 0.78 + 0.045 * Math.log2(pages / 1500))
+}
+
 export function computeBookDimensions(book: BookLengthInput): BookDimensions {
   const { pages, exact } = estimateBookPages(book)
   const seed = stableBookHash(`${book.id}|${book.title}`)
-  const natural = bookThicknessFromPages(pages)
+  const natural = book.format === 'txt' ? novelThickness(pages) : bookThicknessFromPages(pages)
   const size = bookSize(book.bookSize)
   const width = size.thickness ? size.thickness / 10 : natural
   const thicknessFactor = clamp((natural - 0.165) / (0.78 - 0.165), 0, 1)

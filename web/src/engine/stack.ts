@@ -113,6 +113,10 @@ export class StackBlock {
     this.mesh.frustumCulled = false
   }
 
+  setLeafThickness(t: number) {
+    this.t = Math.max(0.004, t)
+  }
+
   setTint(tint: THREE.Color) {
     this.mesh.material.uniforms.uPageTint.value.copy(tint)
   }

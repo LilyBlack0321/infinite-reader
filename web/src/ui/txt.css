@@ -1,0 +1,65 @@
+.txt-dialog {
+  --green:#285746; --rule:#dcded4; color:#222e28; background:#faf9f3;
+  width:min(510px,calc(100% - 26px)); max-height:88dvh; margin:auto; padding:0; border:0; border-radius:20px;
+  font:14px/1.55 'Inter Variable',system-ui,sans-serif; box-shadow:0 25px 85px #130e0866; overflow:auto;
+}
+.txt-dialog::backdrop { background:#15180fb0; backdrop-filter:blur(6px) }
+.txt-inner { padding:22px 26px; overflow-wrap:anywhere }
+.txt-dialog header { display:flex; align-items:center; justify-content:space-between; gap:10px }
+.txt-dialog h2 {
+  margin:3px 0 0; font-family:Georgia,'Songti SC',serif; font-size:28px; font-weight:600;
+  line-height:1.35; font-variant-numeric:lining-nums; letter-spacing:.02em;
+}
+.txt-dialog small { display:block; font-size:12px; font-weight:450; color:#62736b }
+.txt-dialog header small { font-size:10px; letter-spacing:.15em; color:var(--green); font-weight:650 }
+.txt-dialog p { margin:0; color:#526059; font-size:13px; line-height:1.8 }
+.txt-dialog button { flex:none; max-width:100%; white-space:normal; color:var(--green); background:#e8eee6; padding:9px 14px; border-radius:9px; font-size:13px; font-weight:550 }
+.txt-dialog button:hover:not(:disabled) { filter:brightness(.94) }
+.txt-dialog button.primary { background:var(--green); color:white }
+.txt-dialog button.close { display:grid; padding:8px; border-radius:50% }
+.txt-stack { display:flex; flex-direction:column; gap:11px }
+.txt-dialog input,.txt-dialog select { font:inherit; width:100%; min-width:0; color:#24342c; background:#fff; border:1px solid #cdd4cb; border-radius:9px; padding:10px 12px }
+.txt-dialog :focus-visible { outline:2px solid #577d68; outline-offset:2px }
+.txt-dialog label { display:grid; gap:5px; font-size:13px; color:#4e6058 }
+.txt-card { padding:11px 14px; border:1px solid var(--rule); border-radius:12px; background:#f2f2e9 }
+.txt-card p { user-select:text; -webkit-user-select:text; color:#444d45; white-space:pre-wrap }
+.txt-dialog .warn { color:#a13921 }
+.txt-dialog summary { cursor:pointer; font-size:13px }
+.txt-dialog header { margin-bottom:18px }
+.txt-editor { display:grid; gap:14px; font-size:14px; line-height:1.5 }
+.txt-fields { display:grid; grid-template-columns: minmax(92px, 27%) minmax(0,1fr); align-items:center; gap:20px }
+.txt-cover { display:grid; border-radius:3px 9px 9px 3px; overflow:hidden; box-shadow:0 4px 12px #141d1833; aspect-ratio:768/1115; width:100% }
+.txt-cover canvas, .txt-cover img { display:block; width:100%; height:100%; object-fit:cover }
+.txt-cover canvas { cursor:move; touch-action:none }
+.txt-cover button.txt-placeholder {
+  border-radius:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
+  background:linear-gradient(105deg,#16342b 2%,#34584d 8%,#193b31 10%,#244c3f 74%,#1b3a32);
+  color:#f3d591; font-family:Georgia,'Songti SC',serif; padding:14%; gap:10px;
+  outline:1px solid #d1b17599; outline-offset:-9px; min-height:0; overflow:hidden; word-break:break-all;
+}
+.txt-cover button.txt-placeholder:has(img) { padding:0; outline:none }
+.txt-placeholder b, .txt-placeholder span { display:-webkit-box; -webkit-box-orient:vertical; overflow:hidden }
+.txt-placeholder b { -webkit-line-clamp:4; font-size:16px; line-height:1.5 }
+.txt-placeholder span { -webkit-line-clamp:2; font-size:11px }
+.txt-meta { display:grid; gap:9px; min-width:0 }
+.txt-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px }
+.txt-editor label { display:grid; gap:5px; font-size:13px; min-width:0 }
+.txt-editor input:not([type=file],[type=range]), .txt-editor select { width:100%; min-width:0; font:inherit; padding:8px 10px; border-radius:8px }
+.book-info-dialog .txt-editor input:not([type=file],[type=range]) { color:var(--ink); background:var(--shelf-control-hover); border:1px solid var(--shelf-line) }
+.txt-actions { display:flex; gap:6px; flex-wrap:wrap }
+.txt-actions button { background:var(--shelf-control-hover); font-size:13px; padding:7px 10px; border-radius:8px; border:1px solid var(--shelf-line) }
+.txt-dialog .txt-actions button { padding:7px 10px }
+.txt-editor .txt-save { padding:11px; border-radius:9px; font-size:14px; font-weight:550 }
+.book-info-dialog .txt-editor .txt-save { background:var(--ink); color:var(--shelf-pop) }
+.txt-editor button:disabled { opacity:.5 }
+.txt-editor .txt-zoom { display:flex; gap:10px; align-items:center; font-size:12px }
+.txt-editor input[type=range] { flex:1; height:18px; min-width:30px; padding:0; accent-color:#37795f }
+.txt-editor .txt-preview { margin:6px 0; max-height:6.9em; overflow:auto; overscroll-behavior:contain; white-space:pre-wrap }
+.txt-editor ol { margin:8px 0; padding-left:24px; font-size:13px; max-height:120px; overflow:auto }
+@media(max-width:460px) {
+  .txt-options { grid-template-columns:minmax(0,1fr) }
+  .txt-fields { gap:12px; grid-template-columns: 31% minmax(0,1fr) }
+  .txt-editor { gap:11px }
+  .txt-placeholder b { font-size:14px }
+  .txt-dialog .txt-actions button { font-size:12px; padding:6px }
+}

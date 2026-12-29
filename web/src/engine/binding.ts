@@ -96,6 +96,13 @@ export class CaseBinding {
     }
   }
 
+  setBlockThickness(block: number) {
+    // The boards keep their original joint width. Bend the existing cloth
+    // around the new hinge without replacing the case or its GPU resources.
+    this.radius = this.board + block / 2
+    this.grain.repeat.x = (Math.PI * this.radius + this.joint * 2) * 2
+  }
+
   private point(q: number, theta: number, inset: number, lift = 0) {
     const a = q * theta, s = Math.sin(a), c = Math.cos(a)
     return {

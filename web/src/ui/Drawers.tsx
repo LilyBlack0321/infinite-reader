@@ -9,7 +9,7 @@ import { MARK_COLORS } from '../book/annotations'
 import { activeTocIndex } from '../book/activeToc'
 import { inferFlatTocLevels } from '../book/tocHierarchy'
 import type { TocItem } from '../book/types'
-import { canImportBook, useReader } from '../store/useReader'
+import { bookFileAccept, canImportBook, openBookFile, useReader } from '../store/useReader'
 import { getStorageMode, isLocalBookId } from '../storage/mode'
 import { Icon } from './icons'
 import { MindmapDialog } from './MindmapDialog'
@@ -37,9 +37,10 @@ function Drawer({ title, tabs, onClose, children, side = 'left', bodyRef }: {
 }
 
 export function LibraryDrawer() {
-  const { library, current, openFromLibrary, removeBook, openBlob, openSample, setPanel, session, online, offlineBooks, setShowLogin, say } = useReader()
+  const local = import.meta.env.VITE_BACKEND === 'local'
+  const { library, current, openFromLibrary, removeBook, openSample, setPanel, session, online, offlineBooks, setShowLogin, say } = useReader()
   const input = useRef<HTMLInputElement>(null)
-  const canAdd = session.status === 'user' && canImportBook()
+  const canAdd = canImportBook()
   const isCloud = session.status === 'user' && getStorageMode() === 'api'
   return (
     <Drawer title={t("Library")} onClose={() => setPanel('none')}>
@@ -51,7 +52,7 @@ export function LibraryDrawer() {
               void setShowLogin(true)
               return
             }
-            if (!online) {
+            if (!local && !online) {
               say(t("当前处于离线状态，联网后才能上传新书。"))
               return
             }
@@ -64,17 +65,17 @@ export function LibraryDrawer() {
         <input
           ref={input}
           type="file"
-          accept=".epub,.pdf,application/epub+zip,application/pdf"
+          accept={bookFileAccept}
           hidden
           disabled={!canAdd}
           onChange={(e) => {
             const f = e.target.files?.[0]
             e.target.value = ''
-            if (f) void openBlob(f, f.name)
+            if (f) openBookFile(f)
           }}
         />
       </div>
-      <p className="hint">{canAdd ? t("Drop an .epub or .pdf file anywhere on the desk to add it.") : t("Sign in to add a book.")}</p>
+      <p className="hint">{local ? t("也可以将 EPUB、PDF 或 TXT 文件拖到阅读界面。") : canAdd ? t("Drop an .epub or .pdf file anywhere on the desk to add it.") : t("Sign in to add a book.")}</p>
       <ul className="books">
         {library.map((b) => {
           const cloudBook = isCloud && !isLocalBookId(b.id)
@@ -93,7 +94,7 @@ export function LibraryDrawer() {
                   {b.status && b.status !== 'ready' && <em className={'st ' + b.status}>{b.status === 'failed' ? t("Indexing failed") : t("Indexing for AI{0}", b.indexPercent ? ' ' + b.indexPercent + '%' : '…')}</em>}
                 </span>
               </button>
-              <button className="ib sm del" title={t("Remove from library")} disabled={cloudBook && !online} onClick={() => { if (window.confirm(t("Delete “{0}” and its EPUB, highlights, notes, AI conversations and search data permanently?", b.title))) void removeBook(b.id).catch(() => useReader.getState().say(t("Could not delete this book. Please try again."))) }}>
+              <button className="ib sm del" title={t("Remove from library")} disabled={cloudBook && !online} onClick={() => { if (window.confirm(local ? t('删除《{0}》的本机副本、批注和进度？原始文件会保留。', b.title) : t("Delete “{0}” and its EPUB, highlights, notes, AI conversations and search data permanently?", b.title))) void removeBook(b.id).catch(() => useReader.getState().say(t("Could not delete this book. Please try again."))) }}>
                 <Icon.trash size={15} />
               </button>
             </li>

@@ -449,6 +449,35 @@ export function paintPageOverlays(c: Ctx, page: Page, o: RenderOptions, opts: { 
   }
 }
 
+// A Chinese TXT line uses one Word per character for selection, but Canvas
+// can paint a whole uniformly spaced run in one call. Keep punctuation,
+// Latin, mixed styles and nonuniform spaces at their exact layout positions.
+function paintPlainLine(c: Ctx, line: Line) {
+  const { words } = line
+  const y = line.y + line.baseline
+  let font = ''
+  for (let i = 0; i < words.length;) {
+    const w = words[i++]
+    if (font !== w.font) c.font = font = w.font
+    let text = w.text
+    let gap = 0
+    if (/^[㐀-䶿一-鿿]$/.test(text) && !w.space && i < words.length) {
+      const step = words[i].x - w.x - w.w
+      while (i < words.length) {
+        const next = words[i], prev = words[i - 1]
+        if (prev.space || next.font !== font || !/^[㐀-䶿一-鿿]$/.test(next.text) ||
+            Math.abs(next.x - prev.x - prev.w - step) > 0.0001) break
+        text += next.text
+        gap = step
+        i++
+      }
+    }
+    if (gap) c.letterSpacing = gap.toFixed(5) + 'px'
+    c.fillText(text, w.x, y)
+    if (gap) c.letterSpacing = '0px'
+  }
+}
+
 export function renderPage(page: Page, o: RenderOptions): PageCanvas {
   const { cfg, scale } = o
   const canvas = makeCanvas(Math.round(cfg.pageW * scale), Math.round(cfg.pageH * scale))
@@ -539,6 +568,11 @@ export function renderPage(page: Page, o: RenderOptions): PageCanvas {
   c.translate(origin.x, origin.y)
   for (const line of page.lines) {
     const lineInk = line.tone === 'attribution' ? '#514637' : line.tone === 'literary' ? '#342a20' : INK
+    if (page.plainText && 'letterSpacing' in c) {
+      c.fillStyle = lineInk
+      paintPlainLine(c, line)
+      continue
+    }
     for (const w of line.words) {
       c.font = w.font
       c.fillStyle = w.inlineQuote ? (w.inlineQuote.color ?? INLINE_QUOTE_INK) : lineInk

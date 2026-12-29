@@ -4,6 +4,8 @@ import {
   bookThicknessFromPages,
   computeBookDimensions,
   estimateBookPages,
+  estimateTxtPages,
+  novelThickness,
   isCjkBook,
   packBooksIntoShelves,
   desktopPageHeight,
@@ -66,6 +68,27 @@ test('size overrides are independent, bounded, and clearing them restores automa
   const taller = { ...meta, ...sizePatch(meta, { height: 25 }), pageCount: 130 }
   const again = { ...taller, ...sizePatch(taller, { height: 24 }), pageCount: 145 }
   assert.deepEqual(computeBookDimensions({ ...again, ...sizePatch(again, {}) }), auto)
+})
+
+test('TXT never derives the book length from a window-relative leaf', () => {
+  const book = { id: 'test', title: '山间行记', language: 'zh', format: 'txt' as const, chapterCount: 200, size: 600000 }
+  const baseline = estimateBookPages(book)
+  assert.deepEqual(estimateBookPages({ ...book, lastLeaf: 3, lastPercent: 93 }), baseline)
+  assert.deepEqual(estimateBookPages({ ...book, lastLeaf: 45, lastPercent: 8 }), baseline)
+  const estimatedPages = estimateTxtPages([{ title: '一', body: '文'.repeat(920) }, { title: '二', body: '' }])
+  assert.equal(estimatedPages, 6)
+  assert.deepEqual(estimateBookPages({ ...book, estimatedPages }), { pages: 6, exact: false })
+  const measured = computeBookDimensions({ ...book, estimatedPages, pageCount: 2000 })
+  assert.ok(measured.exactPages && measured.width === novelThickness(2000))
+  assert.ok(novelThickness(1500) < measured.width && measured.width < novelThickness(11000))
+  assert.ok(novelThickness(1000000) <= .96)
+})
+
+test('resetting a TXT first paginated at custom height restores its original estimate', () => {
+  const book = { id: 'legacy', title: '旧书', language: 'zh', author: '', addedAt: 0, format: 'txt' as const, size: 800000, chapterCount: 56 }
+  const custom = { ...book, ...sizePatch(book, { height: 17 }), pageCount: 1234 }
+  const reset = JSON.parse(JSON.stringify(sizePatch(custom, {})))
+  assert.deepEqual(computeBookDimensions({ ...custom, ...reset }), computeBookDimensions(book))
 })
 
 test('bookThicknessFromPages scales monotonically with strong visual contrast', () => {
