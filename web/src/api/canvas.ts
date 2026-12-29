@@ -52,6 +52,11 @@ export interface CanvasRunPayload {
   readingPosition?: { chapter: number; start: number; chapterHref?: string; chapterTitle?: string }
 }
 
+export interface CanvasStatusResponse {
+  item: CanvasItem
+  pending: { operationId: string; messageId: string; userMessageId: string } | null
+}
+
 export type CanvasRunEvent =
   | { type: 'meta'; citations: CanvasCitation[]; retrieval?: string }
   | { type: 'tool'; name: string }
@@ -60,10 +65,61 @@ export type CanvasRunEvent =
   | { type: 'done'; status?: string }
   | { type: 'error'; code?: string; message: string }
 
+async function* consumeCanvasSse(res: Response, fallbackItemId: string): AsyncGenerator<CanvasRunEvent> {
+  if (!res.ok) throw await toApiError(res)
+  if (!res.body) throw new ApiError(500, 'stream_unavailable', t('Connection interrupted. Please try again.'))
+  const reader = res.body.getReader()
+  const dec = new TextDecoder()
+  let buf = ''
+  const parseBlock = (block: string): CanvasRunEvent | null => {
+    let name = 'message'
+    const data: string[] = []
+    for (const line of block.split(/\r?\n/)) {
+      if (line.startsWith('event:')) name = line.slice(6).trim()
+      else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''))
+    }
+    if (!data.length) return null
+    const parsed = JSON.parse(data.join('\n')) as Record<string, unknown>
+    if (name === 'meta') return { type: 'meta', citations: (parsed.citations as CanvasCitation[]) ?? [], retrieval: parsed.retrieval as string | undefined }
+    if (name === 'tool') return { type: 'tool', name: String(parsed.name ?? '') }
+    if (name === 'canvas_card') return { type: 'canvas_card', itemId: String(parsed.itemId ?? fallbackItemId), spec: parsed.spec as CanvasSpec, scene: parsed.scene as CanvasSceneData, citations: (parsed.citations as CanvasCitation[]) ?? [] }
+    if (name === 'answer') return { type: 'answer', text: String(parsed.text ?? '') }
+    if (name === 'done') return { type: 'done', status: parsed.status as string | undefined }
+    if (name === 'error') return { type: 'error', code: parsed.code as string | undefined, message: errorText(String(parsed.message ?? 'Agent failed'), 'Agent failed') }
+    return null
+  }
+  try {
+    for (;;) {
+      const { value, done } = await reader.read()
+      buf += done ? dec.decode() : dec.decode(value, { stream: true })
+      if (done && buf.trim()) buf += '\n\n'
+      let m: RegExpExecArray | null
+      while ((m = /\r?\n\r?\n/.exec(buf))) {
+        const block = buf.slice(0, m.index)
+        buf = buf.slice(m.index + m[0].length)
+        const ev = parseBlock(block)
+        if (!ev) continue
+        yield ev
+        if (ev.type === 'done' || ev.type === 'error') return
+      }
+      if (done) throw new Error(t('Connection interrupted. Please try again.'))
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined)
+    reader.releaseLock()
+  }
+}
+
 export const canvasApi = {
   async list(bookId: string, signal?: AbortSignal): Promise<CanvasItem[]> {
     const res = await api<{ items: CanvasItem[] }>(`/books/${encodeURIComponent(bookId)}/canvas`, { signal })
     return res.items
+  },
+  async status(bookId: string, itemId: string, signal?: AbortSignal): Promise<CanvasStatusResponse> {
+    return api<CanvasStatusResponse>(
+      `/books/${encodeURIComponent(bookId)}/canvas/${encodeURIComponent(itemId)}/status`,
+      { signal },
+    )
   },
   async create(bookId: string, payload: CanvasCreatePayload): Promise<CanvasItem> {
     const res = await api<{ item: CanvasItem }>(`/books/${encodeURIComponent(bookId)}/canvas`, {
@@ -99,47 +155,17 @@ export const canvasApi = {
         signal,
       },
     )
-    if (!res.ok) throw await toApiError(res)
-    if (!res.body) throw new ApiError(500, 'stream_unavailable', t('Connection interrupted. Please try again.'))
-    const reader = res.body.getReader()
-    const dec = new TextDecoder()
-    let buf = ''
-    const parseBlock = (block: string): CanvasRunEvent | null => {
-      let name = 'message'
-      const data: string[] = []
-      for (const line of block.split(/\r?\n/)) {
-        if (line.startsWith('event:')) name = line.slice(6).trim()
-        else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''))
-      }
-      if (!data.length) return null
-      const parsed = JSON.parse(data.join('\n')) as Record<string, unknown>
-      if (name === 'meta') return { type: 'meta', citations: (parsed.citations as CanvasCitation[]) ?? [], retrieval: parsed.retrieval as string | undefined }
-      if (name === 'tool') return { type: 'tool', name: String(parsed.name ?? '') }
-      if (name === 'canvas_card') return { type: 'canvas_card', itemId: String(parsed.itemId ?? itemId), spec: parsed.spec as CanvasSpec, scene: parsed.scene as CanvasSceneData, citations: (parsed.citations as CanvasCitation[]) ?? [] }
-      if (name === 'answer') return { type: 'answer', text: String(parsed.text ?? '') }
-      if (name === 'done') return { type: 'done', status: parsed.status as string | undefined }
-      if (name === 'error') return { type: 'error', code: parsed.code as string | undefined, message: errorText(String(parsed.message ?? 'Agent failed'), 'Agent failed') }
-      return null
-    }
-    try {
-      for (;;) {
-        const { value, done } = await reader.read()
-        buf += done ? dec.decode() : dec.decode(value, { stream: true })
-        if (done && buf.trim()) buf += '\n\n'
-        let m: RegExpExecArray | null
-        while ((m = /\r?\n\r?\n/.exec(buf))) {
-          const block = buf.slice(0, m.index)
-          buf = buf.slice(m.index + m[0].length)
-          const ev = parseBlock(block)
-          if (!ev) continue
-          yield ev
-          if (ev.type === 'done' || ev.type === 'error') return
-        }
-        if (done) throw new Error(t('Connection interrupted. Please try again.'))
-      }
-    } finally {
-      await reader.cancel().catch(() => undefined)
-      reader.releaseLock()
-    }
+    yield* consumeCanvasSse(res, itemId)
+  },
+  async *stream(bookId: string, itemId: string, operationId: string, signal?: AbortSignal): AsyncGenerator<CanvasRunEvent> {
+    const res = await fetch(
+      apiUrl(`/books/${encodeURIComponent(bookId)}/canvas/${encodeURIComponent(itemId)}/stream?operationId=${encodeURIComponent(operationId)}`),
+      {
+        method: 'GET',
+        credentials: 'include',
+        signal,
+      },
+    )
+    yield* consumeCanvasSse(res, itemId)
   },
 }

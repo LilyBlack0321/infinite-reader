@@ -1,4 +1,5 @@
 import { chapterIndices } from '../../../shared/chapters'
+import { canvasKindLabel, type CanvasItem } from '../../../shared/canvas'
 import { SlidesDialog } from './SlidesDialog'
 import { api } from '../api/http'
 import { noteMarkdownSummary } from '../book/noteMarkdown'
@@ -165,9 +166,18 @@ function TocList({ nodes, activeIndex, activeRef, goToToc, onMindmap, readyTarge
   )
 }
 
-export function TocDrawer() {
+export interface CanvasDrawerProps {
+  items: CanvasItem[]
+  onJump(item: CanvasItem): void
+  onEdit(item: CanvasItem): void
+  onPin(item: CanvasItem): void
+  onCopyMarkdown(item: CanvasItem): void
+  onDelete(item: CanvasItem): void
+}
+
+export function TocDrawer({ canvas }: { canvas?: CanvasDrawerProps }) {
   const { current, annotations, goToToc, revealAnnotation, scene, setPanel, session, turned, open } = useReader()
-  const [tab, setTab] = useState<'toc' | 'marks'>('toc')
+  const [tab, setTab] = useState<'toc' | 'marks' | 'canvas'>('toc')
   const [map, setMap] = useState<{ bookId: string; target: string; title: string } | null>(null)
   const readyTargets = useReadyMindmaps(current?.meta.status ? current.meta.id : undefined, session.status === 'user' ? session.user.id : undefined)
   const [deck, setDeck] = useState<{ bookId: string; target: string; title: string } | null>(null)
@@ -219,6 +229,9 @@ export function TocDrawer() {
         <button className={tab === 'marks' ? 'on' : ''} onClick={() => setTab('marks')}>
           {t("Marks & notes")} <span className="n">{marks.length}</span>
         </button>
+        <button className={tab === 'canvas' ? 'on' : ''} data-canvas-tab onClick={() => setTab('canvas')}>
+          {t("书桌画布")} <span className="n">{canvas?.items.length ?? 0}</span>
+        </button>
       </div>
     }>
       {tab === 'toc' ? (
@@ -232,7 +245,7 @@ export function TocDrawer() {
           if (!target) { useReader.getState().say(t("请重新打开书籍以加载完整目录。")); return }
           setMap({ bookId: current.meta.id, target, title: item.title })
         }} />
-      ) : (
+      ) : tab === 'marks' ? (
         <ul className="marks">
           {marks.map((a) => (
             <li key={a.id}>
@@ -249,6 +262,39 @@ export function TocDrawer() {
             </li>
           ))}
           {!marks.length && <li className="empty">{t("Select text to highlight, underline or attach an inline note.")}</li>}
+        </ul>
+      ) : (
+        <ul className="canvas-list" data-canvas-list>
+          {(canvas?.items ?? []).map((item) => {
+            const pageIdx = pag ? (pag.fixedLayout && item.anchor.pdfPage
+              ? Math.max(0, pag.pages.findIndex(p => p.pdfSpec?.pdfPage === item.anchor.pdfPage))
+              : pag.pageForOffset(item.anchor.chapter, item.anchor.start)) : -1
+            const pageLabel = pageIdx >= 0 ? (pag?.pages[pageIdx]?.label || String(pageIdx + 1)) : ''
+            return (
+              <li key={item.id} className="canvas-list-item">
+                <button type="button" className="canvas-list-main" onClick={() => { setPanel('none'); canvas?.onJump(item) }}>
+                  <span className="canvas-list-meta">
+                    <span className="canvas-kind-pill">{t(canvasKindLabel(item.cardKind))}</span>
+                    {pageLabel && <span>p.{pageLabel.replace(/^p\./i, '')}</span>}
+                    {item.pinned && <span className="canvas-pin-pill">{t('已钉住')}</span>}
+                    {item.status === 'running' && <span>{t('正在绘制…')}</span>}
+                    {item.status === 'failed' && <span>{t('生成失败')}</span>}
+                  </span>
+                  <span className="canvas-list-title">{item.title || t(canvasKindLabel(item.cardKind))}</span>
+                  {item.anchor.quote && <span className="canvas-list-quote">“{item.anchor.quote.slice(0, 90)}”</span>}
+                </button>
+                <div className="canvas-list-actions">
+                  <button type="button" disabled={!item.scene} onClick={() => { setPanel('none'); canvas?.onEdit(item) }}>{t('编辑')}</button>
+                  <button type="button" className={item.pinned ? 'is-active' : ''} onClick={() => canvas?.onPin(item)}>{item.pinned ? t('取消钉住') : t('钉住')}</button>
+                  <button type="button" onClick={() => canvas?.onCopyMarkdown(item)}>{t('复制 MD')}</button>
+                  <button type="button" className="danger" onClick={() => canvas?.onDelete(item)}>{t('删除')}</button>
+                </div>
+              </li>
+            )
+          })}
+          {!(canvas?.items.length) && (
+            <li className="empty">{t('划选正文后点击工具栏的「Agent 指令」，即可在书桌画布绘制表格、时间轴或关系图。')}</li>
+          )}
         </ul>
       )}
       {deck && deck.bookId === current.meta.id && <SlidesDialog key={indexKey + deck.target} {...deck} scene={scene} onClose={() => setDeck(null)} onReady={() => setSlideIndex(previous => ({ key: indexKey, targets: new Set([...(previous?.key === indexKey ? previous.targets : []), deck.target]) }))} />}

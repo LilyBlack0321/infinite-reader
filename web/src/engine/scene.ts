@@ -12,8 +12,10 @@ import type { PdfBookSession } from '../book/pdf/session'
 import type { PdfPageLink } from '../book/pdf/textNormalize'
 import { resolveBookPlaceMarks, touchedPlacePages, type PlaceHighlight } from '../book/placeHighlights'
 import { readerWheelIntent, type WebKitGesture } from './viewGestures'
-import { DEFAULT_ENDPAPER, TILT_DEFAULT, TILT_MAX, TILT_MIN, TILT_PRESETS, type DeskId, type EndpaperId,
-  loadPrefs, pageColorOf, savePrefs, type PageColorId } from '../settings'
+import {
+  DEFAULT_ENDPAPER, TILT_DEFAULT, TILT_MAX, TILT_MIN, TILT_PRESETS, deskSurface,
+  loadPrefs, pageColorOf, savePrefs, type DeskId, type EndpaperId, type PageColorId,
+} from '../settings'
 import * as THREE from 'three'
 import { READER_FOV as FOV, updateReaderCamera } from './readerCamera'
 import { hash, judouSymbolOf, type Annotation, type Locator } from '../book/annotations'
@@ -101,6 +103,9 @@ export interface SceneHooks {
   onCanvasCardCommand?(id: string): void
   onCanvasCardPin?(id: string): void
   onCanvasCardCollapse?(id: string): void
+  onCanvasCardCopyMarkdown?(id: string): void
+  onCanvasCardExportPng?(id: string): void
+  onCanvasCardResized?(id: string, width: number): void
   onCanvasCardJump?(id: string): void
   onCanvasCardDelete?(id: string): void
   onBookmarkChange?(bookmark: Bookmark | null): void
@@ -189,6 +194,7 @@ export class ReaderScene {
   private canvasItems: CanvasItem[] = []
   private canvasStatusLabels: Record<string, string> = {}
   private canvasCards = new Map<string, CanvasCardObject>()
+  private canvasDarkDesk = false
   private canvasBakeTimer = 0
   private lastCanvasBakeZoom = 1
   private interactionSuspended = false
@@ -730,11 +736,15 @@ export class ReaderScene {
     this.book.update(0)
     this.syncNotes(true)
     this.canvasLinks = new NoteLinkLayer(this.el)
+    this.canvasLinks.setDarkDesk(this.canvasDarkDesk)
     this.canvasActions = new CanvasCardActionsLayer(this.el, {
       onEdit: (id) => this.hooks.onCanvasCardEdit?.(id),
       onCommand: (id) => this.hooks.onCanvasCardCommand?.(id),
       onPin: (id) => this.hooks.onCanvasCardPin?.(id),
       onCollapse: (id) => this.hooks.onCanvasCardCollapse?.(id),
+      onCopyMarkdown: (id) => this.hooks.onCanvasCardCopyMarkdown?.(id),
+      onExportPng: (id) => this.hooks.onCanvasCardExportPng?.(id),
+      onResize: (id, width, commit) => this.resizeCanvasCard(id, width, commit),
       onJump: (id) => this.hooks.onCanvasCardJump?.(id),
       onDelete: (id) => this.hooks.onCanvasCardDelete?.(id),
     })
@@ -1403,16 +1413,20 @@ export class ReaderScene {
     }
     const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy())
     const scale = this.canvasBakeScale()
-    for (const item of this.canvasItems) {
+    const normalizeRot = (r: number) => (Math.abs(r - 0.022) < 1e-4 || Math.abs(r + 0.022) < 1e-4 ? 0 : r)
+    for (const rawItem of this.canvasItems) {
+      const item = normalizeRot(rawItem.rotation) === rawItem.rotation ? rawItem : { ...rawItem, rotation: 0 }
       let card = this.canvasCards.get(item.id)
       const label = this.canvasStatusLabels[item.id] ?? '正在检索全书…'
       if (!card) {
         card = new CanvasCardObject(item, maxAniso, () => {
           this.needsRender = true
         })
+        card.setDeskTone(this.canvasDarkDesk)
         this.canvasCards.set(item.id, card)
         this.scene.add(card.group)
       } else {
+        card.setDeskTone(this.canvasDarkDesk)
         card.update(item, label, scale)
       }
       if (!card.held) {
@@ -1455,7 +1469,7 @@ export class ReaderScene {
       side,
       offsetX: 0.9,
       offsetY: Number(offsetY.toFixed(2)),
-      rotation: side === 'left' ? 0.022 : -0.022,
+      rotation: 0,
       z: maxZ + 1,
     }
   }
@@ -1797,8 +1811,25 @@ export class ReaderScene {
   }
 
   /** Switch the desk material without rebuilding the scene or its lighting. */
+  resizeCanvasCard(id: string, width: number, commit: boolean) {
+    const card = this.canvasCards.get(id)
+    if (!card) return
+    const scale = commit ? this.canvasBakeScale() : undefined
+    card.setWidth(width, scale)
+    const pos = this.canvasWorldPos(card.item)
+    card.worldX = pos.x
+    card.worldY = pos.y
+    card.group.position.set(card.worldX, card.worldY, card.worldZ + card.lift * 0.22)
+    this.needsRender = true
+    if (commit) this.hooks.onCanvasCardResized?.(id, card.item.width)
+  }
+
   setDesk(id: DeskId) {
     this.desk.setSurface(id)
+    const dark = !deskSurface(id).pale
+    this.canvasDarkDesk = dark
+    this.canvasLinks?.setDarkDesk(dark)
+    for (const card of this.canvasCards.values()) card.setDeskTone(dark)
     this.needsRender = true
   }
 
@@ -1927,7 +1958,7 @@ export class ReaderScene {
 
   /** Paper-attached note targets block clicks from selecting/turning pages, but share desk pan/zoom. */
   private isZoomUiTarget(t: EventTarget | null) {
-    return this.isUiTarget(t) && !(t instanceof Element && t.closest('.note-drag-handle, .canvas-card-actions, .inline-note-hit, .inline-note-tag-hit, .inline-note-link-hit, .text-place-pin'))
+    return this.isUiTarget(t) && !(t instanceof Element && t.closest('.note-drag-handle, .canvas-card-actions, .canvas-card-resize, .inline-note-hit, .inline-note-tag-hit, .inline-note-link-hit, .text-place-pin'))
   }
 
   /** A modal owns input and rendering while preserving the exact reader camera and leaf state. */
@@ -2507,7 +2538,7 @@ export class ReaderScene {
             side = 'left'
             offsetX = edgeL - (card.worldX + hw)
           }
-          const rot = side === 'left' ? 0.022 : side === 'right' ? -0.022 : clamp(card.item.rotation, -0.06, 0.06)
+          const rot = 0
           card.item = { ...card.item, side, offsetX, offsetY: card.worldY, rotation: rot }
           card.group.rotation.z = rot
           this.hooks.onCanvasCardMoved?.(card.id, side, offsetX, card.worldY, rot)
@@ -3289,6 +3320,8 @@ export class ReaderScene {
         topLeftY: tl.y,
         topRightX: tr.x,
         topRightY: tr.y,
+        bottomRightX: br.x,
+        bottomRightY: br.y,
         bottomY: br.y,
         widthPx: Math.hypot(tr.x - tl.x, tr.y - tl.y),
       })

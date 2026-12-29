@@ -16,9 +16,9 @@ concurrency:
 
 jobs:
   frontend:
-    name: Frontend
+    name: Frontend & E2E
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: web
@@ -38,57 +38,33 @@ jobs:
       - name: Run frontend unit tests
         run: find src -name '*.test.ts' -print0 | sort -z | xargs -0 node --experimental-transform-types --test
       - run: npm run build
-
-  frontend-e2e:
-    name: Frontend E2E (${{ matrix.suite }})
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        suite:
-          - reader-selection
-          - reader-judou
-          - shelf-samples
-          - shelf-flow
-          - offline-pwa
-    defaults:
-      run:
-        working-directory: web
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-      - run: npm ci --no-audit --no-fund
-      - name: Build production bundle for offline PWA check
-        if: matrix.suite == 'offline-pwa'
-        run: npm run build
-      - name: Run ${{ matrix.suite }} in Chrome
-        env:
-          SUITE: ${{ matrix.suite }}
+      - name: Install puppeteer-core once for E2E suites
         run: |
           browser_dir="$RUNNER_TEMP/infinite-reader-browser"
           npm install --prefix "$browser_dir" --no-save --no-package-lock --no-audit --no-fund puppeteer-core@24.43.1
+      - name: Run reader and shelf E2E suites in Chrome
+        run: |
+          browser_dir="$RUNNER_TEMP/infinite-reader-browser"
           PUPPETEER_CORE="$(node -p 'require.resolve("puppeteer-core", { paths: [process.argv[1]] })' "$browser_dir")"
           CHROME_BIN="$(command -v google-chrome)"
           export PUPPETEER_CORE CHROME_BIN
 
           server_pid=""
-          cleanup() {
-            [ -n "$server_pid" ] && kill "$server_pid" 2>/dev/null || true
+          stop_vite() {
+            if [ -n "$server_pid" ]; then
+              kill "$server_pid" 2>/dev/null || true
+              wait "$server_pid" 2>/dev/null || true
+              server_pid=""
+            fi
           }
-          trap cleanup EXIT
+          trap stop_vite EXIT
 
           start_vite() {
+            stop_vite
             local backend="$1"
             local port="$2"
             local ready_url="$3"
-            local log="$RUNNER_TEMP/reader-vite-${SUITE}.log"
+            local log="$RUNNER_TEMP/reader-vite-${port}.log"
             VITE_BACKEND="$backend" ./node_modules/.bin/vite --host 127.0.0.1 --port "$port" --strictPort > "$log" 2>&1 &
             server_pid=$!
             if ! curl --fail --silent --show-error --retry 15 --retry-connrefused --retry-delay 1 --max-time 5 "$ready_url" -o /dev/null; then
@@ -97,32 +73,23 @@ jobs:
             fi
           }
 
-          case "$SUITE" in
-            reader-selection)
-              start_vite local 5183 "http://127.0.0.1:5183/?sample=zh&lang=zh-CN"
-              READER_URL="http://127.0.0.1:5183/?sample=zh&lang=zh-CN" node scripts/check-selection-readiness.mjs
-              ;;
-            reader-judou)
-              start_vite local 5183 "http://127.0.0.1:5183/?sample=zh&lang=zh-CN"
-              READER_URL="http://127.0.0.1:5183/?sample=zh&lang=zh-CN" node scripts/check-judou.mjs
-              ;;
-            shelf-samples)
-              start_vite api 5184 "http://127.0.0.1:5184/shelf"
-              READER_URL="http://127.0.0.1:5184/shelf" node scripts/check-shelf-samples.mjs
-              ;;
-            shelf-flow)
-              start_vite api 5184 "http://127.0.0.1:5184/shelf"
-              READER_URL="http://127.0.0.1:5184/shelf?lang=en" node scripts/check-shelf-loading.mjs
-              READER_URL="http://127.0.0.1:5184/shelf" node scripts/check-shelf-recent.mjs
-              ;;
-            offline-pwa)
-              node scripts/check-offline-pwa.mjs
-              ;;
-            *)
-              echo "Unknown E2E suite: $SUITE" >&2
-              exit 1
-              ;;
-          esac
+          echo "::group::E2E reader-selection & reader-judou"
+          start_vite local 5183 "http://127.0.0.1:5183/?sample=zh&lang=zh-CN"
+          READER_URL="http://127.0.0.1:5183/?sample=zh&lang=zh-CN" node scripts/check-selection-readiness.mjs
+          READER_URL="http://127.0.0.1:5183/?sample=zh&lang=zh-CN" node scripts/check-judou.mjs
+          echo "::endgroup::"
+
+          echo "::group::E2E shelf-samples & shelf-flow"
+          start_vite api 5184 "http://127.0.0.1:5184/shelf"
+          READER_URL="http://127.0.0.1:5184/shelf" node scripts/check-shelf-samples.mjs
+          READER_URL="http://127.0.0.1:5184/shelf?lang=en" node scripts/check-shelf-loading.mjs
+          READER_URL="http://127.0.0.1:5184/shelf" node scripts/check-shelf-recent.mjs
+          stop_vite
+          echo "::endgroup::"
+
+          echo "::group::E2E offline-pwa"
+          node scripts/check-offline-pwa.mjs
+          echo "::endgroup::"
 
   worker:
     name: Worker
