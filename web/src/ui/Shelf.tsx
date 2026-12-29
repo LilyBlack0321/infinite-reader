@@ -399,7 +399,7 @@ export function Shelf({ onOpenCosts }: { onOpenCosts?: () => void }) {
     }
   }
   if (current || loading) return null
-  const canAdd = session.status === 'user' && canImportBook()
+  const canAdd = canImportBook()
   const isCloud = session.status === 'user' && getStorageMode() === 'api'
   const cloudBooks = isCloud ? library.filter((b) => !isLocalBookId(b.id)) : []
   const cachedCloudCount = cloudBooks.filter((b) => Boolean(offlineBooks[b.id])).length
