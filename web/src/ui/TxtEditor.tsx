@@ -2,7 +2,8 @@ import { t } from '../i18n'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { decodeBoundedBitmap } from '../book/bitmapPool'
 import { readImageDimensions } from '../book/imageDimensions'
-import type { BookMeta } from '../book/types'
+import type { BookMeta, BookSize } from '../book/types'
+import { sizePatch } from '../shelf/bookMetrics'
 import { storage } from '../storage'
 import { useReader } from '../store/useReader'
 import './txt.css'
@@ -126,12 +127,15 @@ export function TxtEditor({ initial, save, children, disabled, submit }: {
   </form>
 }
 
-export function EditTxtBook({ book, close }: { book: BookMeta; close: () => void }) {
+export function EditTxtBook({ book, size, children, close }: {
+  book: BookMeta; size: BookSize; children: ReactNode; close: () => void
+}) {
   return <TxtEditor initial={book} submit={t('保存修改')} save={async display => {
-    await storage.updateBook(book.id, display)
+    await storage.updateBook(book.id, { ...display, ...sizePatch(book, size) })
     await useReader.getState().refreshLibrary()
     close()
   }}>
     <small>{[t('本机 TXT'), book.txtEncoding].filter(Boolean).join(' · ')} · {book.chapterCount === 1 ? t('1 章') : t('{0} 章', book.chapterCount)}</small>
+    {children}
   </TxtEditor>
 }

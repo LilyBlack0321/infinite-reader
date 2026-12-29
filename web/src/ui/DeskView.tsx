@@ -5,7 +5,7 @@ import { FootnotePopover, type OpenFootnote } from './FootnotePopover'
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { ReaderScene } from '../engine/scene'
 import { useReader } from '../store/useReader'
-import { windowTurn } from '../book/novel'
+import { novelEdgeTarget, windowTurn } from '../book/novel'
 import { AtlasDialog, type AtlasSelection } from './AtlasDialog'
 import { ImagePreviewDialog } from './ImagePreviewDialog'
 import { getStorageMode } from '../storage/mode'
@@ -88,6 +88,34 @@ export function DeskView({ recentTextMaps, excludedPlaceIds, atlasDockRef, canva
       setImageOverlay({ kind: 'preview', bookId: current.meta.id, book: current.parsed, path, map, scene, canRecognize: st().session.status === 'user' && getStorageMode() === 'api' && Boolean(current.meta.status) })
     }
     const scene: ReaderScene = new ReaderScene(el, {
+      novelEdge(dir, fraction) {
+        const { current, loading } = st()
+        const textWindow = current?.parsed.textWindow
+        if (loading || !textWindow || !scene.pagination) return
+        const pag = scene.pagination
+        const adjacent = pag.pages[2 * scene.turnedLeaves + (dir < 0 ? -2 : 1)]
+        const nearest = adjacent && !adjacent.special ? adjacent : {
+          chapter: dir < 0 ? textWindow.first : Math.min(textWindow.last + 1, textWindow.novel.parts.length - 1),
+          start: 0, end: 0,
+        }
+        const exact = adjacent && !adjacent.special
+          ? pag.novelIndex?.target(dir, fraction, adjacent.chapter, adjacent.index - pag.chapterFirstPage[adjacent.chapter])
+          : pag.novelIndex?.target(dir, fraction, dir < 0 ? textWindow.first : textWindow.last + 1, dir < 0 ? -1 : 0)
+        const { chapter, start, percent } = exact ?? novelEdgeTarget(textWindow.novel, dir, fraction, nearest)
+        const part = textWindow.novel.parts[chapter]
+        const offset = Math.max(0, start - part.title.length - 1)
+        const excerpt = (part.body.slice(offset, offset + 150).trim() || part.body.slice(-80).trim()).replace(/\s+/g, ' ')
+        // Only use a global folio that has already been resolved. Hovering
+        // must never start pagination or load another chapter window.
+        const page = !exact && chapter >= textWindow.first && chapter <= textWindow.last
+          ? pag.pages[pag.pageForOffset(chapter, start)] : undefined
+        const folio = exact?.folio ?? page?.label.match(/^(\d+) · /)?.[1]
+        return {
+          label: [percent + '%', folio && t('第 {0} 页', folio), part.title].filter(Boolean).join(' · '),
+          excerpt: (offset > 0 && excerpt ? '…' : '') + excerpt,
+          seek: () => { void st().seekTxt({ chapter, start, localPage: exact?.localPage, edgeDirection: dir }) },
+        }
+      },
       onNovelEnd(dir) {
         const parts = st().current?.parsed.textWindow?.novel.parts
         if (!parts) return

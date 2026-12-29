@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { DEFAULT_LAYOUT, paginate } from '../book/layout.ts'
 import type { Annotation } from '../book/annotations.ts'
 import { identifyNovel, novelIndex } from '../book/novelIndex.ts'
-import { blocksFor, parseNovel, visiblePosition, windowTurn, type Novel, type WindowJoin } from './novel.ts'
+import { blocksFor, novelEdgeTarget, NOVEL_EDGE_FAN, parseNovel, visiblePosition, windowTurn, type Novel, type WindowJoin } from './novel.ts'
 import { extendNovel, planReadAhead } from './readAhead.ts'
 
 class MeasuringCanvas {
@@ -44,6 +44,21 @@ test('jumping between TXT windows only shares the current edition and leaves old
   assert.equal(other.chapters[245].blocks[0].text, revised.parts[245].title)
 })
 
+test('paper-edge turns keep real faces under the fan for tiny chapters, including with a cold index', async () => {
+  const book = { ...novel, parts: parts.map(p => ({ ...p, body: '正文' })) }
+  const focus = 128
+  for (const direction of [1, -1] as const) for (const counts of [undefined, new Uint32Array(parts.length).fill(1)]) {
+    const parsed = parseNovel(book, focus, undefined, undefined, { direction, count: NOVEL_EDGE_FAN, counts })
+    const pag = await paginate(parsed)
+    const target = Math.ceil(pag.pageForOffset(focus, 0) / 2)
+    for (let i = 0; i <= NOVEL_EDGE_FAN; i++) {
+      const right = 2 * (target - i * direction)
+      for (const page of [right - 1, right]) assert.ok(pag.pages[page]?.lines.length)
+    }
+    assert.ok(parsed.textWindow!.last - parsed.textWindow!.first <= 20)
+  }
+})
+
 test('jumps reuse measured lines across windows, isolating typography, notes and source books', async () => {
   const copy = { ...novel }
   const layout = (focus: number, config = DEFAULT_LAYOUT, notes: Annotation[] = []) =>
@@ -72,7 +87,7 @@ test('jumps reuse measured lines across windows, isolating typography, notes and
   assert.notEqual(sibling.pages[sibling.chapterFirstPage[85]].lines, page.lines)
 })
 
-test('only matching page starts can restore a novel index', async () => {
+test('only matching page starts can restore a novel index, and edges select exact hidden pages', async () => {
   const copy = { ...novel, parts: parts.slice(0, 3) }
   const other = { ...copy, parts: copy.parts.map(p => ({ ...p, body: '修订' + p.body })) }
   for (const book of [copy, other]) identifyNovel(book, new TextEncoder().encode(JSON.stringify(book)).buffer)
@@ -81,6 +96,7 @@ test('only matching page starts can restore a novel index', async () => {
   const row = (...starts: number[]) => Uint32Array.from(starts)
   index.record(1, row(0, 2))
   assert.equal(index.bodyPages, undefined)
+  assert.equal(index.target(1, 0, 1, 0), undefined)
   for (const bad of [row(), row(1), row(0, 8, 2), row(0, 99999)]) {
     assert.equal(index.restore([row(0), row(0, 2), bad]), false)
   }
@@ -95,9 +111,34 @@ test('only matching page starts can restore a novel index', async () => {
   assert.equal(index.complete, true)
   assert.equal(index.bodyPages, 6)
   assert.equal(index.pagesBefore(1), 3)
+  assert.deepEqual(index.target(-1, 1, 1, -1), { chapter: 0, start: 55, localPage: 2, folio: 3, percent: 50 })
+  assert.equal(index.target(-1, 0, 1, 0)?.folio, 1)
+  assert.equal(index.target(1, 0, 1, 1)?.start, 2)
+  assert.equal(index.target(1, 1, 1, 0)?.folio, 6)
+  assert.equal(index.target(1, 1, 3, 0), undefined)
+  assert.equal(index.target(-1, 1, 0, -1), undefined)
   index.record(0, row(0))
   assert.equal(index.bodyPages, 4)
   assert.equal(index.pagesBefore(1), 1)
+  assert.equal(index.target(1, 1, 1, 0)?.folio, 4)
+})
+
+test('paper edges span the entire novel and stop outside the current spread', () => {
+  const prev = { chapter: 119, start: 25, end: 54 }
+  const next = { chapter: 136, start: 57, end: 200 }
+  assert.deepEqual(novelEdgeTarget(novel, -1, 0, prev), { chapter: 0, start: 0, percent: 0 })
+  assert.equal(novelEdgeTarget(novel, -1, 1, prev).start, 53)
+  assert.equal(novelEdgeTarget(novel, 1, 0, next).start, 57)
+  assert.equal(novelEdgeTarget(novel, 1, 1, next).chapter, 245)
+  for (const dir of [-1, 1] as const) {
+    let last = -1
+    for (let i = 0; i <= 1000; i++) {
+      const { chapter, start } = novelEdgeTarget(novel, dir, i / 1000, dir < 0 ? prev : next)
+      assert.ok(chapter >= last && (dir < 0 ? chapter <= 119 : chapter >= 136))
+      assert.ok(start >= 0 && start <= parts[chapter].title.length + parts[chapter].body.length)
+      last = chapter
+    }
+  }
 })
 
 for (const singlePage of [false, true]) {

@@ -2287,6 +2287,15 @@
     "旧向量化记录没有 token / 字符数据时无法回算；失败或中断调用若缺少用量也不按零费用处理。",
     "Old embedding records without token / character data cannot be estimated retrospectively. Failed or interrupted calls with missing usage are not treated as free."
   ],
+  "Book dimensions": ["书籍尺寸", "Book dimensions"],
+  "Reset dimensions": ["恢复默认", "Reset defaults"],
+  "Thickness": ["厚度", "Thickness"],
+  "Height": ["高度", "Height"],
+  "Auto {0}": ["自动设置{0}", "Auto {0}"],
+  "Save dimensions": ["保存尺寸", "Save dimensions"],
+  "Could not save book size.": ["无法保存书籍尺寸，请重试。", "Could not save book size. Please try again."],
+  "Original PDF pages keep their aspect ratio.": ["原版 PDF 阅读时保留原页面比例。", "Original PDF pages keep their aspect ratio."],
+  "Show back cover": ["查看封底", "Show back cover"],
   "Walnut": [
     "胡桃木",
     "Walnut"

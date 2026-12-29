@@ -3,7 +3,10 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 're
 import type { BookBibliography, MetadataSource, MetadataValue } from '../../../shared/bibliography'
 import { needsOcrProfile } from '../../../shared/pdfProfile.ts'
 import { localMonthKey, type BookReadingStatsResponse } from '../../../shared/readingStats'
-import type { BookMeta } from '../book/types'
+import type { BookMeta, BookSize } from '../book/types'
+import { bookSize, computeBookDimensions, saveCloudBookSize, sizePatch, SIZE_LIMITS } from '../shelf/bookMetrics'
+import { isVirtualSampleId } from '../shelf/samples'
+import { isLocalBookId, storage } from '../storage'
 import { api, ApiError } from '../api/http'
 import { readingStatsApi } from '../readingStats/api'
 import { formatDayHeading, formatDurationLong } from '../readingStats/format'
@@ -39,6 +42,41 @@ function Values({ label, values }: { label: string; values: MetadataValue[] }) {
   return <div className="book-info-row"><dt>{t(label)}</dt><dd>{values.length ? values.map((v, i) => <div key={i}>{v.value} <Source source={v.source} /></div>) : <span className="book-info-muted">{t("未提供")}</span>}</dd></div>
 }
 
+function SizeControls({ book, size, change }: {
+  book: BookMeta; size: BookSize; change: (size: BookSize) => void
+}) {
+  const dims = computeBookDimensions({ ...book, ...sizePatch(book, size) })
+  return <section className="book-size">
+    <div className="book-size-heading">
+      <h3>{t('Book dimensions')}</h3>
+      <button type="button" disabled={!size.height && !size.thickness} onClick={() => change({})}>
+        {t('Reset dimensions')}
+      </button>
+    </div>
+    <div className="book-size-body">
+      <div className="book-size-preview" aria-hidden="true">
+        <i style={{ width: dims.width * 36, height: dims.height * 36 }} />
+      </div>
+      <div>
+        {(['thickness', 'height'] as const).map(key => {
+          const [min, max] = SIZE_LIMITS[key]
+          const label = key === 'thickness' ? t('Thickness') : t('Height')
+          const cm = ((key === 'thickness' ? dims.width : dims.height) * 10).toFixed(1)
+          return <div key={key} className="book-size-row">
+            <label htmlFor={'book-' + key}>{label}</label>
+            <input type="range" id={'book-' + key} min={min} max={max} step="0.1" value={cm}
+              aria-valuetext={cm + ' cm'} onChange={e => change({ ...size, [key]: Number(e.target.value) })} />
+            <output htmlFor={'book-' + key}>{cm} cm</output>
+            <button type="button" aria-label={t('Auto {0}', label)} aria-pressed={!size[key]}
+              onClick={() => change({ ...size, [key]: undefined })}>{t('自动')}</button>
+          </div>
+        })}
+      </div>
+    </div>
+    {book.format === 'pdf' && <small className="book-info-muted">{t('Original PDF pages keep their aspect ratio.')}</small>}
+  </section>
+}
+
 export function BookInfoDialog({ book, cloud, anchor, onClose }: {
   book: BookMeta; cloud: boolean; anchor: HTMLButtonElement; onClose: () => void
 }) {
@@ -55,6 +93,9 @@ export function BookInfoDialog({ book, cloud, anchor, onClose }: {
   const [waiting, setWaiting] = useState(false)
   const [rawOpen, setRawOpen] = useState(false)
   const editable = !cloud && book.format === 'txt' && currentBookId !== book.id
+  const [size, setSize] = useState(() => bookSize(book.bookSize))
+  const [savingSize, setSavingSize] = useState(false)
+  const [sizeError, setSizeError] = useState(false)
   const [readingStats, setReadingStats] = useState<BookReadingStatsResponse | null>(null)
   const sessionUserId = useReader((s) => (s.session.status === 'user' ? s.session.user.id : null))
 
@@ -143,6 +184,20 @@ export function BookInfoDialog({ book, cloud, anchor, onClose }: {
     setRequest(r => ({ method, sequence: r.sequence + 1 }))
   }
   const b = result?.bibliography
+  const controls = <SizeControls book={book} size={size} change={setSize} />
+  const saveSize = async () => {
+    setSavingSize(true)
+    setSizeError(false)
+    try {
+      const patch = sizePatch(book, size)
+      if (cloud && sessionUserId && !isLocalBookId(book.id)) saveCloudBookSize(sessionUserId, book.id, size)
+      else await storage.updateBook(book.id, patch)
+      useReader.setState(s => ({ library: s.library.map(item => item.id === book.id ? { ...item, ...patch } : item) }))
+      onClose()
+    } catch {
+      setSizeError(true)
+    } finally { setSavingSize(false) }
+  }
   const people = (names: string[], other = false): MetadataValue[] => (b?.contributors ?? [])
     .filter(c => other ? !isRole(c.roles, ['aut', 'author', 'trl', 'translator']) : isRole(c.roles, names))
     .map(c => ({ value: c.name, source: c.source }))
@@ -158,8 +213,13 @@ export function BookInfoDialog({ book, cloud, anchor, onClose }: {
     <header><div><span className="book-info-eyebrow">{t("书籍信息")}</span><h2 id="book-info-title">{book.title || t("Untitled")}</h2></div>
       <button ref={close} type="button" className="ib" aria-label={t("关闭书籍信息")} onClick={onClose}><Icon.close /></button></header>
     <div className="book-info-content">
-      {editable ? <Suspense fallback={null}><EditTxtBook book={book} close={onClose} /></Suspense> :
+      {editable ? <Suspense fallback={null}><EditTxtBook book={book} size={size} close={onClose}>{controls}</EditTxtBook></Suspense> :
         <div className="book-info-status" role="status" aria-live="polite">{status}</div>}
+      {!editable && !isVirtualSampleId(book.id) && <div className="book-size-form">
+        {controls}
+        {sizeError && <span role="alert" className="book-info-error">{t('Could not save book size.')}</span>}
+        <button type="button" disabled={savingSize} className="book-size-save" onClick={() => void saveSize()}>{t('Save dimensions')}</button>
+      </div>}
       {error && <p className="book-info-error" role="alert">{t(error)}</p>}
       {cloud && <DoubanInfoSection bookId={book.id} ready={ready} />}
       {cloud && !b && <div className="book-info-actions">

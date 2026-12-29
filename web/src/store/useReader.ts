@@ -70,14 +70,13 @@ import {
 } from '../storage'
 import type { OfflineBookInfo } from '../storage/offlineCache'
 import { clearOfflineUser, isBrowserOnline, loadOfflineUser, saveOfflineUser } from '../storage/offlineSession'
-import { readCachedPageCount, rememberBookPageCount } from '../shelf/bookMetrics'
+import { cloudBookSize, desktopPageHeight, estimateBookPages, readCachedPageCount, rememberBookPageCount } from '../shelf/bookMetrics'
 import { warmServiceWorkerUrls } from '../pwa/register'
-import { boundPages } from '../shelf/bookMetrics'
-import { MIME, parseNovel, type Novel, type WindowJoin } from '../book/novel'
+import { MIME, NOVEL_EDGE_FAN, parseNovel, type Novel, type WindowJoin } from '../book/novel'
 import { identifyNovel } from '../book/novelIndex'
 import { extendNovel, planReadAhead } from '../book/readAhead'
 
-type TxtTarget = { chapter: number; start: number; join?: WindowJoin }
+type TxtTarget = { chapter: number; start: number; join?: WindowJoin; edgeDirection?: 1 | -1; localPage?: number }
 
 export type Session =
   | { status: 'checking' }
@@ -1181,12 +1180,14 @@ export const useReader = create<ReaderState>((set, get) => ({
 
   async refreshLibrary() {
     try {
-      const library = orderLibrary(mergeReadTimes(await storage.listBooks(), sessionReadAt)).map((book) =>
-        book.pageCount ? book : (() => {
-          const cached = readCachedPageCount(book.id)
-          return cached ? { ...book, pageCount: cached } : book
-        })(),
-      )
+      const session = get().session
+      const library = orderLibrary(mergeReadTimes(await storage.listBooks(), sessionReadAt)).map(book => {
+        const item = session.status === 'user' && !isLocalBookId(book.id)
+          ? { ...book, bookSize: cloudBookSize(session.user.id, book.id) } : book
+        if (item.pageCount) return item
+        const cached = readCachedPageCount(item.id)
+        return cached ? { ...item, pageCount: cached } : item
+      })
       set({ library })
       window.clearTimeout(libraryTimer)
       const busyBook = library.some((b) => b.status && b.status !== 'ready' && b.status !== 'failed')
@@ -1228,6 +1229,7 @@ export const useReader = create<ReaderState>((set, get) => ({
     set({ loading: { progress: 0, label: t("Opening") }, error: null, panel: 'none', popover: null, ask: null, editingNote: null, pdfPasswordPrompt: null })
     try {
       const { prepareBook } = await import('../book/loader')
+      const { DEFAULT_LAYOUT } = await import('../book/layout')
       const existingScene = get().scene
       const display = knownId ? get().library.find(b => b.id === knownId) : undefined
       let localNovel: ParsedBook | undefined
@@ -1254,7 +1256,7 @@ export const useReader = create<ReaderState>((set, get) => ({
       }
       const prepared = await prepareBook(
         blob,
-        undefined,
+        { ...DEFAULT_LAYOUT, ...loadPrefs().desktopText, pageH: desktopPageHeight(DEFAULT_LAYOUT.pageH, display?.bookSize) },
         (p, label) => {
           if (!get().error) set({ loading: { progress: p, label } })
         },
@@ -1313,12 +1315,15 @@ export const useReader = create<ReaderState>((set, get) => ({
         }
       }
       const id = meta.id
+      const owner = get().session
+      if (owner.status === 'user' && !isLocalBookId(id)) meta = { ...meta, bookSize: cloudBookSize(owner.user.id, id) }
       const annotations = await storage.listAnnotations(id)
       const isFixedPdf = Boolean(prepared.loaded.pag.fixedLayout)
-      if (!isFixedPdf && annotations.some((a) => a.note)) {
+      const pageH = desktopPageHeight(DEFAULT_LAYOUT.pageH, meta.bookSize)
+      if (!isFixedPdf && (annotations.some((a) => a.note) || pageH !== prepared.loaded.pag.config.pageH)) {
         const [{ ensureBookFonts }, { paginate }] = await Promise.all([import('../book/fonts'), import('../book/layout')])
         const fonts = await ensureBookFonts(get().readerFont, bookAndNoteText(prepared.parsed, annotations), annotations, { id: get().quoteFont, book: prepared.parsed }, { allowOfflineFallback: true })
-        prepared.loaded.pag = await paginate(prepared.parsed, prepared.loaded.pag.config, undefined, annotations)
+        prepared.loaded.pag = await paginate(prepared.parsed, { ...prepared.loaded.pag.config, pageH }, undefined, annotations)
         prepared.loaded.pag.fonts = fonts
       }
       const desktopPageCount = prepared.parsed.meta.format === 'pdf'
@@ -1368,18 +1373,16 @@ export const useReader = create<ReaderState>((set, get) => ({
       scene?.setBookmark(null, true)
       // Choosing a book opens it, so the address can carry this book's existing id.
       scene.loadBook({ ...prepared.loaded, id, turned, chapters: prepared.parsed.chapters,
-        txtPosition: target, viewMemory: bookViewMemory(meta, get().session) }, true, !!localNovel)
-      const pag = prepared.loaded.pag
-      if (localNovel && !scene.phone && pag.novelIndex) {
-        void Promise.resolve(pag.indexReady).then(async () => {
-          const count = pag.novelIndex?.bodyPages
-          if (!count || get().current?.meta.id !== id || scene.pagination?.novelIndex !== pag.novelIndex) return
-          const pageCount = boundPages(count)
-          if (get().library.find(b => b.id === id)?.pageCount === pageCount) return
-          await storage.updateBook(id, { pageCount })
-          set({ library: get().library.map(b => b.id === id ? { ...b, pageCount } : b) })
-        }).catch(() => undefined)
-      }
+        txtPosition: target, bookSize: meta.bookSize, viewMemory: bookViewMemory(meta, owner),
+        estimatedPages: localNovel ? estimateBookPages(meta).pages : undefined,
+        onNovelPages: async pageCount => {
+          const book = get().library.find(b => b.id === id)
+          if (!book || book.pageCount === pageCount || book.bookSize?.height !== meta.bookSize?.height) return
+          await storage.updateBook(id, { pageCount }).catch(() => undefined)
+          set({ library: get().library.map(b => b.id === id && b.bookSize?.height === meta.bookSize?.height
+            ? { ...b, pageCount } : b) })
+        },
+      }, true, !!localNovel)
       set({
         current: {
           meta,
@@ -1500,7 +1503,7 @@ export const useReader = create<ReaderState>((set, get) => ({
         const targetPage = pdfSession.pageIndexForPdfPage(currentPdfPage)
         const targetTurned = scene.phone || pag.desktopSingleSheet ? targetPage : Math.floor(targetPage / 2) + (targetPage % 2 === 0 ? 0 : 1)
         scene.setAnnotations(annotations)
-        scene.loadBook({ id: current.meta.id, title: parsed.meta.title, author: parsed.meta.author, pag, images: new Map(), cover, turned: targetTurned, chapters: parsed.chapters, pdfSession }, true)
+        scene.loadBook({ id: current.meta.id, bookSize: current.meta.bookSize, title: parsed.meta.title, author: parsed.meta.author, pag, images: new Map(), cover, turned: targetTurned, chapters: parsed.chapters, pdfSession }, true)
         set({
           current: { ...current, parsed, readingMode: 'original', pdfPresentation: { ...pdfSession.presentation } },
           turned: scene.turnedLeaves,
@@ -1536,6 +1539,7 @@ export const useReader = create<ReaderState>((set, get) => ({
       }
       const cfg = scene.readingLayout({
         ...DEFAULT_LAYOUT,
+        pageH: desktopPageHeight(DEFAULT_LAYOUT.pageH, current.meta.bookSize),
         family: readerFontFamily(readerFont),
         quoteFamily: quoteFontFamily(quoteFont),
       })
@@ -1574,7 +1578,7 @@ export const useReader = create<ReaderState>((set, get) => ({
         }
       }
       scene.setAnnotations(reflowAnnotations)
-      scene.loadBook({ id: current.meta.id, title: parsed.meta.title, author: parsed.meta.author, pag, images, getImage: parsed.getImage, maps, cover, turned: targetTurned, chapters: parsed.chapters }, true)
+      scene.loadBook({ id: current.meta.id, bookSize: current.meta.bookSize, title: parsed.meta.title, author: parsed.meta.author, pag, images, getImage: parsed.getImage, maps, cover, turned: targetTurned, chapters: parsed.chapters }, true)
       set({
         current: { ...current, parsed, readingMode: 'reflow' },
         turned: scene.turnedLeaves,
@@ -1615,7 +1619,7 @@ export const useReader = create<ReaderState>((set, get) => ({
     const targetPage = pdfSession.pageIndexForPdfPage(currentPdfPage)
     const targetTurned = scene.phone || pag.desktopSingleSheet ? targetPage : Math.floor(targetPage / 2) + (targetPage % 2 === 0 ? 0 : 1)
     scene.setAnnotations(annotations)
-    scene.loadBook({ id: current.meta.id, title: parsed.meta.title, author: parsed.meta.author, pag, images: new Map(), cover, turned: targetTurned, chapters: parsed.chapters, pdfSession }, true)
+    scene.loadBook({ id: current.meta.id, bookSize: current.meta.bookSize, title: parsed.meta.title, author: parsed.meta.author, pag, images: new Map(), cover, turned: targetTurned, chapters: parsed.chapters, pdfSession }, true)
     set({
       current: { ...current, parsed, pdfPresentation: { ...pdfSession.presentation } },
       turned: scene.turnedLeaves,
@@ -2167,13 +2171,14 @@ export const useReader = create<ReaderState>((set, get) => ({
     const previous = seekingNovel.get(scene)
     if ((loading && previous !== loading) || (previous && target.join)) return
     const { first, last, novel } = current.parsed.textWindow
-    const { chapter, start, join } = target
+    const { chapter, start, join, edgeDirection } = target
     if (!novel.parts[chapter]) return
     // The outer chapters are facing-page buffers. A seek into either one
     // needs its own neighbours, even when part of it is already visible.
     const replace = !!previous || !!join || chapter < first || chapter > last ||
       (chapter === first && first > 0) || (chapter === last && last + 1 < novel.parts.length)
-    const turn = join && !scene.phone ? { direction: join.direction, count: 1 } : undefined
+    const turn = edgeDirection ? { direction: edgeDirection, count: NOVEL_EDGE_FAN }
+      : join && !scene.phone ? { direction: join.direction, count: 1 } : undefined
     // A physical turn keeps the old spread and controls on screen. Give
     // it its own cancellation token without entering the app's loading UI.
     const pending = replace && !turn ? { progress: 0.3, label: t('正在重新排版…'), delayed: true } : null
@@ -2201,8 +2206,12 @@ export const useReader = create<ReaderState>((set, get) => ({
         if (stale()) return
         pag.fonts = fonts
       }
+      // Continuation pages of an inline note can share one source offset.
+      // Honour the previewed page only while the layout still matches it.
+      const preview = target.localPage === undefined ? undefined : pag.pages[pag.chapterFirstPage[chapter] + target.localPage]
       const index = join?.edge === 'last' ? pag.pages.findLastIndex(p => !p.special && p.chapter === chapter)
-        : pag.pageForOffset(chapter, start)
+        : preview && !preview.special && preview.chapter === chapter && preview.start === start
+          ? preview.index : pag.pageForOffset(chapter, start)
       if (index < 0) throw Error(t('未找到目标章节'))
       // An automatic backward turn lands on the right page. Save the start
       // of the spread, but keep explicit TOC and bookmark offsets exact.
@@ -2213,7 +2222,7 @@ export const useReader = create<ReaderState>((set, get) => ({
       set({ current: replace ? { ...current, parsed } : current, turned: scene.turnedLeaves,
         leafCount: scene.leafCount, open: true, loading: null })
       const length = parsed.chapters[chapter].textLength
-      if (!join && start > 0 && start < length) {
+      if (!join && !edgeDirection && start > 0 && start < length) {
         scene.revealLocator({ chapter, start, end: Math.min(start + 12, length) })
       }
       void get().saveReadingProgress().catch(() => undefined)

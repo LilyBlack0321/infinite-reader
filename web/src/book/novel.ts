@@ -31,6 +31,8 @@ export function blocksFor(part: Part): Block[] {
   })
 }
 
+// A short turn uses the three sheets already painted on either side.
+export const NOVEL_EDGE_FAN = 3
 export type NovelTurn = { direction: 1 | -1; count: number }
 
 // Keep the full TOC, but start the working set at the requested chapter
@@ -86,6 +88,24 @@ export function parseNovel(novel: Novel, focus: number, join?: WindowJoin, previ
     chapters, toc: prior?.toc ?? parts.map(({ index, title }) => ({ chapter: index, title, level: 0 })),
     textWindow: { novel, first, last, join }, getImage: async () => null,
   }
+}
+
+/** Map a point across the exposed stack to the whole novel, even outside the
+ * paginated window. The nearest hidden page bounds each side of the spread. */
+export function novelEdgeTarget(novel: Novel, direction: 1 | -1, fraction: number,
+  nearest: { chapter: number; start: number; end: number }) {
+  const { parts } = novel
+  const length = (part: Part) => part.title.length + (part.body ? 1 + part.body.length : 0)
+  const part = parts[nearest.chapter]
+  const limit = direction < 0 ? Math.max(nearest.start, nearest.end - 1) : nearest.start
+  const boundary = nearest.chapter + Math.min(limit, length(part) - 1) / Math.max(1, length(part))
+  const at = direction < 0 ? fraction * boundary : boundary + fraction * (parts.length - boundary)
+  const chapter = Math.min(parts.length - 1, Math.floor(at))
+  const target = parts[chapter]
+  let start = Math.min(Math.max(0, length(target) - 1), Math.floor((at - chapter) * length(target) + 1e-7))
+  const inBody = start - target.title.length - 1
+  if (inBody > 0 && /[\uDC00-\uDFFF]/.test(target.body[inBody])) start--
+  return { chapter, start, percent: Math.round(100 * at / parts.length) }
 }
 
 // Only replace the window if the next spread would expose the artificial

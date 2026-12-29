@@ -114,4 +114,24 @@ export class NovelIndex {
     return this.pagesBefore(this.counts.length)
   }
 
+  // Convert the nearest hidden page to a global bound, then search the
+  // prefix sums instead of walking chapters for every mouse movement.
+  target(dir: 1 | -1, ratio: number, chapter: number, page: number) {
+    const prefix = this.offsets()
+    if (!prefix || chapter < 0 || chapter > this.counts.length || !Number.isFinite(ratio)) return
+    const total = prefix[this.counts.length]
+    const first = dir > 0 ? prefix[chapter] + page : 0
+    const last = dir > 0 ? total - 1 : prefix[chapter] + page
+    if (last < first || first < 0 || last >= total) return
+    const index = Math.round(first + (last - first) * Math.max(0, Math.min(1, ratio)))
+    let left = 0, right = this.counts.length
+    while (right - left > 1) {
+      const mid = (left + right) >>> 1
+      if (prefix[mid] <= index) left = mid
+      else right = mid
+    }
+    const localPage = index - prefix[left]
+    return { chapter: left, start: this.rows[left][localPage], localPage, folio: index + 1,
+      percent: Math.round(100 * (index + 1) / total) }
+  }
 }

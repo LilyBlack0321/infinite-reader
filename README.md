@@ -41,8 +41,8 @@ Digital reading rarely feels like settling down with a real book. Infinite Reade
 - **Physical 3D book & typesetting** — Arc-length page curling, subtle show-through from the reverse face, warm desk lighting, **5 desks**, **5 endpapers**, **5 independent page colors** (shader-masked so illustrations, highlights, and dark ink keep true color), live **text size / line spacing / paragraph gap** controls with anchor-locked reflow, **immersive mode** (`I` / `Esc`), **wheel page-turning** (keeping `Ctrl`/`⌘` zoom), and optional **per-book pan/zoom memory**.
 - **EPUB & PDF reading** — Seamless EPUB typography (with CJK & Western font subsets) plus PDF in both **Original** and **Reflow** modes, password-protected PDF unlocking, cloud OCR for scanned/garbled PDFs, and cross-mode annotation bridging.
 - **Annotations, inline Markdown notes & bookmarks** — Highlights, underlines, traditional **Judou** punctuation marks, tags, collapsible inline Markdown notes positioned right in the page margin, and illustrated physical bookmarks you can slip into any spread.
-- **AI companion & 3D desk canvas** — Ask questions about a highlighted passage or the whole book with traceable citation jumps, optional web search, **chapter mindmaps**, and **Excalidraw 3D paper cards** generated on the desk by the Canvas Agent.
-- **3D Reading Maps (Text Atlas)** — Extract places mentioned in the text or book illustrations and explore them on interactive 3D terrain and hydrology maps.
+- **AI companion (Infinite Agent) & 3D desk canvas** — Ask questions about a highlighted passage or the whole book with traceable citation jumps, Markdown tables, and optional web search; generate **chapter mindmaps** and **Excalidraw 3D paper cards** beside the book on the desk, then refine them anytime in the full **Excalidraw 2D editor** with synced book citations.
+- **3D Reading Globe & location pins (Text Atlas)** — Extract historical and modern places mentioned in the text or book illustrations, inspect them on an interactive 3D terrain globe with GeoNames source links, and jump from inline teal location pins printed right on the page.
 - **Offline-ready PWA & mobile** — Dedicated single-page phone/tablet reader with touch curl gestures, safe-area layout, screen wake lock, and full offline shell caching.
 - **DeepSeek Harness integration** — Native [`dsh-plugin/`](./dsh-plugin) connecting DSH Desktop/Web to your library with 6 agent tools and an embedded reading companion.
 
@@ -51,6 +51,32 @@ Digital reading rarely feels like settling down with a real book. Infinite Reade
 ## Showcase
 
 <table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./docs/assets/atlas-globe.webp" alt="Interactive 3D reading globe showing Tibetan plateau terrain relief and seven Silk Road place pins with GeoNames sources" />
+      <br /><sub><strong>3D Reading Globe (Text Atlas)</strong> — Terrain relief, GeoNames sources &amp; extracted book places</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="./docs/assets/atlas-pins.webp" alt="Compact mini 3D globe docked beside an open Silk Road chapter with four inline teal location pins on Chang'an, Dunhuang, Samarkand, and Baghdad" />
+      <br /><sub><strong>Inline Location Pins</strong> — Mini globe synced with clickable place pins right on the book page</sub>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <img src="./docs/assets/infinite-agent-en.webp" alt="Infinite Agent floating panel beside an open book spread showing a quoted selection, structured Markdown table, and clickable citation chip" width="94%" />
+      <br /><sub><strong>Infinite Agent</strong> — Passage-aware AI reading companion with Markdown tables, inline superscripts &amp; clickable citation jumps</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./docs/assets/desk-canvas-en.webp" alt="3D Excalidraw hand-drawn timeline paper card resting on the walnut desk right beside the open book" />
+      <br /><sub><strong>3D Desk Canvas (Excalidraw)</strong> — AI-synthesized study cards resting beside your book on the desk</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="./docs/assets/canvas-editor-en.webp" alt="Full-screen Excalidraw 2D editor displaying an editable hand-drawn timeline alongside the synced Book citations sidebar" />
+      <br /><sub><strong>Excalidraw 2D Editor</strong> — Edit generated cards freely with synced book citations on the right</sub>
+    </td>
+  </tr>
   <tr>
     <td width="50%" align="center">
       <img src="./docs/assets/appearance-en.webp" alt="Reading appearance panel with typography sliders, wheel mode, desk, endpaper, and page color controls" />
