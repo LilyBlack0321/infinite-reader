@@ -13,6 +13,7 @@ dist/
 web/dist-md3/
 dist-ssr/
 web/public/pdfjs/
+web/public/excalidraw-assets/
 .wrangler/
 __pycache__/
 *.log

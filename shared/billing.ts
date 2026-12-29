@@ -19,6 +19,7 @@ export type BillableFeature =
   | 'text_atlas'
   | 'mindmap'
   | 'highlight_mindmap'
+  | 'canvas_agent'
   | 'chapter_slides'
   | 'chapter_podcast'
   | 'booklist'
@@ -102,6 +103,7 @@ export const FEATURE_ADMISSION_CREDITS: Readonly<Record<BillableFeature, number>
   text_atlas: 1,
   mindmap: 15,
   highlight_mindmap: 3,
+  canvas_agent: 15,
   chapter_slides: 40,
   chapter_podcast: 160,
   booklist: 200,

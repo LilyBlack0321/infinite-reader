@@ -12,12 +12,23 @@ import { ImagePreviewDialog } from './ImagePreviewDialog'
 import { getStorageMode } from '../storage/mode'
 import { bookIdFromPath } from '../route/bookPath'
 import { resolveHashLocator } from './citationTarget'
-import { AtlasDock, type AtlasDockHandle } from './AtlasDock'
+import type { CanvasSide } from '../../../shared/canvas'
+
+export interface CanvasSceneHandlers {
+  onMoved(id: string, side: CanvasSide, offsetX: number, offsetY: number, rotation: number): void
+  onEdit(id: string): void
+  onCommand(id: string): void
+  onPin(id: string): void
+  onCollapse(id: string): void
+  onJump(id: string): void
+  onDelete(id: string): void
+}
 import { mapAnchors, mergeLocatedMaps, type LocatedMap } from '../atlas/savedMaps'
 
 const NON_TEXT_INPUTS = new Set(['range', 'checkbox', 'radio', 'button', 'submit', 'reset', 'color', 'file', 'hidden', 'image'])
 
-export function DeskView({ recentTextMaps, excludedPlaceIds, atlasDockRef, onPlaceDeleted }: { excludedPlaceIds?: string[]; recentTextMaps?: TextAtlasResult[]; atlasDockRef: Ref<AtlasDockHandle>; onPlaceDeleted: (id: string) => void }) {
+import { AtlasDock, type AtlasDockHandle } from './AtlasDock'
+export function DeskView({ recentTextMaps, excludedPlaceIds, atlasDockRef, canvasHandlersRef, onPlaceDeleted }: { excludedPlaceIds?: string[]; recentTextMaps?: TextAtlasResult[]; atlasDockRef: Ref<AtlasDockHandle>; canvasHandlersRef?: { current: CanvasSceneHandlers | null }; onPlaceDeleted: (id: string) => void }) {
   const ref = useRef<HTMLDivElement>(null)
   const localDockRef = useRef<AtlasDockHandle>(null)
   useImperativeHandle(atlasDockRef, () => ({
@@ -200,6 +211,27 @@ export function DeskView({ recentTextMaps, excludedPlaceIds, atlasDockRef, onPla
       },
       onNoteMoved(id, x, y, rot) {
         st().moveNote(id, x, y, rot)
+      },
+      onCanvasCardMoved(id, side, offsetX, offsetY, rotation) {
+        canvasHandlersRef?.current?.onMoved(id, side, offsetX, offsetY, rotation)
+      },
+      onCanvasCardEdit(id) {
+        canvasHandlersRef?.current?.onEdit(id)
+      },
+      onCanvasCardCommand(id) {
+        canvasHandlersRef?.current?.onCommand(id)
+      },
+      onCanvasCardPin(id) {
+        canvasHandlersRef?.current?.onPin(id)
+      },
+      onCanvasCardCollapse(id) {
+        canvasHandlersRef?.current?.onCollapse(id)
+      },
+      onCanvasCardJump(id) {
+        canvasHandlersRef?.current?.onJump(id)
+      },
+      onCanvasCardDelete(id) {
+        canvasHandlersRef?.current?.onDelete(id)
       },
       onBookmarkChange(bm) {
         st().updateBookmarkFromScene(bm)

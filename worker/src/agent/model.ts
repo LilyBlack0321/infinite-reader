@@ -5,7 +5,8 @@ import { startAiCall } from "../lib/aiUsage";
 import { HttpError } from "../lib/util";
 import { compactionSource, completeSummaryText, summarizeHistory, SUMMARY_PROMPT } from "./historySummary";
 import { findSelectionNotes, type ReadingNoteEntry } from "./notes";
-import { LIMITS, type Operation } from "./protocol";
+import { CANVAS_LIMITS, CANVAS_PROMPT, LIMITS, type Operation } from "./protocol";
+import { CANVAS_TOOL_NAMES } from "./canvasTools";
 import { cleanAssistantHistory, normalizeToolProtocol } from "./toolProtocol";
 
 export type ModelPurpose = "answer" | "summary";
@@ -113,9 +114,11 @@ export function readerModels(host: ModelHost, storage: DurableObjectStorage) {
         const op = await host.beforeModel(purpose);
         signal = AbortSignal.any([...(options.signal ? [options.signal] : []), AbortSignal.timeout(Math.max(1, op.deadline - Date.now()))]);
         signal.throwIfAborted();
-        call = await startAiCall(host.env, { operationId: op.id, userId: op.userId, bookId: op.bookId, feature: summary ? "ask_summary" : "ask", provider: "deepseek", model: model.id });
+        const isCanvas = op.request.mode === "canvas";
+        const activeLimits = isCanvas ? CANVAS_LIMITS : LIMITS;
+        call = await startAiCall(host.env, { operationId: op.id, userId: op.userId, bookId: op.bookId, feature: summary ? "ask_summary" : isCanvas ? "canvas_agent" : "ask", provider: "deepseek", model: model.id });
         const answerCalls = op.modelCalls - (op.summaryCalls ?? 0);
-        const canUseTools = answerCalls < LIMITS.modelCalls - 1 && op.modelCalls < LIMITS.modelCalls && op.toolCalls < LIMITS.tools;
+        const canUseTools = answerCalls < activeLimits.modelCalls - 1 && op.modelCalls < activeLimits.modelCalls && op.toolCalls < activeLimits.tools;
         const toolChoice = summary || !canUseTools ? undefined : options.toolChoice;
         // Apply capability policy at the provider boundary as well as at execution. Old
         // tool declarations/history cannot re-enable search on a later ordinary turn.
@@ -123,21 +126,25 @@ export function readerModels(host: ModelHost, storage: DurableObjectStorage) {
         const cleaned = summary ? context.messages : cleanAssistantHistory(context.messages);
         const activeTools = summary ? [] : resolveTranscriptTools(cleaned, "none").requestTools;
         const remainingRounds = canUseTools
-          ? Math.max(0, Math.min(LIMITS.modelCalls - 2 - answerCalls, LIMITS.modelCalls - 1 - op.modelCalls))
+          ? Math.max(0, Math.min(activeLimits.modelCalls - 2 - answerCalls, activeLimits.modelCalls - 1 - op.modelCalls))
           : 0;
-        const remainingTools = Math.max(0, LIMITS.tools - op.toolCalls);
+        const remainingTools = Math.max(0, activeLimits.tools - op.toolCalls);
         const budgetNote = canUseTools
           ? (remainingRounds === 0
-            ? ` Tool budget status: 0 tool round(s) remain after this response (${remainingTools} tool call(s) left in this turn's budget). Fetch any essential remaining passages now or answer directly; tools will be disabled on the next turn for final synthesis.`
+            ? ` Tool budget status: 0 tool round(s) remain after this response (${remainingTools} tool call(s) left in this turn's budget). ${isCanvas ? "If you have not drawn the card yet, call the canvas_draw_* tool now!" : "Fetch any essential remaining passages now or answer directly; tools will be disabled on the next turn for final synthesis."}`
             : remainingRounds <= 1 || remainingTools <= 2
-              ? ` Tool budget status: ${remainingRounds} tool round(s) remain after this response (${remainingTools} tool call(s) left in this turn's budget). Focus on the key remaining chapters so you can synthesize the complete answer before tools are disabled.`
+              ? ` Tool budget status: ${remainingRounds} tool round(s) remain after this response (${remainingTools} tool call(s) left in this turn's budget). Focus on the key remaining chapters ${isCanvas ? "and call canvas_draw_* to produce the card before tools are disabled." : "so you can synthesize the complete answer before tools are disabled."}`
               : "")
           : " Tool budget for this turn is exhausted and tools are disabled. Do NOT attempt tool calls or write DSML tags; synthesize the final answer directly from the retrieved evidence above.";
-        const toolsRemoved = canUseTools
-          ? (!webAllowed ? [{ name: 'search_web' }] : undefined)
-          : (activeTools.length ? activeTools.map(t => ({ name: t.name })) : undefined);
+        const removedNames = canUseTools
+          ? [
+              ...(!webAllowed ? [{ name: "search_web" }] : []),
+              ...(!isCanvas ? CANVAS_TOOL_NAMES.map(name => ({ name })) : []),
+            ]
+          : (activeTools.length ? activeTools.map(t => ({ name: t.name })) : []);
+        const toolsRemoved = removedNames.length ? removedNames : undefined;
         const liveToolNames = canUseTools
-          ? activeTools.filter(t => webAllowed || t.name !== 'search_web').map(t => t.name)
+          ? activeTools.filter(t => (webAllowed || t.name !== "search_web") && (isCanvas || !(CANVAS_TOOL_NAMES as readonly string[]).includes(t.name))).map(t => t.name)
           : [];
         const selectionNotes = !summary && canUseTools && cleaned.at(-1)?.role === "user" && op.request.selection
           ? await findSelectionNotes(host.env, op.userId, op.bookId, op.request.selection).catch(() => [])
@@ -152,7 +159,7 @@ export function readerModels(host: ModelHost, storage: DurableObjectStorage) {
           : "";
         const scopedContext: TranscriptContext = summary ? context : { ...context, messages: [...scopedMessages, {
           role: 'system', timestamp: Date.now(),
-          content: (webAllowed ? 'Current-turn web search permission: enabled by the current user request. search_web uses DeepSeek and supports Chinese and multilingual queries now; earlier assistant claims that web access is unavailable or English-only are obsolete. Use the current tool declarations and policy, and call search_web when needed to answer or verify the requested topic.' : 'Current-turn web search permission: disabled. Do not call search_web or claim a new web search. A new explicit request is required.') + shelfNote + budgetNote,
+          content: (isCanvas ? CANVAS_PROMPT + '\n\n' : '') + (webAllowed ? 'Current-turn web search permission: enabled by the current user request. search_web uses DeepSeek and supports Chinese and multilingual queries now; earlier assistant claims that web access is unavailable or English-only are obsolete. Use the current tool declarations and policy, and call search_web when needed to answer or verify the requested topic.' : 'Current-turn web search permission: disabled. Do not call search_web or claim a new web search. A new explicit request is required.') + shelfNote + budgetNote,
           ...(toolsRemoved ? { toolsRemoved } : {}),
         }] };
         const events = completions.streamSimple(model, scopedContext, {

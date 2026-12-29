@@ -20,7 +20,10 @@ import {
 } from '../settings'
 import * as THREE from 'three'
 import { READER_FOV as FOV, updateReaderCamera } from './readerCamera'
-import {hash, judouSymbolOf, type Annotation, type Locator} from '../book/annotations'
+import { hash, judouSymbolOf, type Annotation, type Locator } from '../book/annotations'
+import type { CanvasItem, CanvasSide } from '../../../shared/canvas'
+import { CanvasCardObject } from './canvasCards'
+import { CanvasCardActionsLayer, type CanvasCardActionOverlay } from './canvasCardActionsLayer'
 import { DEFAULT_LAYOUT, type LayoutConfig, type Paginated } from '../book/layout'
 import { isPhoneBrowser, phoneLayout } from '../book/phoneLayout'
 import { PhoneGestures } from './phoneGestures'
@@ -105,6 +108,13 @@ export interface SceneHooks {
   onNoteTagClick?(tag: string, anchor: HTMLButtonElement): void
   onNoteClick(id: string, rect: DOMRect): void
   onNoteMoved(id: string, x: number, y: number, rot: number): void
+  onCanvasCardMoved?(id: string, side: CanvasSide, offsetX: number, offsetY: number, rotation: number): void
+  onCanvasCardEdit?(id: string): void
+  onCanvasCardCommand?(id: string): void
+  onCanvasCardPin?(id: string): void
+  onCanvasCardCollapse?(id: string): void
+  onCanvasCardJump?(id: string): void
+  onCanvasCardDelete?(id: string): void
   onBookmarkChange?(bookmark: Bookmark | null): void
   onBookmarkJump?(): void
   onToggleBookmark?(): void
@@ -129,7 +139,7 @@ interface EdgeTarget {
 }
 
 interface DragState {
-  kind: 'pan' | 'page' | 'edge' | 'cover' | 'note' | 'note-tab' | 'bookmark' | 'pinch' | 'tilt'
+  kind: 'pan' | 'page' | 'edge' | 'cover' | 'note' | 'note-tab' | 'canvas-card' | 'bookmark' | 'pinch' | 'tilt'
   id: number
   startX: number
   startY: number
@@ -140,6 +150,7 @@ interface DragState {
   vy: number
   moved: boolean
   noteId?: string
+  canvasCardId?: string
   noteHandle?: boolean
   grabDX?: number
   grabDY?: number
@@ -196,6 +207,13 @@ export class ReaderScene {
   private imageLinks: ImageLinkLayer | null = null
   private noteLinks: NoteLinkLayer | null = null
   private noteHandles: NoteHandleLayer | null = null
+  private canvasLinks: NoteLinkLayer | null = null
+  private canvasActions: CanvasCardActionsLayer | null = null
+  private canvasItems: CanvasItem[] = []
+  private canvasStatusLabels: Record<string, string> = {}
+  private canvasCards = new Map<string, CanvasCardObject>()
+  private canvasBakeTimer = 0
+  private lastCanvasBakeZoom = 1
   private interactionSuspended = false
   private notes = new Map<string, NoteObject>()
   private bookmark: Bookmark | null = null
@@ -591,6 +609,12 @@ export class ReaderScene {
     this.noteLinks = null
     this.noteHandles?.dispose()
     this.noteHandles = null
+    this.clearCanvasCards()
+    this.canvasLinks?.dispose()
+    this.canvasLinks = null
+    this.canvasActions?.dispose()
+    this.canvasActions = null
+    window.clearTimeout(this.canvasBakeTimer)
     this.nativeGesture = null
     if (this.book) {
       this.scene.remove(this.book.group)
@@ -811,6 +835,16 @@ export class ReaderScene {
     this.tex.prefetchAround(singleSheet ? logicalTurned / 2 : logicalTurned)
     this.book.update(0)
     this.syncNotes(true)
+    this.canvasLinks = new NoteLinkLayer(this.el)
+    this.canvasActions = new CanvasCardActionsLayer(this.el, {
+      onEdit: (id) => this.hooks.onCanvasCardEdit?.(id),
+      onCommand: (id) => this.hooks.onCanvasCardCommand?.(id),
+      onPin: (id) => this.hooks.onCanvasCardPin?.(id),
+      onCollapse: (id) => this.hooks.onCanvasCardCollapse?.(id),
+      onJump: (id) => this.hooks.onCanvasCardJump?.(id),
+      onDelete: (id) => this.hooks.onCanvasCardDelete?.(id),
+    })
+    this.syncCanvasCards()
     this.syncBookmark(true)
     this.computeFit()
     if (!retireBook) {
@@ -1585,6 +1619,203 @@ export class ReaderScene {
     if (touched.size) this.needsRender = true
   }
 
+  private clearCanvasCards() {
+    for (const card of this.canvasCards.values()) {
+      this.scene.remove(card.group)
+      card.dispose()
+    }
+    this.canvasCards.clear()
+  }
+
+  private canvasBakeScale() {
+    const dpr = Math.min(2, window.devicePixelRatio || 1)
+    return clamp(this.view.zoom * dpr * 1.45, 1.5, 3.25)
+  }
+
+  private canvasWorldPos(item: CanvasItem): { x: number; y: number } {
+    const b = this.book
+    if (!b) return { x: item.offsetX, y: item.offsetY }
+    const cx = b.group.position.x
+    const hw = item.collapsed ? Math.min(item.width, 5.2) / 2 : item.width / 2
+    if (item.side === 'left') return { x: cx - b.W - item.offsetX - hw, y: item.offsetY }
+    if (item.side === 'right') return { x: cx + b.W + item.offsetX + hw, y: item.offsetY }
+    return { x: cx + item.offsetX, y: item.offsetY }
+  }
+
+  private isLocatorOnSpread(locator: Locator): { onSpread: boolean; pageIdx: number; pageLabel: string; side: -1 | 1 | null } {
+    const pag = this.loaded?.pag
+    if (!pag) return { onSpread: false, pageIdx: -1, pageLabel: '', side: null }
+    const vis = this.visiblePages
+    for (const [side, pIdx] of [[-1, vis.left], [1, vis.right]] as const) {
+      const page = pag.pages[pIdx]
+      if (!page || page.special) continue
+      if (page.chapter === locator.chapter && locator.end > page.start && locator.start < page.end) {
+        return { onSpread: true, pageIdx: pIdx, pageLabel: page.label || `p.${pIdx + 1}`, side }
+      }
+      if (pag.fixedLayout && locator.pdfPage && page.pdfSpec?.pdfPage === locator.pdfPage) {
+        return { onSpread: true, pageIdx: pIdx, pageLabel: page.label || `p.${locator.pdfPage}`, side }
+      }
+    }
+    const pageIdx = pag.fixedLayout && locator.pdfPage
+      ? Math.max(0, pag.pages.findIndex(p => p.pdfSpec?.pdfPage === locator.pdfPage))
+      : pag.pageForOffset(locator.chapter, locator.start)
+    const label = pag.pages[pageIdx]?.label || String(pageIdx + 1)
+    return { onSpread: false, pageIdx, pageLabel: label, side: null }
+  }
+
+  setCanvasItems(items: CanvasItem[], statusLabels: Record<string, string> = {}) {
+    this.canvasItems = items
+    this.canvasStatusLabels = statusLabels
+    this.syncCanvasCards()
+    this.needsRender = true
+  }
+
+  private syncCanvasCards() {
+    if (this.phone || !this.book) {
+      this.clearCanvasCards()
+      return
+    }
+    const alive = new Set(this.canvasItems.map((it) => it.id))
+    for (const [id, card] of this.canvasCards) {
+      if (!alive.has(id)) {
+        this.scene.remove(card.group)
+        card.dispose()
+        this.canvasCards.delete(id)
+      }
+    }
+    const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy())
+    const scale = this.canvasBakeScale()
+    for (const item of this.canvasItems) {
+      let card = this.canvasCards.get(item.id)
+      const label = this.canvasStatusLabels[item.id] ?? t('正在检索全书…')
+      if (!card) {
+        card = new CanvasCardObject(item, maxAniso, () => {
+          this.needsRender = true
+        })
+        this.canvasCards.set(item.id, card)
+        this.scene.add(card.group)
+      } else {
+        card.update(item, label, scale)
+      }
+      if (!card.held) {
+        const pos = this.canvasWorldPos(item)
+        card.worldX = pos.x
+        card.worldY = pos.y
+        card.worldZ = 0.038 + Math.max(0, item.z) * 0.004
+        card.group.position.set(card.worldX, card.worldY, card.worldZ + card.lift * 0.22)
+      }
+    }
+  }
+
+  suggestCanvasPlacement(locator: Locator): { side: CanvasSide; offsetX: number; offsetY: number; rotation: number; z: number } {
+    const info = this.isLocatorOnSpread(locator)
+    const side: CanvasSide = info.side === -1 ? 'left' : 'right'
+    const pag = this.loaded?.pag
+    const b = this.book
+    let anchorY = 0
+    if (pag && b && info.pageIdx >= 0 && info.side) {
+      const page = pag.pages[info.pageIdx]
+      const rects = page ? rangeRects(page, locator.start, locator.end) : []
+      if (rects.length) {
+        const cfg = pag.config
+        const origin = contentOrigin(page, cfg)
+        const mid = rects[Math.floor(rects.length / 2)]
+        const py = origin.y + mid.line.y + mid.line.baseline
+        anchorY = ((1 - py / cfg.pageH) - 0.5) * b.H
+      }
+    }
+    const sameSide = this.canvasItems.filter((it) => it.side === side && (it.pinned || this.isLocatorOnSpread(it.anchor).onSpread))
+    let offsetY = clamp(anchorY, -2.4, 2.4)
+    if (sameSide.length > 0) {
+      const lowest = Math.min(...sameSide.map((it) => it.offsetY))
+      if (sameSide.some((it) => Math.abs(it.offsetY - offsetY) < 2.2)) {
+        offsetY = clamp(lowest - 4.4, -8, 6)
+      }
+    }
+    const maxZ = this.canvasItems.reduce((m, it) => Math.max(m, it.z), 0)
+    return {
+      side,
+      offsetX: 0.9,
+      offsetY: Number(offsetY.toFixed(2)),
+      rotation: side === 'left' ? 0.022 : -0.022,
+      z: maxZ + 1,
+    }
+  }
+
+  frameCanvasCard(id: string) {
+    const b = this.book
+    const card = this.canvasCards.get(id)
+    if (!b || !card || this.phone) return
+    const cx = b.group.position.x
+    const hw = card.width / 2
+    const hh = card.height / 2
+    const minX = Math.min(cx - b.W, card.worldX - hw)
+    const maxX = Math.max(cx + b.W, card.worldX + hw)
+    const minY = Math.min(-b.H / 2, card.worldY - hh)
+    const maxY = Math.max(b.H / 2, card.worldY + hh)
+    const spanW = maxX - minX + 1.6
+    const spanH = maxY - minY + 1.6
+    const t = Math.tan((FOV * Math.PI) / 360)
+    const needDist = Math.max(spanH / 2 / t, spanW / 2 / t / this.camera.aspect)
+    const targetZoom = clamp(this.fitDist / Math.max(1, needDist), 0.35, Math.min(this.view.tzoom, 1.05))
+    this.view.focus = false
+    this.view.vx = this.view.vy = 0
+    this.view.tx = (minX + maxX) / 2
+    this.view.ty = (minY + maxY) / 2
+    this.view.tzoom = targetZoom
+    this.needsRender = true
+  }
+
+  canvasCardScreenRect(id: string): DOMRect | null {
+    const card = this.canvasCards.get(id)
+    if (!card || !card.group.visible) return null
+    const pts = card.worldCorners().map((v) => {
+      v.project(this.camera)
+      return { x: (v.x + 1) * this.w / 2, y: (1 - v.y) * this.h / 2 }
+    })
+    const r = this.el.getBoundingClientRect()
+    const xs = pts.map((p) => p.x)
+    const ys = pts.map((p) => p.y)
+    const left = Math.min(...xs)
+    const top = Math.min(...ys)
+    return new DOMRect(r.left + left, r.top + top, Math.max(1, Math.max(...xs) - left), Math.max(1, Math.max(...ys) - top))
+  }
+
+  private pickCanvasCard(clientX: number, clientY: number): CanvasCardObject | null {
+    if (this.phone || !this.book?.fullyOpen || this.book.busy || this.interactionSuspended) return null
+    const r = this.el.getBoundingClientRect()
+    const meshes: THREE.Mesh[] = []
+    for (const card of this.canvasCards.values()) {
+      if (card.group.visible) meshes.push(card.mesh)
+    }
+    if (!meshes.length) return null
+    this.raycaster.setFromCamera(
+      new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, 1 - ((clientY - r.top) / r.height) * 2),
+      this.camera,
+    )
+    const hits = this.raycaster.intersectObjects(meshes, false)
+    let best: CanvasCardObject | null = null
+    for (const h of hits) {
+      const card = this.canvasCards.get(h.object.userData.canvasCardId)
+      if (card && (!best || card.item.z > best.item.z)) best = card
+    }
+    return best
+  }
+
+  private scheduleCanvasRebake() {
+    if (this.phone || !this.canvasCards.size) return
+    const nextZoom = this.view.tzoom
+    if (Math.abs(nextZoom - this.lastCanvasBakeZoom) < 0.35) return
+    window.clearTimeout(this.canvasBakeTimer)
+    this.canvasBakeTimer = window.setTimeout(() => {
+      this.lastCanvasBakeZoom = this.view.zoom
+      const scale = this.canvasBakeScale()
+      for (const card of this.canvasCards.values()) {
+        card.update(card.item, this.canvasStatusLabels[card.id] ?? t('正在检索全书…'), scale)
+      }
+    }, 260)
+  }
+
   private syncNotes(_initial: boolean) {
     // Notes now belong to paginated content. Keep legacy coordinates in storage,
     // but never instantiate desk paper, connectors, drag handles or cover tabs.
@@ -2060,7 +2291,7 @@ export class ReaderScene {
 
   /** Paper-attached note targets block clicks from selecting/turning pages, but share desk pan/zoom. */
   private isZoomUiTarget(t: EventTarget | null) {
-    return this.isUiTarget(t) && !(t instanceof Element && t.closest('.note-drag-handle, .inline-note-hit, .inline-note-tag-hit, .inline-note-link-hit, .text-place-pin'))
+    return this.isUiTarget(t) && !(t instanceof Element && t.closest('.note-drag-handle, .canvas-card-actions, .inline-note-hit, .inline-note-tag-hit, .inline-note-link-hit, .text-place-pin'))
   }
 
   /** A modal owns input and rendering while preserving the exact reader camera and leaf state. */
@@ -2068,7 +2299,11 @@ export class ReaderScene {
     if (suspended) this.clearSelection()
     this.interactionSuspended = suspended
     this.imageLinks?.setVisible(!suspended)
-    if (suspended) this.noteLinks?.update([])
+    if (suspended) {
+      this.noteLinks?.update([])
+      this.canvasLinks?.update([])
+      this.canvasActions?.update([])
+    }
     if (suspended) {
       this.noteHandles?.update([])
       this.onDragInterrupted()
@@ -2197,11 +2432,12 @@ export class ReaderScene {
     if (this.isUiTarget(e.target) && !handle) return
     if (this.isTiltPress(e)) return
     const bookmarkHit = e.button === 0 && !handle ? this.pickBookmark(e.clientX, e.clientY) : null
-    const note = e.button === 0 && !bookmarkHit ? (handle ? this.notes.get(handle.dataset.noteId!) : this.pickNote(e.clientX, e.clientY)) : null
+    const canvasHit = e.button === 0 && !handle && !bookmarkHit ? this.pickCanvasCard(e.clientX, e.clientY) : null
+    const note = e.button === 0 && !bookmarkHit && !canvasHit ? (handle ? this.notes.get(handle.dataset.noteId!) : this.pickNote(e.clientX, e.clientY)) : null
     if (handle && (!note?.mesh.visible || note.state !== 'free' || !this.book?.fullyOpen || this.book.busy)) return
     // An uncovered word still belongs to native text selection, never to the desk's pan gesture.
-    if (e.target !== this.canvas && !handle && (!this.isDeskTarget(e.target) || (!note && !bookmarkHit))) return
-    if (note || bookmarkHit) {
+    if (e.target !== this.canvas && !handle && (!this.isDeskTarget(e.target) || (!note && !bookmarkHit && !canvasHit))) return
+    if (note || bookmarkHit || canvasHit) {
       e.preventDefault()
       e.stopPropagation()
       this.clearPageHint()
@@ -2222,8 +2458,8 @@ export class ReaderScene {
       /* synthetic or already-released pointer */
     }
     if (this.pointers.size === 2) {
-      // A second finger takes ownership without leaving the first note or bookmark lifted or held.
-      if (this.drag?.kind === 'note' || this.drag?.kind === 'bookmark') this.finishDrag(this.drag.lastX, this.drag.lastY)
+      // A second finger takes ownership without leaving the first note, card or bookmark lifted or held.
+      if (this.drag?.kind === 'note' || this.drag?.kind === 'bookmark' || this.drag?.kind === 'canvas-card') this.finishDrag(this.drag.lastX, this.drag.lastY)
       const [a, b] = [...this.pointers.values()]
       this.pinch = {
         dist: Math.hypot(a.x - b.x, a.y - b.y),
@@ -2275,6 +2511,21 @@ export class ReaderScene {
       bookmarkHit.liftTarget = 1
       bookmarkHit.hoverTarget = 0
       this.bookmarkHover = false
+      this.drag = base
+      this.canvas.style.cursor = 'grabbing'
+      this.needsRender = true
+      return
+    }
+
+    // 3D Excalidraw canvas paper card?
+    if (canvasHit) {
+      const p = this.localPoint(e.clientX, e.clientY, canvasHit.worldZ)
+      base.kind = 'canvas-card'
+      base.canvasCardId = canvasHit.id
+      base.grabDX = canvasHit.worldX - p.wx
+      base.grabDY = canvasHit.worldY - p.wy
+      canvasHit.held = true
+      canvasHit.liftTarget = 1
       this.drag = base
       this.canvas.style.cursor = 'grabbing'
       this.needsRender = true
@@ -2468,6 +2719,15 @@ export class ReaderScene {
         fadeAlpha: 1,
       })
       this.needsRender = true
+    } else if (d.kind === 'canvas-card') {
+      const card = this.canvasCards.get(d.canvasCardId!)
+      if (!card || !d.moved) return
+      const p = this.localPoint(e.clientX, e.clientY, card.worldZ)
+      card.worldX = p.wx + (d.grabDX ?? 0)
+      card.worldY = p.wy + (d.grabDY ?? 0)
+      const unitVel = (d.vx / Math.max(1, this.h)) * 2
+      card.group.rotation.z += (card.item.rotation + clamp(-unitVel * 0.03, -0.14, 0.14) - card.group.rotation.z) * 0.28
+      this.needsRender = true
     } else if (d.kind === 'note') {
       const n = this.notes.get(d.noteId!)
       if (!n || !d.moved) return
@@ -2618,6 +2878,32 @@ export class ReaderScene {
         } else {
           this.syncBookmark(false)
         }
+      }
+    } else if (d.kind === 'canvas-card') {
+      const card = this.canvasCards.get(d.canvasCardId!)
+      if (card && b) {
+        card.held = false
+        card.liftTarget = 0
+        if (d.moved) {
+          const cx = b.group.position.x
+          const hw = card.width / 2
+          const edgeR = cx + b.W
+          const edgeL = cx - b.W
+          let side: CanvasSide = 'free'
+          let offsetX = card.worldX - cx
+          if (card.worldX - hw >= edgeR - 0.35) {
+            side = 'right'
+            offsetX = card.worldX - hw - edgeR
+          } else if (card.worldX + hw <= edgeL + 0.35) {
+            side = 'left'
+            offsetX = edgeL - (card.worldX + hw)
+          }
+          const rot = side === 'left' ? 0.022 : side === 'right' ? -0.022 : clamp(card.item.rotation, -0.06, 0.06)
+          card.item = { ...card.item, side, offsetX, offsetY: card.worldY, rotation: rot }
+          card.group.rotation.z = rot
+          this.hooks.onCanvasCardMoved?.(card.id, side, offsetX, card.worldY, rot)
+        }
+        this.needsRender = true
       }
     } else if (d.kind === 'note') {
       const n = this.notes.get(d.noteId!)
@@ -2918,7 +3204,13 @@ export class ReaderScene {
 
   private onDblClick = (e: MouseEvent) => {
     if (this.phone) return
-    if (this.interactionSuspended || this.isUiTarget(e.target) || this.pickNote(e.clientX, e.clientY) || this.pickImage(e.clientX, e.clientY)) return
+    if (this.interactionSuspended || this.isUiTarget(e.target)) return
+    const card = this.pickCanvasCard(e.clientX, e.clientY)
+    if (card) {
+      if (card.item.status !== 'running' && card.item.scene) this.hooks.onCanvasCardEdit?.(card.id)
+      return
+    }
+    if (this.pickNote(e.clientX, e.clientY) || this.pickImage(e.clientX, e.clientY)) return
     const b = this.book
     if (!b || !b.fullyOpen || this.paperEdge(e.clientX, e.clientY)) return
     const p = this.localPoint(e.clientX, e.clientY)
@@ -3138,6 +3430,7 @@ export class ReaderScene {
     this.syncBookmark(false)
     this.syncTextLayer()
     this.syncNoteOverlays()
+    this.syncCanvasOverlays()
     this.renderer.render(this.scene, this.camera)
     this.releaseRetiredBook()
     this.needsRender = false
@@ -3171,6 +3464,7 @@ export class ReaderScene {
       this.book?.setLightDir(this.viewLightDir())
       this.syncTextLayer()
       this.syncNoteOverlays()
+      this.syncCanvasOverlays()
       this.renderer.render(this.scene, this.camera)
       this.releaseRetiredBook()
       this.needsRender = false
@@ -3217,6 +3511,7 @@ export class ReaderScene {
       this.hooks.onZoom(v.zoom)
       const vis = this.visiblePages
       this.tex?.setZoom?.(v.zoom, [vis.left, vis.right].filter((p) => p >= 0))
+      this.scheduleCanvasRebake()
       active = true
     } else if (!v.focus && (Math.abs(v.x - v.tx) > 0.001 || Math.abs(v.y - v.ty) > 0.001)) {
       const k = 1 - Math.exp(-dt * 9)
@@ -3288,6 +3583,9 @@ export class ReaderScene {
           n.update(dt)
           active = true
         }
+      }
+      for (const card of this.canvasCards.values()) {
+        if (card.tick(dt)) active = true
       }
       if (this.bookmark && !this.phone) {
         if (this.bookmarkReturn) {
@@ -3386,6 +3684,76 @@ export class ReaderScene {
     }
     layer.update(links)
     handleLayer.update(handles)
+  }
+
+  private syncCanvasOverlays() {
+    const b = this.book, pag = this.loaded?.pag, linkLayer = this.canvasLinks, actionLayer = this.canvasActions
+    const deskReady = !this.phone && !!b?.fullyOpen && !!pag && !this.interactionSuspended
+    const pageReady = deskReady && !b.busy
+    const links: NoteLink[] = []
+    const overlays: CanvasCardActionOverlay[] = []
+    const cfg = pag?.config
+    const point = new THREE.Vector3()
+    const toScreen = (v: THREE.Vector3) => {
+      v.project(this.camera)
+      return v.z < -1 || v.z > 1 ? { x: NaN, y: NaN } : { x: (v.x + 1) * this.w / 2, y: (1 - v.y) * this.h / 2 }
+    }
+    const onScreen = (quad: Point[]) =>
+      quad.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y)) &&
+      Math.max(...quad.map((p) => p.x)) >= 0 && Math.min(...quad.map((p) => p.x)) <= this.w &&
+      Math.max(...quad.map((p) => p.y)) >= 0 && Math.min(...quad.map((p) => p.y)) <= this.h
+
+    for (const card of this.canvasCards.values()) {
+      if (!deskReady) {
+        card.group.visible = false
+        continue
+      }
+      const loc = this.isLocatorOnSpread(card.item.anchor)
+      // Pinned cards rest on the desk outside the pages, so they stay rock-steady during page turns.
+      const visible = card.item.pinned || (pageReady && loc.onSpread)
+      card.group.visible = visible
+      if (!visible) continue
+
+      const quad = card.worldCorners().map(toScreen)
+      if (!onScreen(quad)) continue
+      const [tl, tr, br] = quad
+      const hasAnnotation = Boolean(card.item.annotationId && this.annotations.some((a) => a.id === card.item.annotationId))
+      overlays.push({
+        item: card.item,
+        pageLabel: loc.pageLabel ? `p.${loc.pageLabel.replace(/^p\./i, '')}` : '',
+        offPage: !loc.onSpread,
+        topLeftX: tl.x,
+        topLeftY: tl.y,
+        topRightX: tr.x,
+        topRightY: tr.y,
+        bottomY: br.y,
+        widthPx: Math.hypot(tr.x - tl.x, tr.y - tl.y),
+      })
+
+      // Keep card visible after highlight deletion, but sever the connector line (policy #3).
+      if (!pageReady || !hasAnnotation || !loc.onSpread || !loc.side || !cfg || !pag) continue
+      const page = pag.pages[loc.pageIdx]
+      const surface = b.pageSurface(loc.side)
+      if (!page || !surface) continue
+      surface.mesh.updateWorldMatrix(true, false)
+      const origin = contentOrigin(page, cfg)
+      const passages: Point[][] = []
+      for (const r of rangeRects(page, card.item.anchor.start, card.item.anchor.end)) {
+        const x0 = origin.x + r.x0, x1 = origin.x + r.x1
+        const y0 = origin.y + r.line.y + r.line.baseline - cfg.fontSize * 0.84
+        const y1 = y0 + cfg.fontSize * 1.12
+        const pq = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => {
+          surface.pointAt(loc.side === 1 ? x / cfg.pageW : 1 - x / cfg.pageW, 1 - y / cfg.pageH, point)
+            .applyMatrix4(surface.mesh.matrixWorld)
+          return toScreen(point)
+        })
+        if (onScreen(pq)) passages.push(pq)
+      }
+      const line = noteConnector(quad, passages)
+      if (line) links.push({ id: card.id, ...line })
+    }
+    linkLayer?.update(links)
+    actionLayer?.update(overlays)
   }
 
   private syncTextLayer() {

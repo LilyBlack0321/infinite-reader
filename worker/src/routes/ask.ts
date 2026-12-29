@@ -31,7 +31,7 @@ ask.post("/", async c => {
   }
   await enforceRateLimit(c.env.DB, `ask:${user.id}`, 30, 60);
   const scope = { userId: user.id, bookId: book.id, threadId: body.threadId };
-  return agentRequest(c.env, scope, "/start", { scope, input: body });
+  return agentRequest(c.env, scope, "/start", { scope, input: { ...body, mode: "ask" } });
 });
 
 const operationSchema = z.object({
