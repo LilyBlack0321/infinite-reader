@@ -25,6 +25,9 @@ import {
 } from '../book/annotations'
 import { NOTE_TAG_LIMIT, NOTE_TAG_MAX_GRAPHEMES, addNoteTags, clipGraphemes, removeNoteTag, replaceNoteTag, splitTagDraft } from '../book/noteTags'
 import { useReader } from '../store/useReader'
+import { phonePoint } from '../md3/model'
+import { moved, useSync } from '../md3/sync'
+import { useLegadoSession } from '../md3/client'
 import { Icon } from './icons'
 import { noteEditorLayout, initialNoteEditorGeometry } from './noteEditorLayout'
 
@@ -114,12 +117,21 @@ function KindToggle({ value, onPick }: { value: MarkKind; onPick: (k: MarkKind) 
 }
 
 export function SelectionPopover({ onTextMap }: { onTextMap: (text: string, locator?: Locator) => void }) {
+  const legado = useLegadoSession()
   const { popover, mark, lastKind, lastColor, annotations, startAsk, say, toggleJudou, current } = useReader()
   if (!popover || popover.kind !== 'selection') return null
   const range = popover.locator
   const target = range && resolveJudou(current?.parsed.chapters[range.chapter], range, annotations)
   return (
     <Floating rect={popover.rect}>
+      {range && legado && current?.parsed.md3 && <button className="askbtn" onClick={() => {
+        const id = current.meta.id
+        const novel = current.parsed.md3!.novel
+        moved(id, phonePoint(novel, range.chapter, range.start, useSync.getState().books[id].record.mode))
+        useReader.getState().scene?.clearSelection()
+        useReader.getState().setPopover(null)
+        say(t('已设置接读位置'))
+      }}>{t('从这里继续')}</button>}
       <KindToggle value={lastKind} onPick={(k) => useReader.setState({ lastKind: k })} />
       <Swatches onPick={(c) => void mark(lastKind, c)} />
       <span className="sep" />

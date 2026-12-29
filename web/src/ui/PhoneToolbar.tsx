@@ -1,8 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { needsOcrProfile } from '../../../shared/pdfProfile.ts'
 import { t } from '../i18n'
 import { useReader } from '../store/useReader'
 import { FontOptions } from './FontOptions'
+import { ImmersiveControl } from './ImmersiveControl'
+import { TypesettingOptions } from './ReadingOptions'
 import { ScreenAwakeOptions } from './ScreenAwakeOptions'
 import { Icon } from './icons'
 import './phone-reader.css'
@@ -12,17 +14,26 @@ export function PhoneToolbar() {
   const { current, scene, turned, leafCount, phoneControls: expanded, loading, showLogin, panel, setPanel, openAsk, returnToShelf, openPdfOcr, bookmark, placeBookmarkHere, removeBookmark } = useReader()
   const [settings, setSettings] = useState(false)
   const [progress, setProgress] = useState<number | null>(null)
-  const [fontSize, setFontSize] = useState(() => scene?.phoneFontSize ?? 20)
+  const [, updateFolios] = useState(0)
+  const ready = scene?.pagination?.foliosReady
+  useEffect(() => {
+    let active = true
+    void ready?.then(() => { if (active) updateFolios(n => n + 1) })
+    return () => { active = false }
+  }, [ready])
   if (!current || !scene || loading || showLogin) return null
   const close = () => { setSettings(false); useReader.setState({ phoneControls: false }) }
   const seek = (value: string) => { scene.goToLeaf(Number(value)); setProgress(null) }
+  const novel = current.parsed.md3
+  const label = novel && scene.pagination?.pages[turned]?.label
   return <div className="phone-controls" data-open={expanded} data-ui>
     <button className="phone-folio" aria-label={t('Show reading controls')} onClick={() => useReader.setState({ phoneControls: true })}>
-      {Math.min(turned + 1, leafCount)} <span>/ {leafCount}</span>
+      {label || <>{Math.min(turned + 1, leafCount)} <span>/ {leafCount}</span></>}
     </button>
     <div className="phone-top" inert={!expanded} aria-hidden={!expanded}>
       <button className="ib" aria-label={t('Back')} onClick={returnToShelf}><Icon.left /></button>
       <div><strong>{current.meta.title}</strong><span>{current.meta.author}</span></div>
+      <ImmersiveControl />
       <button className="ib" aria-label={t('Hide reading controls')} onClick={close}><Icon.close /></button>
     </div>
     <div className="phone-bottom" inert={!expanded} aria-hidden={!expanded} onKeyDown={e => {
@@ -50,18 +61,17 @@ export function PhoneToolbar() {
             </div>
           )
         })()}
-        <div className="phone-type-size"><span>{t('Text size')}</span><button disabled={fontSize <= 16} aria-label={t('Smaller text')} onClick={() => { setFontSize(fontSize - 1); scene.setPhoneFontSize(fontSize - 1) }}>A−</button>
-          <output>{fontSize}</output><button disabled={fontSize >= 28} aria-label={t('Larger text')} onClick={() => { setFontSize(fontSize + 1); scene.setPhoneFontSize(fontSize + 1) }}>A+</button></div>
+        <TypesettingOptions scene={scene} />
         <ScreenAwakeOptions />
         <FontOptions />
       </section>}
       <div className="phone-progress">
-        <button className="ib" aria-label={t('Previous page ←')} disabled={turned === 0} onClick={() => scene.turn(-1)}><Icon.left size={18} /></button>
+        <button className="ib" aria-label={t('Previous page ←')} disabled={turned === 0 && !novel?.first} onClick={() => scene.turn(-1)}><Icon.left size={18} /></button>
         <input type="range" min={0} max={Math.max(0, leafCount - 1)} value={progress ?? turned} aria-label={t('Reading progress')}
           onChange={e => setProgress(Number(e.target.value))} onPointerUp={e => seek(e.currentTarget.value)}
           onKeyUp={e => { if (['ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'].includes(e.key)) seek(e.currentTarget.value) }}
           onPointerCancel={() => setProgress(null)} />
-        <button className="ib" aria-label={t('Next page →')} disabled={turned >= leafCount - 1} onClick={() => scene.turn(1)}><Icon.right size={18} /></button>
+        <button className="ib" aria-label={t('Next page →')} disabled={turned >= leafCount - 1 && (!novel || novel.last === novel.novel.parts.length - 1)} onClick={() => scene.turn(1)}><Icon.right size={18} /></button>
       </div>
       <nav aria-label={t('Reading controls')}>
         <button onClick={() => { setSettings(false); setPanel(panel === 'toc' ? 'none' : 'toc') }}><Icon.list /><span>{t('Contents & marks')}</span></button>

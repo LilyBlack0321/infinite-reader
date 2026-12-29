@@ -1,4 +1,4 @@
-.landing { --lp-paper:#f7f6ef; --lp-ink:#263d33; --lp-muted:#657167; --lp-rule:#263d3329; color:var(--lp-ink); background:var(--lp-paper); position:fixed; inset:0; overflow-y:auto; overflow-x:hidden; scrollbar-color:#a6afa0 var(--lp-paper); font:14px/1.65 'Inter Variable',system-ui,sans-serif; scroll-behavior:smooth; }
+.landing { --lp-paper:#f7f6ef; --lp-ink:#263d33; --lp-muted:#657167; --lp-rule:#263d3329; color:var(--lp-ink); background:var(--lp-paper); position:fixed; inset:0; overflow-y:auto; overflow-x:hidden; scrollbar-color:#a6afa0 var(--lp-paper); font:14px/1.65 'Inter Variable',var(--system-ui),sans-serif; scroll-behavior:smooth; }
 .landing * { box-sizing:border-box; }
 .landing a { color:inherit; text-decoration:none; }
 .landing a, .landing button, .landing summary, .landing select { -webkit-tap-highlight-color:transparent; }

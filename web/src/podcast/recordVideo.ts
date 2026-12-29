@@ -47,7 +47,7 @@ interface Palette {
   headingFont: string
 }
 
-const BODY_FONT = `'Inter Variable', 'PingFang SC', 'Noto Sans SC Variable', 'Noto Sans SC', 'Microsoft YaHei', sans-serif`
+const BODY_FONT = `'Inter Variable', 'PingFang SC', 'Noto Sans SC Variable', 'Noto Sans SC', sans-serif`
 const SERIF_FONT = `'Songti SC', 'Noto Serif SC Variable', 'Noto Serif SC', Georgia, serif`
 
 const PALETTES: Record<SlideTheme, Palette> = {

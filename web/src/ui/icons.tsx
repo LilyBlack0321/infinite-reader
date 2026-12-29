@@ -78,6 +78,12 @@ export const Icon = {
       <path d="M5 12h14" />
     </I>
   ),
+  eyeOff: (p: { size?: number }) => (
+    <I {...p}>
+      <path d="M3 3l18 18M10 5.2A10 10 0 0 1 12 5c6.5 0 10 7 10 7s-.9 1.8-2.6 3.6M6.3 6.3C3.5 8.3 2 12 2 12s3.5 7 10 7c2.2 0 4.1-.8 5.7-1.7" />
+      <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />
+    </I>
+  ),
   fit: (p: { size?: number }) => (
     <I {...p}>
       <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
@@ -201,6 +207,11 @@ export const Icon = {
     <svg {...base} width={p.size ?? 18} height={p.size ?? 18} fill={p.filled ? 'currentColor' : 'none'} aria-hidden>
       <path d="M6.5 4.5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2V21l-5.5-3.8L6.5 21V4.5Z" />
     </svg>
+  ),
+  link: (p: { size?: number }) => (
+    <I {...p}>
+      <path d="m9 15 6-6M7.5 10.5 5 13a4.25 4.25 0 0 0 6 6l2.5-2.5M10.5 7.5 13 5a4.25 4.25 0 0 1 6 6l-2.5 2.5" />
+    </I>
   ),
   plug: (p: { size?: number }) => (
     <I {...p}>

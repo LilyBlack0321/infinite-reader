@@ -10,6 +10,7 @@
 # Dependencies, build outputs, and logs
 node_modules/
 dist/
+web/dist-md3/
 dist-ssr/
 web/public/pdfjs/
 .wrangler/
@@ -26,6 +27,30 @@ __pycache__/
 *.local
 *.pem
 *.p12
+*.pfx
+*.key
 *.db
 *.sqlite
 *.sqlite3
+*.db-*
+*.sqlite-*
+*.sqlite3-*
+
+# Local reading tests, exported WebDAV progress and browser network captures
+.reader-private/
+InfiniteReaderData/
+*.dpapi
+bookProgress/
+*.har
+
+# Loose books dropped next to a launcher. Keep the two upstream EPUB samples.
+/*.txt
+/web/*.txt
+/*.pdf
+/web/*.pdf
+*.epub
+!web/public/samples/alice.epub
+!web/public/samples/zh-sample.epub
+/library.json
+/web/library.json
+/web/local/library.json

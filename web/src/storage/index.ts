@@ -2,28 +2,29 @@ import { AnnotationSaveStateStore } from './annotationSaveState'
 import type { StorageAdapter } from './adapter'
 import { ApiAdapter } from './apiAdapter'
 import { IndexedDbAdapter } from './indexedDb'
+import { directory, directoryStorage } from './directory'
 
 import { getStorageMode, isLocalBookId, setStorageMode } from './mode'
 
 export { getStorageMode, isLocalBookId, setStorageMode }
 export type { StorageMode } from './mode'
 
-const local = new IndexedDbAdapter()
+const local = import.meta.env.VITE_BACKEND === 'local' && directory ? directoryStorage : new IndexedDbAdapter()
 const remote = new ApiAdapter()
 const localSaves = new AnnotationSaveStateStore()
 let localVersion = 0
 let syncError: ((error: unknown) => void) | undefined
 
-/** Direct IndexedDB access for sample books, which stay device-local even while signed in. */
+/** Local-only access for sample books and TXT imports. */
 export const localBookStorage = {
   listBooks: () => local.listBooks(),
   saveBook: (m: Parameters<StorageAdapter['saveBook']>[0], f: Parameters<StorageAdapter['saveBook']>[1]) => local.saveBook(m, f),
 }
 
 /**
- * The adapter the rest of the app uses. It forwards to IndexedDB (signed out / offline / VITE_BACKEND=local) or to the
+ * The adapter the rest of the app uses. It forwards to local storage (browser or launcher directory) or to the
  * Worker API (signed in), and can be flipped at runtime with `setStorageMode` after login/logout.
- * Local/sample books (`bk_...`) always read and write via IndexedDB so opening a sample never uploads to the cloud.
+ * Local/sample books (`bk_...`) always stay local so opening a sample never uploads to the cloud.
  */
 export const storage: StorageAdapter = {
   listBooks: () => active().listBooks(),

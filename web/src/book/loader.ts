@@ -2,7 +2,7 @@ import { detectBookFormat } from '../../../shared/pdfProfile.ts'
 import type { PdfPresentation, ReadingMode } from '../../../shared/pdfProfile.ts'
 import { t } from '../i18n/runtime.ts'
 import { loadPrefs } from '../settings'
-import { ensureBookFonts, readerFontFamily, quoteFontFamily } from './fonts'
+import { ensureBookFonts, ensureReaderFont, readerFontFamily, quoteFontFamily } from './fonts'
 import '@fontsource-variable/eb-garamond'
 import '@fontsource-variable/eb-garamond/wght-italic.css'
 import '@fontsource-variable/caveat'
@@ -12,7 +12,7 @@ import { identifyBookMap, type BookMap } from '../atlas/catalog'
 import type { LoadedBook } from '../engine/scene'
 import { decodeBoundedBitmap } from './bitmapPool'
 import { parseEpub } from './epub'
-import { DEFAULT_LAYOUT, paginate, type LayoutConfig } from './layout'
+import { DEFAULT_LAYOUT, fontString, measure, paginate, type LayoutConfig } from './layout'
 import type { PdfBookSession } from './pdf/session'
 import type { ParsedBook } from './types'
 
@@ -27,6 +27,33 @@ export async function ensureFonts() {
   ])
 }
 
+// A rare glyph in a subset font can take considerably longer to measure
+// than to lay out. Use short idle slices while the TXT dialog is visible.
+// Only warm the normal width cache; actual pagination always uses the
+// confirmed text, cover metadata, preferences and saved reading position.
+export async function warmTxtPreview(sample: string, signal: AbortSignal) {
+  // A quick confirmation may have already closed the preview while the
+  // loader was being imported. Share those pending font requests with open.
+  const { readerFont, desktopText } = loadPrefs()
+  await Promise.all([ensureFonts(), ensureReaderFont(readerFont, sample, { allowOfflineFallback: true })])
+  if (signal.aborted || typeof requestIdleCallback !== 'function') return
+  const config = { ...DEFAULT_LAYOUT, ...desktopText, family: readerFontFamily(readerFont) }
+  const font = fontString(config, config.fontSize, {})
+  const chars = new Set(sample)
+  const it = chars.values()
+  const warm = (idle: IdleDeadline) => {
+    if (signal.aborted) return
+    const end = performance.now() + 4
+    while (idle.timeRemaining() > 1 && performance.now() < end) {
+      const next = it.next()
+      if (next.done) return
+      if (/^[㐀-䶿一-鿿]$/.test(next.value)) measure(font, next.value)
+    }
+    requestIdleCallback(warm)
+  }
+  requestIdleCallback(warm)
+}
+
 export interface Prepared {
   parsed: ParsedBook
   loaded: Omit<LoadedBook, 'id' | 'turned'>
@@ -37,6 +64,7 @@ export interface Prepared {
 }
 
 export interface PrepareBookOptions {
+  localNovel?: ParsedBook
   filename?: string
   password?: string
   phone?: boolean
@@ -144,18 +172,18 @@ async function preparePdfBook(
 
 export async function prepareBook(
   data: Blob | ArrayBuffer,
-  cfg: LayoutConfig = DEFAULT_LAYOUT,
+  cfg: LayoutConfig = { ...DEFAULT_LAYOUT, ...loadPrefs().desktopText },
   onProgress?: (p: number, label: string) => void,
   opts: PrepareBookOptions = {},
 ): Promise<Prepared> {
-  const format = await sniffFormat(data, opts.filename)
+  const format = opts.localNovel ? 'md3' : await sniffFormat(data, opts.filename)
   if (format === 'pdf') {
     return preparePdfBook(data, cfg, opts, onProgress)
   }
 
-  onProgress?.(0.02, t("Opening EPUB"))
+  onProgress?.(0.02, opts.localNovel ? t('读取本地小说…') : t("Opening EPUB"))
   await ensureFonts()
-  const parsed = await parseEpub(data)
+  const parsed = opts.localNovel ?? await parseEpub(data)
   const { readerFont: fontId, quoteFont } = loadPrefs()
   onProgress?.(0.15, t("Loading typeface"))
   const fonts = await ensureBookFonts(fontId, parsed.chapters.map((ch) => ch.blocks.map((b) => b.text).join('')).join('') + parsed.meta.title + parsed.meta.author, [], { id: quoteFont, book: parsed }, { allowOfflineFallback: true })

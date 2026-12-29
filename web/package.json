@@ -4,6 +4,8 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "md3": "node scripts/sync-pdfjs-assets.mjs && node local/start.mjs",
+    "test:md3": "node --experimental-strip-types --test local/bridge.test.mjs src/md3/model.test.ts src/md3/window.test.ts src/book/txt.test.ts",
     "sync:pdfjs": "node scripts/sync-pdfjs-assets.mjs",
     "dev": "node scripts/sync-pdfjs-assets.mjs && vite",
     "build": "node scripts/sync-pdfjs-assets.mjs && tsc -b && vite build && node scripts/prerender-landing.mjs && node scripts/generate-sw.mjs",

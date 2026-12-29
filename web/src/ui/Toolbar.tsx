@@ -4,6 +4,8 @@ import { BOOKMARK_DESIGNS } from '../book/bookmark'
 import { TILT_MAX, TILT_MIN, TILT_PRESETS } from '../settings'
 import { useReader } from '../store/useReader'
 import { FullscreenControl } from './FullscreenControl'
+import { canPageFrom } from '../engine/readerKeyboard'
+import { ImmersiveControl, ImmersiveExit } from './ImmersiveControl'
 import { AppearanceControl } from './AppearanceControl'
 import { PdfControls } from './PdfControls'
 import { Icon } from './icons'
@@ -74,9 +76,30 @@ function TiltControl({ openMenu, onOpenChange }: { openMenu: boolean; onOpenChan
   )
 }
 
+function useImmersiveKeys() {
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.repeat || e.isComposing || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return
+      const toggle = e.key === 'i' || e.key === 'I'
+      if (!toggle && e.key !== 'Escape') return
+      const s = useReader.getState()
+      if (!s.current || s.loading || s.showLogin || s.editingNote || s.ask || document.querySelector('dialog[open]')) return
+      if (!toggle && !s.immersive) return
+      if (!canPageFrom(e.target, e.key) && !(e.target instanceof Element && e.target.closest('.immersive-exit'))) return
+      e.preventDefault()
+      s.setImmersive(!s.immersive)
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [])
+}
+
 export function Toolbar() {
   const current = useReader(s => s.current)
   const phone = useReader(s => s.scene?.phone)
+  const immersive = useReader(s => s.immersive)
+  useImmersiveKeys()
+  if (current && immersive) return <ImmersiveExit phone={!!phone} />
   if (phone) return current ? <PhoneToolbar key={current.meta.id} /> : null
   return current ? <ReadingToolbar key={current.meta.id} /> : null
 }
@@ -230,7 +253,8 @@ function ReadingToolbar() {
     }
   }, [expanded, unavailable, tiltMenu, collapse])
 
-  const progress = leafCount ? Math.min(1, turned / leafCount) : 0
+  const fullBookPercent = useReader(s => current?.parsed.md3 ? s.library.find(b => b.id === current.meta.id)?.lastPercent : undefined)
+  const progress = fullBookPercent !== undefined ? fullBookPercent / 100 : leafCount ? Math.min(1, turned / leafCount) : 0
   const hasBook = !!current
   if (!current || unavailable) return null
 
@@ -288,10 +312,17 @@ function ReadingToolbar() {
         <Icon.right />
       </button>
       <span className="sep" />
-      <button className="ib" title={open ? t("Close the book") : t("Open the book")} disabled={!hasBook} onClick={() => scene?.setOpen(!open)}>
-        {open ? <Icon.bookClosed /> : <Icon.book />}
-      </button>
-      <span className="sep" />
+      {!scene?.pagination?.desktopSingleSheet && <>
+        <button className="ib" title={open ? t("Close the book") : t("Open the book")} disabled={!hasBook} onClick={() => scene?.setOpen(!open)}>
+          {open ? <Icon.bookClosed /> : <Icon.book />}
+        </button>
+        {open && <button className="ib" title={t("Show back cover")} onClick={() => scene?.setOpen(false, true)}>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">
+            <path d="M5 4h13a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5zM17 4v16M8 16h6" />
+          </svg>
+        </button>}
+        <span className="sep" />
+      </>}
       <button className="ib" title={t("Zoom out −")} onClick={() => scene?.zoomBy(1 / 1.1)}>
         <Icon.minus />
       </button>
@@ -300,6 +331,7 @@ function ReadingToolbar() {
         <Icon.plus />
       </button>
       <FullscreenControl />
+      <ImmersiveControl />
       <button className="ib fit-book" title={t("Fit book to screen (0)")} aria-label={t("Fit book to screen (0)")} disabled={!hasBook} onClick={() => scene?.resetView()}>
         <Icon.frameBook />
       </button>

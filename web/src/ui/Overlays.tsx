@@ -1,6 +1,6 @@
 import { t, errorText } from '../i18n'
 import { useEffect, useState } from 'react'
-import { canImportBook, useReader } from '../store/useReader'
+import { canImportBook, openBookFile, useReader } from '../store/useReader'
 import { Icon } from './icons'
 
 export function TurnHint() {
@@ -100,7 +100,7 @@ export function Loading() {
   const { loading } = useReader()
   if (!loading) return null
   return (
-    <div className="loading" data-ui>
+    <div className={loading.delayed ? 'loading loading-delayed' : 'loading'} data-ui>
       <div className="spinner" />
       <div className="lbl">{t(loading.label)}</div>
       <div className="bar">
@@ -116,8 +116,8 @@ export function Toast() {
 }
 
 export function DropZone() {
+  const local = import.meta.env.VITE_BACKEND === 'local'
   const [over, setOver] = useState(false)
-  const openBlob = useReader((s) => s.openBlob)
   const sessionStatus = useReader((s) => s.session.status)
   const canAdd = sessionStatus === 'user' && canImportBook()
   useEffect(() => {
@@ -127,7 +127,7 @@ export function DropZone() {
       if (!hasFiles(e)) return
       e.preventDefault()
       depth++
-      setOver(true)
+      if (!document.querySelector('dialog[open]')) setOver(true)
     }
     const over_ = (e: DragEvent) => {
       if (hasFiles(e)) e.preventDefault()
@@ -142,11 +142,13 @@ export function DropZone() {
       e.preventDefault()
       depth = 0
       setOver(false)
+      if (document.querySelector('dialog[open]')) return
       const f = [...(e.dataTransfer?.files ?? [])].find(
-        (x) => /\.(?:epub|pdf)$/i.test(x.name) || x.type === 'application/epub+zip' || x.type === 'application/pdf',
+        (x) => (local && /\.txt$/i.test(x.name)) || /\.(?:epub|pdf)$/i.test(x.name) ||
+          x.type === 'application/epub+zip' || x.type === 'application/pdf',
       )
-      if (f) void openBlob(f, f.name)
-      else useReader.getState().say(t("Please drop an EPUB or PDF file"))
+      if (f) openBookFile(f)
+      else useReader.getState().say(local ? t("请拖入 EPUB、PDF 或 TXT 文件") : t("Please drop an EPUB or PDF file"))
     }
     window.addEventListener('dragenter', enter)
     window.addEventListener('dragover', over_)
@@ -158,12 +160,12 @@ export function DropZone() {
       window.removeEventListener('dragleave', leave)
       window.removeEventListener('drop', drop)
     }
-  }, [openBlob])
+  }, [local])
   return (
     <div className={'dropzone' + (over ? ' on' : '')}>
       <div className="inner">
         <Icon.upload size={34} />
-        <b>{canAdd ? t("Drop your EPUB or PDF on the desk") : t("Sign in to add a book.")}</b>
+        <b>{local ? t("松开以添加 EPUB、PDF 或 TXT") : canAdd ? t("Drop your EPUB or PDF on the desk") : t("Sign in to add a book.")}</b>
       </div>
     </div>
   )

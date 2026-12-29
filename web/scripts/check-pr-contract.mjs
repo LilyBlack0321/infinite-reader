@@ -52,21 +52,30 @@ const ALLOWED_TOP_LEVEL = new Set([
 ])
 const ALLOWED_WORKFLOWS = new Set(['ci.yml', 'release.yml', 'publish-open-source.yml'])
 const APPROVED_SAMPLES = new Set(['web/public/samples/alice.epub', 'web/public/samples/zh-sample.epub'])
-const BLOCKED_DIRS = new Set(['.git', '.idea', '.wrangler', 'dist', 'node_modules', '__pycache__'])
-const BLOCKED_SUFFIXES = new Set(['.db', '.dump', '.log', '.pem', '.p12', '.sqlite', '.sqlite3', '.zip'])
+const BLOCKED_DIRS = new Set([
+  '.git', '.idea', '.wrangler', 'dist', 'dist-md3', 'node_modules', '__pycache__',
+  '.reader-private', 'infinitereaderdata', 'bookprogress',
+])
+const BLOCKED_SUFFIXES = new Set([
+  '.db', '.dump', '.log', '.pem', '.p12', '.sqlite', '.sqlite3', '.zip', '.dpapi', '.har', '.key', '.pfx',
+])
 
-let trackedFiles = []
+const includeUntracked = process.argv.includes('--include-untracked')
+let files = []
 try {
-  trackedFiles = execFileSync('git', ['ls-files', '-z'], { cwd: repoRoot, encoding: 'utf8' })
+  const args = ['ls-files', '-z', '--cached']
+  if (includeUntracked) args.push('--others', '--exclude-standard')
+  files = execFileSync('git', args, { cwd: repoRoot, encoding: 'utf8' })
     .split('\0')
     .filter(Boolean)
-} catch {
+} catch (error) {
+  if (includeUntracked) throw error
   // Fallback if git metadata is unavailable.
-  trackedFiles = fs.readdirSync(repoRoot)
+  files = fs.readdirSync(repoRoot)
 }
 
 const problems = []
-for (const rel of trackedFiles) {
+for (const rel of files) {
   const parts = rel.split('/')
   const top = parts[0]
   const base = parts[parts.length - 1].toLowerCase()
@@ -75,8 +84,8 @@ for (const rel of trackedFiles) {
     problems.push(`disallowed top-level path: ${rel}`)
     continue
   }
-  if (parts.some(p => BLOCKED_DIRS.has(p))) {
-    problems.push(`blocked directory segment in tracked path: ${rel}`)
+  if (parts.some(p => BLOCKED_DIRS.has(p.toLowerCase()))) {
+    problems.push(`blocked directory segment: ${rel}`)
   }
   if (base === '.ds_store' || base === '.gitleaksignore') {
     problems.push(`disallowed metadata file: ${rel}`)
@@ -84,8 +93,11 @@ for (const rel of trackedFiles) {
   if ((base.startsWith('.env') && base !== '.env.example') || (base.startsWith('.dev.vars') && rel !== 'worker/.dev.vars.example')) {
     problems.push(`disallowed environment/secret file: ${rel}`)
   }
-  if (BLOCKED_SUFFIXES.has(ext)) {
+  if (BLOCKED_SUFFIXES.has(ext) || /\.(?:db|sqlite3?)-(?:shm|wal|journal)$/.test(base)) {
     problems.push(`blocked binary/artifact suffix: ${rel}`)
+  }
+  if (/^(?:web\/(?:local\/)?)?library\.json$/i.test(rel) || /^web\/[^/]+\.(?:txt|pdf)$/i.test(rel)) {
+    problems.push(`local reader file: ${rel}`)
   }
   if (ext === '.epub' && !APPROVED_SAMPLES.has(rel)) {
     problems.push(`unapproved EPUB file: ${rel}`)
@@ -100,4 +112,4 @@ for (const rel of trackedFiles) {
 }
 
 assert.deepEqual(problems, [], `repository contract violations:\n${problems.join('\n')}`)
-console.log(`PASS PR contract: ${licenseLinks.length} font license links, ${messageEntries.length} i18n entries, ${trackedFiles.length} tracked files verified.`)
+console.log(`PASS PR contract: ${licenseLinks.length} font license links, ${messageEntries.length} i18n entries, ${files.length} ${includeUntracked ? 'candidate' : 'tracked'} files verified.`)

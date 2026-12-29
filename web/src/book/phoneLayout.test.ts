@@ -34,6 +34,22 @@ test('compact iPads share touch reading in both orientations and desktop website
   }
 })
 
+test('reflow applies body size, line spacing and paragraph gaps without changing source offsets', async () => {
+  const text = '金色的落叶'
+  const book: ParsedBook = {
+    meta: { title: 'Test', author: '', language: 'zh' }, toc: [], getImage: async () => null,
+    chapters: [{ index: 0, title: 'Test', href: 't', textLength: text.length * 2 + 1,
+      blocks: [0, text.length + 1].map(start => ({ kind: 'p', text, start, runs: [{ text }] })) }],
+  }
+  const original = await paginate(book)
+  const pag = await paginate(book, { ...DEFAULT_LAYOUT, fontSize: 27, lineHeight: 1.8, paragraphGap: 12 }, undefined, [], original)
+  const [a, b] = pag.pages.flatMap(p => p.lines)
+  assert.equal(a.words[0].size, 27)
+  assert.equal(a.h, 27 * 1.8 * 1.16)
+  assert.equal(b.y, a.y + a.h + 12)
+  assert.equal(b.words[0].s, text.length + 1)
+})
+
 test('single-page pagination has no blank spread padding, loses no source words and preserves passage anchors', async () => {
   const text = '手机上的阅读应当连贯，翻页之后原文不能遗漏。'.repeat(120)
   const book: ParsedBook = { meta: { title: 'Test', author: '', language: 'zh' }, toc: [], getImage: async () => null,

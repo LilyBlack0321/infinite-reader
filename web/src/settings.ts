@@ -87,13 +87,14 @@ export function deskSurface(id: DeskId): DeskSurface {
   return DESK_BY_ID[id]
 }
 
-/** Tinted endpapers, independent of the desk and the EPUB's original cover artwork. */
+/** The lining uses the full swatch. A lighter tint on the leaves keeps
+ * dark print legible. White is the identity tint for the existing ivory stock. */
 export const ENDPAPER_SURFACES = [
-  { id: 'ivory', label: 'Ivory', swatch: '#dedfdc' },
-  { id: 'sand', label: 'Sand', swatch: '#bdbbb5' },
-  { id: 'slate', label: 'Slate', swatch: '#718692' },
-  { id: 'sage', label: 'Sage', swatch: '#96a99f' },
-  { id: 'burgundy', label: 'Burgundy', swatch: '#765863' },
+  { id: 'ivory', label: 'Ivory', swatch: '#dedfdc', pageTint: '#ffffff' },
+  { id: 'sand', label: 'Sand', swatch: '#bdbbb5', pageTint: '#f9ebd6' },
+  { id: 'slate', label: 'Slate', swatch: '#718692', pageTint: '#d1dffa' },
+  { id: 'sage', label: 'Sage', swatch: '#96a99f', pageTint: '#d6ece3' },
+  { id: 'burgundy', label: 'Burgundy', swatch: '#765863', pageTint: '#f8ddef' },
 ] as const
 export type EndpaperId = (typeof ENDPAPER_SURFACES)[number]['id']
 export const DEFAULT_ENDPAPER: EndpaperId = 'ivory'
@@ -120,7 +121,46 @@ export function screenAwakeMinutesOf(value: unknown): ScreenAwakeMinutes {
   return SCREEN_AWAKE_OPTIONS.find((option) => option.id === value)?.id ?? DEFAULT_SCREEN_AWAKE_MINUTES
 }
 
+export type WheelMode = 'zoom' | 'turn' | 'pan'
+export const DEFAULT_WHEEL_MODE: WheelMode = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform) ? 'pan' : 'zoom'
+
+export interface TextLayout {
+  fontSize: number
+  lineHeight: number
+  paragraphGap: number
+}
+export const DESKTOP_TEXT: TextLayout = { fontSize: 22, lineHeight: 1.5, paragraphGap: 0 }
+export const PHONE_TEXT: TextLayout = { fontSize: 20, lineHeight: 1.8, paragraphGap: 0 }
+export function textLimits(phone: boolean) {
+  return {
+    fontSize: { min: phone ? 16 : 14, max: phone ? 28 : 40, step: 1 },
+    lineHeight: { min: 1.2, max: 2.4, step: 0.1 },
+    paragraphGap: { min: 0, max: 32, step: 1 },
+  }
+}
+export function textLayoutOf(value: Partial<TextLayout> | undefined, phone: boolean): TextLayout {
+  const defaults = phone ? PHONE_TEXT : DESKTOP_TEXT
+  const limits = textLimits(phone)
+  const read = (key: keyof TextLayout) => {
+    const n = value?.[key]
+    const { min, max, step } = limits[key]
+    if (typeof n !== 'number' || !Number.isFinite(n)) return defaults[key]
+    return Math.max(min, Math.min(max, Number((Math.round(n / step) * step).toFixed(1))))
+  }
+  return { fontSize: read('fontSize'), lineHeight: read('lineHeight'), paragraphGap: read('paragraphGap') }
+}
+
+export const SYNC_MINUTES = [0, 1, 3, 5, 10, 15] as const
+export type SyncMinutes = typeof SYNC_MINUTES[number]
+
 export interface Prefs {
+  /** Opt in to phone import and WebDAV on this browser only. */
+  legadoEnabled: boolean
+  syncMinutes: SyncMinutes
+  desktopText: TextLayout
+  phoneText: TextLayout
+  wheelMode: WheelMode
+  rememberBookView: boolean
   readerFont: ReaderFontId
   quoteFont: QuoteFontId
   /** camera pitch in radians: 0 = looking straight down, larger = more oblique */
@@ -131,7 +171,7 @@ export interface Prefs {
   tiltHintSeen: boolean
   /** desk surface, using the original persisted IDs */
   desk: DeskId
-  /** inner cover paper, shared by the front and back boards */
+  /** Lining, reading pages and cut edges share one paper selection. */
   endpaper: EndpaperId
   /** inactivity timeout in minutes before releasing screen wake lock while reading (0 = off) */
   screenAwakeMinutes: ScreenAwakeMinutes
@@ -139,7 +179,7 @@ export interface Prefs {
   showSpineDouban: boolean
 }
 
-const KEY = 'infinite-reader:prefs:v1'
+export const PREFS_KEY = 'infinite-reader:prefs:v1'
 export const TILT_DEFAULT = 0.44
 export const TILT_MIN = 0
 export const TILT_MAX = 1.08
@@ -150,6 +190,12 @@ export const TILT_PRESETS = [
 ] as const
 
 const defaults: Prefs = {
+  legadoEnabled: false,
+  syncMinutes: 5,
+  desktopText: DESKTOP_TEXT,
+  phoneText: PHONE_TEXT,
+  wheelMode: DEFAULT_WHEEL_MODE,
+  rememberBookView: false,
   readerFont: DEFAULT_READER_FONT,
   quoteFont: DEFAULT_QUOTE_FONT,
   tilt: TILT_DEFAULT,
@@ -163,11 +209,17 @@ const defaults: Prefs = {
 
 export function loadPrefs(): Prefs {
   try {
-    const raw = localStorage.getItem(KEY)
-    if (!raw) return { ...defaults }
-    const p = JSON.parse(raw) as Partial<Prefs>
+    const raw = localStorage.getItem(PREFS_KEY)
+    const p = (raw ? JSON.parse(raw) : {}) as Partial<Prefs>
+    const legacySize = !p.phoneText && Number(localStorage.getItem('ir:phone-font-size'))
     const tilt = typeof p.tilt === 'number' && isFinite(p.tilt) ? Math.min(TILT_MAX, Math.max(TILT_MIN, p.tilt)) : defaults.tilt
     return {
+      legadoEnabled: p.legadoEnabled === true,
+      syncMinutes: p.syncMinutes !== undefined && SYNC_MINUTES.includes(p.syncMinutes) ? p.syncMinutes : defaults.syncMinutes,
+      desktopText: textLayoutOf(p.desktopText, false),
+      phoneText: textLayoutOf(p.phoneText ?? (legacySize ? { fontSize: legacySize } : undefined), true),
+      wheelMode: p.wheelMode === 'turn' || p.wheelMode === 'zoom' ? p.wheelMode : DEFAULT_WHEEL_MODE,
+      rememberBookView: p.rememberBookView === true,
       readerFont: readerFontIdOf(p.readerFont),
       quoteFont: quoteFontIdOf(p.quoteFont),
       tilt,
@@ -183,9 +235,14 @@ export function loadPrefs(): Prefs {
   }
 }
 
+let saved: ((prefs: Prefs) => void) | undefined
+export function onPrefsSaved(listener: (prefs: Prefs) => void) { saved = listener }
+
 export function savePrefs(patch: Partial<Prefs>) {
   try {
-    localStorage.setItem(KEY, JSON.stringify({ ...loadPrefs(), ...patch }))
+    const prefs = { ...loadPrefs(), ...patch }
+    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs))
+    saved?.(prefs)
   } catch {
     /* private mode / quota: preferences just won't persist */
   }

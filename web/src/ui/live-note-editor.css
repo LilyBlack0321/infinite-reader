@@ -1,4 +1,4 @@
-.note-markdown-live-hint { flex: none; margin-bottom: 8px; color: var(--note-ink); opacity: .6; font: 10px 'Inter Variable', system-ui, sans-serif; }
+.note-markdown-live-hint { flex: none; margin-bottom: 8px; color: var(--note-ink); opacity: .6; font: 10px 'Inter Variable', var(--system-ui), sans-serif; }
 .note-live-editor { flex: 1; min-height: 0; min-width: 0; color: var(--note-text); font-size: var(--note-font, 17px); overflow: auto; scrollbar-width: thin; }
 .note-rich-host { min-height: 100%; display: flex; flex-direction: column; }
 .note-rich-host[hidden] { display: none; }

@@ -24,6 +24,8 @@ interface TextBox {
   y: number
   w: number
   h: number
+  /** Uniform TXT ideographs only. Keeps caret hit testing in source units. */
+  advance?: number
 }
 
 interface NoteBox extends TextBox {
@@ -151,6 +153,17 @@ export class TextLayer {
   setPage(slot: 0 | 1, page: Page | null, force = false) {
     const s = this.slots[slot]
     if (!force && s.page === page) return
+    // Sliding the TXT window only changes the local page number. Keep the
+    // selection and word boxes prepared during the flight on the same face.
+    if (!force && page?.plainText && !page.notes?.length && s.page?.lines === page.lines &&
+        (this.cfg.singlePage || s.page.index % 2 === page.index % 2)) {
+      if (s.page.index !== page.index) {
+        const localIndex = String(page.index)
+        for (const word of s.words) word.el.dataset.p = localIndex
+      }
+      s.page = page
+      return
+    }
     s.page = page
     // remove words
     for (const child of Array.from(s.el.children)) if (child !== s.sel && child !== s.pinsRoot) child.remove()
@@ -169,12 +182,30 @@ export class TextLayer {
       for (let wi = 0; wi < line.words.length; wi++) {
         const w = line.words[wi]
         if (w.s < 0) continue
+        // A full spread can have over a thousand ideographs. Group short,
+        // uniformly spaced runs for selection, keeping the original words
+        // for ink, highlights and offsets. Short runs follow the curved gutter.
+        let last = w, advance: number | undefined
+        let text = w.text
+        if (page.plainText && !w.space && /^[㐀-䶿一-鿿]$/.test(text)) {
+          while (text.length < 5 && wi + 1 < line.words.length) {
+            const char = line.words[wi + 1]
+            const step = char.x - last.x
+            if (char.font !== w.font || char.w !== w.w || char.space || char.s !== last.e ||
+                !/^[㐀-䶿一-鿿]$/.test(char.text) || step <= 0 ||
+                (advance !== undefined && Math.abs(step - advance) > 0.0001)) break
+            advance = step
+            text += char.text
+            last = char
+            wi++
+          }
+        }
         const sp = document.createElement('span')
         const next = line.words[wi + 1]
         sp.className = 'w'
-        sp.textContent = w.inlineImage ? (w.inlineImage.alt || '\uFFFC') + (w.space ? ' ' : '') : w.space ? w.text + ' ' : w.text
+        sp.textContent = w.inlineImage ? (w.inlineImage.alt || '\uFFFC') + (w.space ? ' ' : '') : w.space ? text + ' ' : text
         // Fixed-layout PDF words use their authoritative PDF box width; reflow words include justification gaps.
-        const measured = w.inlineImage ? w.w : measure(w.font, sp.textContent)
+        const measured = advance ? last.x - w.x + last.w : w.inlineImage ? w.w : measure(w.font, sp.textContent)
         const width = w.fixedWidth
           ? Math.max(2, w.w)
           : w.inlineImage
@@ -183,6 +214,7 @@ export class TextLayer {
         sp.style.width = width + 'px'
         if (w.inlineImage) sp.style.overflow = 'hidden'
         sp.style.font = w.font
+        if (advance) sp.style.letterSpacing = (advance - w.w) + 'px'
         sp.style.lineHeight = line.h + 'px'
         sp.style.height = line.h + 'px'
         if (w.fixedWidth) {
@@ -195,11 +227,11 @@ export class TextLayer {
           }
         }
         sp.dataset.s = String(w.s)
-        sp.dataset.e = String(w.e)
+        sp.dataset.e = String(last.e)
         sp.dataset.c = String(page.chapter)
         sp.dataset.p = String(page.index)
         sp.dataset.line = String(line.y)
-        s.words.push({ el: sp, x: o.x + w.x, y: o.y + line.y, w: width, h: line.h })
+        s.words.push({ el: sp, x: o.x + w.x, y: o.y + line.y, w: width, h: line.h, advance })
         frag.appendChild(sp)
         if (w.footnote) {
           const button = document.createElement('button')
@@ -659,7 +691,9 @@ export class TextLayer {
       if (end <= start) continue
       const text = (box.el.textContent ?? '').slice(0, end - start)
       let offset = 0
-      if (box.el.dataset.fixed === '1' && box.w > 0) {
+      if (box.advance) {
+        offset = Math.min(text.length, Math.round(p.x / box.advance))
+      } else if (box.el.dataset.fixed === '1' && box.w > 0) {
         offset = Math.min(text.length, Math.max(0, Math.round((p.x / box.w) * text.length)))
       } else {
         let prefix = '', before = 0
@@ -683,7 +717,7 @@ export class TextLayer {
     const point = slot.project(this.cfg.pageW - this.cfg.marginOuter, last.y + last.h)
     const host = this.root.getBoundingClientRect()
     return { x: host.left + point.x, y: host.top + point.y, chapter: page.chapter, page: page.index,
-      start: Number(last.el.dataset.s), end: Number(last.el.dataset.e) }
+      start: last.advance ? Number(last.el.dataset.e) - 1 : Number(last.el.dataset.s), end: Number(last.el.dataset.e) }
   }
 
   dispose() {

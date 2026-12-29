@@ -4,8 +4,10 @@ import { stripAppBase, withAppBase } from './embed'
 import { isLandingRoute } from './route/entry'
 import { initPwa } from './pwa/register'
 import { t } from './i18n'
+import '@fontsource-variable/noto-sans-sc'
 import './index.css'
 
+if (navigator.platform.startsWith('Win')) document.documentElement.dataset.windows = ''
 const currentPath = stripAppBase(location.pathname)
 const isSharedPodcast = currentPath.startsWith('/s/')
 if (!isSharedPodcast) initPwa()
@@ -18,6 +20,13 @@ function applyReaderShellMeta() {
 // Public share pages and the landing page stay isolated from reader storage and account initialization.
 const landing = !isSharedPodcast && isLandingRoute(currentPath, location.search)
 if (!landing && !isSharedPodcast) applyReaderShellMeta()
+async function readerApp() {
+  if (import.meta.env.VITE_BACKEND === 'local') {
+    const { initDirectory } = await import('./storage/directory')
+    await initDirectory()
+  }
+  return import('./App')
+}
 const render = (Page: React.ComponentType) => createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <Suspense fallback={<div className="entry-loading" role="status"><span>Infinite Reader</span><small>{t('Loading…')}</small></div>}>
@@ -33,8 +42,8 @@ if (isSharedPodcast) {
   void import('./ui/Landing').then(({ default: Page }) => render(Page)).catch(() => {
     history.replaceState(null, '', withAppBase('/shelf'))
     applyReaderShellMeta()
-    render(lazy(() => import('./App')))
+    render(lazy(readerApp))
   })
 } else {
-  render(lazy(() => import('./App')))
+  render(lazy(readerApp))
 }

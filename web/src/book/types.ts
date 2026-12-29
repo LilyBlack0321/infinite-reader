@@ -101,13 +101,34 @@ export interface TocItem {
   sourcePage?: number
 }
 
+/** Centimetres on the 3D shelf. An absent axis follows automatic sizing. */
+export interface BookSize {
+  thickness?: number
+  height?: number
+}
+
+/** Desk coordinates and zoom relative to the fitted desktop spread. */
+export interface DesktopView { x: number; y: number; zoom: number }
+
 export interface BookMeta {
+  desktopView?: DesktopView
+  bookSize?: BookSize
+  /** Last measured count before switching to a custom page height. */
+  defaultPageCount?: number
+  /** Whole TXT estimate until desktop pagination has finished. */
+  estimatedPages?: number
+  /** Original phone identity. Only present on local MD3 snapshots. */
+  md3Url?: string
+  md3Source?: { name: string; author: string }
+  txtEncoding?: string
+  customCover?: boolean
+  phoneCover?: string
   id: string
   title: string
   author: string
   language: string
   addedAt: number
-  format?: BookFormat
+  format?: BookFormat | 'txt'
   /** Physical PDF page count from server/pdf.js, or paginated desktop page count measured locally. */
   pageCount?: number
   pdfProfile?: PdfProfile
@@ -117,6 +138,7 @@ export interface BookMeta {
   defaultView?: ReadingMode
   coverDataUrl?: string
   lastLeaf?: number
+  localPosition?: { leaf: number; chapter: number; start: number; title: boolean; layout?: string }
   lastPercent?: number
   filename?: string
   /** Last reading activity (opened or turned); drives the shelf order. */
@@ -134,6 +156,7 @@ export interface BookMeta {
 }
 
 export interface ParsedBook {
+  md3?: import('../md3/model').WindowedBook
   meta: Omit<BookMeta, 'id' | 'addedAt'>
   chapters: Chapter[]
   toc: TocItem[]

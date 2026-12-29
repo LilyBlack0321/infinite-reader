@@ -6,6 +6,10 @@ import {
   estimateBookPages,
   isCjkBook,
   packBooksIntoShelves,
+  desktopPageHeight,
+  estimateTxtPages,
+  novelThickness,
+  sizePatch,
 } from './bookMetrics.ts'
 
 test('isCjkBook detects language tags and CJK titles', () => {
@@ -47,6 +51,44 @@ test('estimateBookPages prefers exact measured pageCount over chunk and size est
   assert.ok(fromChunksZh.pages > fromChunksEn.pages, 'same char chunks produce more CJK pages than Latin pages')
   assert.ok(fromChunksZh.pages > 400 && fromChunksZh.pages < 520)
   assert.ok(fromChunksEn.pages > 160 && fromChunksEn.pages < 240)
+})
+
+test('TXT never derives the book length from a window-relative leaf', () => {
+  const book = { id: 'test', title: '山间行记', language: 'zh', format: 'txt' as const, chapterCount: 200, size: 600000 }
+  const baseline = estimateBookPages(book)
+  assert.deepEqual(estimateBookPages({ ...book, lastLeaf: 3, lastPercent: 93 }), baseline)
+  assert.deepEqual(estimateBookPages({ ...book, lastLeaf: 45, lastPercent: 8 }), baseline)
+  const estimatedPages = estimateTxtPages([{ title: '一', body: '文'.repeat(920) }, { title: '二', body: '' }])
+  assert.equal(estimatedPages, 6)
+  assert.deepEqual(estimateBookPages({ ...book, estimatedPages }), { pages: 6, exact: false })
+  const measured = computeBookDimensions({ ...book, estimatedPages, pageCount: 2000 })
+  assert.ok(measured.exactPages && measured.width === novelThickness(2000))
+  assert.ok(novelThickness(1500) < measured.width && measured.width < novelThickness(11000))
+  assert.ok(novelThickness(1000000) <= .96)
+})
+
+test('size overrides are independent, bounded, and clearing them restores automatic sizing', () => {
+  const book = { id: 'book', title: 'Test', language: 'en', pageCount: 160 }
+  const auto = computeBookDimensions(book)
+  const custom = computeBookDimensions({ ...book, bookSize: { thickness: 4.2 } })
+  assert.ok(Math.abs(custom.width - .42) < 1e-8)
+  assert.deepEqual({ ...custom, width: auto.width }, auto)
+  assert.equal(computeBookDimensions({ ...book, bookSize: { height: 26 } }).height, 2.6)
+  assert.equal(computeBookDimensions({ ...book, bookSize: { thickness: -1 } }).width, .12)
+  assert.deepEqual(computeBookDimensions({ ...book, bookSize: {} }), auto)
+  assert.equal(desktopPageHeight(920, { height: NaN }), 920)
+  assert.equal(desktopPageHeight(920, { height: 26 }), 1087)
+  const meta = { ...book, author: '', addedAt: 0 }
+  const taller = { ...meta, ...sizePatch(meta, { height: 25 }), pageCount: 130 }
+  const again = { ...taller, ...sizePatch(taller, { height: 24 }), pageCount: 145 }
+  assert.deepEqual(computeBookDimensions({ ...again, ...sizePatch(again, {}) }), auto)
+})
+
+test('resetting a TXT first paginated at custom height restores its original estimate', () => {
+  const book = { id: 'legacy', title: '旧书', language: 'zh', author: '', addedAt: 0, format: 'txt' as const, size: 800000, chapterCount: 56 }
+  const custom = { ...book, ...sizePatch(book, { height: 17 }), pageCount: 1234 }
+  const reset = JSON.parse(JSON.stringify(sizePatch(custom, {})))
+  assert.deepEqual(computeBookDimensions({ ...custom, ...reset }), computeBookDimensions(book))
 })
 
 test('bookThicknessFromPages scales monotonically with strong visual contrast', () => {

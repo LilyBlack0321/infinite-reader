@@ -3,6 +3,7 @@ import * as THREE from 'three'
 export interface PaperUniforms {
   uFront: { value: THREE.Texture | null }
   uBack: { value: THREE.Texture | null }
+  uPageTint: { value: THREE.Color }
   uLightDirV: { value: THREE.Vector3 }
   uShowThrough: { value: number }
   uTransmit: { value: number }
@@ -58,8 +59,9 @@ export function createPaperMaterial(): { material: THREE.MeshStandardMaterial; u
   const uniforms: PaperUniforms = {
     uFront: { value: BLANK_TEXTURE },
     uBack: { value: BLANK_TEXTURE },
+    uPageTint: { value: new THREE.Color() },
     uLightDirV: { value: new THREE.Vector3(0, 0, 1) },
-    uShowThrough: { value: 0.16 },
+    uShowThrough: { value: 0.085 },
     uTransmit: { value: 0.62 },
     uPhone: { value: 0 },
     uShRecv: { value: 0 },
@@ -86,6 +88,7 @@ varying vec2 vPUv;
 vec3 paperTint = vec3(1.0);
 uniform sampler2D uFront;
 uniform sampler2D uBack;
+uniform vec3 uPageTint;
 uniform vec3 uLightDirV;
 uniform float uShowThrough;
 uniform float uTransmit;
@@ -203,11 +206,22 @@ diffuseColor.rgb = paper * ownInk * mix(vec3(1.0), otherInk, uShowThrough);
   float glow = uTransmit * (0.35 + 0.65 * smoothstep(0.0, 0.9, backLit));
   vec3 inkT = mix(vec3(1.0), diffuseColor.rgb / max(vec3(0.001), paperTint), 0.55);
   outgoingLight += paperTint * inkT * warm * (0.82 * extra + glow * backLit * 1.05 + 0.64 * (1.0 - max(x, 0.0)));
+  // Balance the desk lamp on ivory and neutral ink, retaining the colour
+  // of illustrations and the shadow that defines the curved gutter.
+  float low = min(ownInk.r, min(ownInk.g, ownInk.b));
+  float chroma = max(ownInk.r, max(ownInk.g, ownInk.b)) - low;
+  float neutral = 1.0 - smoothstep(0.055, 0.17, chroma);
+  vec3 daylight = mix(vec3(0.70, 0.90, 1.15), vec3(1.51, 1.88, 2.23), smoothstep(0.49, 0.99, low));
+  daylight *= 1.0 - 0.50 * gutter;
+  outgoingLight *= mix(vec3(1.0), daylight, neutral * (1.0 - uPhone));
+  // Tint the light paper under the ink. Leave dark text, coloured
+  // illustrations and annotations alone, including on cached pages.
+  outgoingLight *= mix(vec3(1.0), uPageTint, neutral * smoothstep(0.04, 0.76, low));
   if (uShRecv > 0.5 && uShN > 0.5) outgoingLight *= 1.0 - leafShadow(vWP, inverseTransformDirection(normal, viewMatrix));
 }
 #include <opaque_fragment>`,
       )
   }
-  material.customProgramCacheKey = () => 'paper-leaf-v6'
+  material.customProgramCacheKey = () => 'paper-leaf-v8'
   return { material, uniforms }
 }

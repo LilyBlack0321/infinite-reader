@@ -33,6 +33,28 @@
 .book-info-raw summary { cursor: pointer; padding: 8px 0; }
 .book-info-raw pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--shelf-control-hover); padding: 12px; border-radius: 8px; max-height: 280px; overflow: auto; font-size: 11px; }
 .book-info-file { margin-bottom: 0; }
+.book-size-form { margin-top: 14px; display: grid; gap: 12px; }
+.book-size { padding: 12px 16px; border: 1px solid var(--shelf-line); border-radius: 12px; }
+.book-size-heading, .book-size-body { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.book-size-heading h3 { margin: 0; }
+.book-size button { font-size: 12px; color: var(--muted); padding: 4px 6px; border-radius: 6px; }
+.book-size button:hover:not(:disabled), .book-size button[aria-pressed=true] { color: var(--ink); background: var(--shelf-control-hover); }
+.book-size button:disabled { opacity: .5; }
+.book-size-preview { display: flex; width: 55px; height: 104px; align-items: end; justify-content: center; padding-bottom: 5px; border-bottom: 1px solid var(--shelf-line); }
+.book-size-preview i { border-radius: 3px; box-shadow: 2px 3px 5px #15170f34; transition: width .08s, height .08s;
+  background: linear-gradient(90deg, #10130d66, transparent 32%, #ffffff20 54%, #10130d55),
+    linear-gradient(#34554b 10%, #c1a674 10% 12%, #34554b 12% 84%, #c1a674 84% 86%, #34554b 86% 88%, #c1a674 88% 89%, #34554b 89%); }
+.book-size-body > div:last-child { flex: 1; min-width: 0; }
+.book-size-row { display: grid; grid-template-columns: 5em minmax(0,1fr) 5em auto; gap: 12px; align-items: center; font-size: 13px; padding: 6px 0; }
+.book-size-row input[type=range] { min-width: 0; width: 100%; margin: 0; height: 24px; padding: 0; accent-color: var(--ink); cursor: pointer; }
+.book-size-row output { text-align: right; font-variant-numeric: tabular-nums; }
+.book-size-save { justify-self: end; padding: 8px 18px; border-radius: 8px; font-size: 13px; background: var(--ink); color: var(--shelf-pop); }
+@media(max-width: 520px) {
+  .book-size { padding: 10px; }
+  .book-size-preview { display: none; }
+  .book-size-row { grid-template-columns: auto minmax(0,1fr) auto; gap: 6px; }
+  .book-size-row input[type=range] { grid-row: 2; grid-column: 1/-1; }
+}
 .book-info-douban { margin: 16px 0 18px; padding: 14px 16px; border: 1px solid var(--shelf-line); border-radius: 12px; background: color-mix(in srgb, var(--shelf-control-hover) 55%, transparent); }
 .douban-header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .book-info-douban h3 { margin: 0; }

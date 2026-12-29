@@ -25,7 +25,7 @@
 .note-markdown th { background: color-mix(in srgb, currentColor 7%, transparent); }
 .note-markdown .contains-task-list { list-style: none; }
 .note-markdown input[type='checkbox'] { accent-color: currentColor; margin-right: .4em; }
-.note-markdown-switch { display: flex; flex: none; align-items: center; gap: 4px; margin-bottom: 8px; font: 11px 'Inter Variable', system-ui, sans-serif; }
+.note-markdown-switch { display: flex; flex: none; align-items: center; gap: 4px; margin-bottom: 8px; font: 11px 'Inter Variable', var(--system-ui), sans-serif; }
 .note-markdown-switch span { margin-left: auto; opacity: .6; font-size: 10px; }
 .note-markdown-switch button { padding: 4px 9px; border-radius: 5px; color: inherit; }
 .note-markdown-switch button[aria-pressed='true'] { background: #62584b16; }

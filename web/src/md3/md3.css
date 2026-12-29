@@ -1,0 +1,66 @@
+.md3-tools { display:flex; flex-wrap:wrap; gap:8px; align-items:center; pointer-events:auto }
+.md3-tools.reading { position:fixed; top:16px; right:16px; z-index:34; justify-content:flex-end; max-width:calc(100vw - 88px) }
+.app[data-phone-reading]:has(.phone-controls[data-open="true"]) .md3-tools.reading {
+  top:calc(72px + env(safe-area-inset-top, 0px));
+}
+.md3-tools button {
+  display:flex; align-items:center; gap:7px; padding:8px 14px; font-size:13px; font-weight:500;
+  border-radius:99px; color:var(--ink); background:var(--shelf-capsule,var(--panel)); border:1px solid var(--shelf-line,var(--hair));
+  backdrop-filter:blur(12px); transition:filter .18s;
+}
+.md3-tools i { height:7px; width:7px; background:#cd9957; border-radius:50% }
+.md3-tools i[data-on="true"] { background:#57ab8c }
+.md3-tools button.md3-import { background:var(--ink); color:var(--shelf-pop) }
+.md3-tools button:hover { filter:brightness(1.14) }
+.md3-dialog {
+  --green:#285746; --rule:#dcded4; color:#222e28; background:#faf9f3;
+  width:min(510px,calc(100% - 26px)); max-height:88dvh; margin:auto; padding:0; border:0; border-radius:20px;
+  font:14px/1.55 'Inter Variable',var(--system-ui),sans-serif; box-shadow:0 25px 85px #130e0866; overflow:auto;
+}
+.md3-dialog::backdrop { background:#15180fb0; backdrop-filter:blur(6px) }
+.md3-inner { padding:22px 26px; overflow-wrap:anywhere }
+.md3-dialog header,.md3-line { display:flex; align-items:center; justify-content:space-between; gap:10px }
+.md3-dialog h2 {
+  margin:3px 0 0; font-family:Georgia,'Songti SC',serif; font-size:28px; font-weight:600;
+  line-height:1.35; font-variant-numeric:lining-nums; letter-spacing:.02em;
+}
+.md3-dialog small { display:block; font-size:12px; font-weight:450; color:#62736b }
+.md3-dialog header small { font-size:10px; letter-spacing:.15em; color:var(--green); font-weight:650 }
+.md3-dialog p { margin:0; color:#526059; font-size:13px; line-height:1.8 }
+.md3-dialog nav { display:flex; border-bottom:1px solid var(--rule); margin:18px 0; gap:22px }
+.md3-dialog button { flex:none; max-width:100%; white-space:normal; color:var(--green); background:#e8eee6; padding:9px 14px; border-radius:9px; font-size:13px; font-weight:550 }
+.md3-dialog button:hover:not(:disabled) { filter:brightness(.94) }
+.md3-dialog button.primary { background:var(--green); color:white }
+.md3-dialog button.close { display:grid; padding:8px; border-radius:50% }
+.md3-dialog nav button { padding:6px 0 10px; border-radius:0; border-bottom:2px solid transparent; background:none; color:#63756b }
+.md3-dialog nav button[aria-pressed=true] { border-color:var(--green); color:var(--green); font-weight:700 }
+.md3-dialog .text,.md3-dialog .history { color:#526059; background:none; font-size:12px; padding:6px 0; display:block }
+.md3-stack { display:flex; flex-direction:column; gap:11px }
+.md3-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px }
+.md3-match label { min-width:0 }
+.md3-match input,.md3-match select { padding:8px }
+.md3-dialog input,.md3-dialog select { font:inherit; width:100%; min-width:0; color:#24342c; background:#fff; border:1px solid #cdd4cb; border-radius:9px; padding:10px 12px }
+.md3-dialog :focus-visible { outline:2px solid #577d68; outline-offset:2px }
+.md3-dialog label { display:grid; gap:5px; font-size:13px; color:#4e6058 }
+.md3-dialog .md3-check { display:flex; align-items:center; gap:8px; cursor:pointer }
+.md3-check input[type=checkbox] { width:15px; height:15px; padding:0; margin:0; flex:none; accent-color:var(--green) }
+.md3-dialog strong { font-size:15px; font-weight:600 }
+.md3-list { max-height:38dvh; overflow-y:auto }
+.md3-list .md3-line { padding:12px 4px; border-top:1px solid var(--rule) }
+.md3-card { padding:11px 14px; border:1px solid var(--rule); border-radius:12px; background:#f2f2e9 }
+.md3-card strong { display:block; margin:3px 0 }
+.md3-card p { user-select:text; -webkit-user-select:text; color:#444d45; white-space:pre-wrap }
+.md3-line.actions { justify-content:flex-start; flex-wrap:wrap; position:sticky; bottom:0; background:#faf9f3; padding-block:10px; box-shadow:0 10px #faf9f3; z-index:1 }
+.md3-dialog .warn { color:#a13921 }
+.md3-dialog summary { cursor:pointer; font-size:13px }
+.md3-dialog progress { margin-top:8px; width:100%; accent-color:var(--green) }
+@media(max-width:540px) {
+  .md3-inner { padding:20px }
+  .md3-tools { gap:4px }
+  .md3-tools button { padding:7px 9px; font-size:12px }
+  .md3-dialog nav { gap:14px }
+  .md3-dialog nav button { flex:1 1 auto; min-width:0 }
+  .md3-line { flex-wrap:wrap }
+  .md3-line > input { flex:1 1 180px }
+  .md3-pair { grid-template-columns:minmax(0,1fr) }
+}

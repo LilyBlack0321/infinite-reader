@@ -1,0 +1,34 @@
+.type-options, .wheel-options { padding: 8px 6px 0; }
+.type-heading, .wheel-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.type-heading h2, .wheel-row h2 { margin: 0; }
+.type-heading button { padding: 5px 0 5px 10px; font-size: 11px; color: var(--accent); }
+.type-row {
+  display: grid; grid-template-columns: minmax(52px, 1fr) 36px 30px minmax(52px, 2fr) 30px;
+  align-items: center; gap: 6px; min-height: 36px; font-size: 13px;
+}
+.type-row output { font-size: 12px; color: var(--accent); text-align: right; font-variant-numeric: tabular-nums; }
+.type-row input { margin: 0; cursor: pointer; min-width: 0; width: 100%; height: 28px; accent-color: var(--accent); }
+.type-row button {
+  display: grid; place-items: center; height: 28px; border-radius: 8px;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+}
+.type-row button:hover:not(:disabled) { background: color-mix(in srgb, currentColor 14%, transparent); }
+.wheel-row [role="group"] {
+  display: flex; padding: 3px; border-radius: 10px; border: 1px solid var(--hair);
+  background: rgba(160, 155, 135, .12);
+}
+.wheel-row button { min-width: 68px; padding: 7px 10px; color: var(--muted); font-size: 12px; border-radius: 7px; }
+.wheel-row button[aria-pressed="true"] {
+  color: var(--ink); font-weight: 550; background: color-mix(in srgb, var(--accent) 22%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.type-options p, .wheel-options p { font-size: 11px; line-height: 1.5; margin: 7px 0 0; color: var(--muted); }
+.remember-book-view {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  width: 100%; margin-top: 10px; padding: 6px 0; color: var(--ink); font-size: 13px; text-align: left;
+  --shelf-line: var(--hair); --shelf-control-hover: color-mix(in srgb, currentColor 12%, transparent);
+}
+.remember-book-view + p { margin-top: 0; }
+.phone-settings .type-row { min-height: 46px; grid-template-columns: 1fr 32px 38px minmax(40px, 1.5fr) 38px; gap: 4px; }
+.phone-settings .type-row button { height: 40px; }
+.phone-settings .type-heading button { padding: 10px; }

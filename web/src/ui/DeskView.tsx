@@ -5,6 +5,8 @@ import { FootnotePopover, type OpenFootnote } from './FootnotePopover'
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { ReaderScene } from '../engine/scene'
 import { useReader } from '../store/useReader'
+import { novelEdgeTarget, phonePoint, windowTurn } from '../md3/model'
+import { moved, useSync } from '../md3/sync'
 import { AtlasDialog, type AtlasSelection } from './AtlasDialog'
 import { ImagePreviewDialog } from './ImagePreviewDialog'
 import { getStorageMode } from '../storage/mode'
@@ -72,11 +74,62 @@ export function DeskView({ recentTextMaps, excludedPlaceIds, atlasDockRef, onPla
       scene.clearSelection()
       setImageOverlay({ kind: 'preview', bookId: current.meta.id, book: current.parsed, path, map, scene, canRecognize: st().session.status === 'user' && getStorageMode() === 'api' && Boolean(current.meta.status) })
     }
-    const scene = new ReaderScene(el, {
+    const scene: ReaderScene = new ReaderScene(el, {
+      novelEdge(dir, fraction) {
+        const { current, loading } = st()
+        const md3 = current?.parsed.md3
+        if (loading || !md3 || !scene.pagination) return
+        const pag = scene.pagination
+        const adjacent = pag.pages[2 * scene.turnedLeaves + (dir < 0 ? -2 : 1)]
+        const nearest = adjacent && !adjacent.special ? adjacent : {
+          chapter: dir < 0 ? md3.first : Math.min(md3.last + 1, md3.novel.parts.length - 1),
+          start: 0, end: 0,
+        }
+        const exact = adjacent && !adjacent.special
+          ? pag.novelIndex?.target(dir, fraction, adjacent.chapter, adjacent.index - pag.chapterFirstPage[adjacent.chapter])
+          : pag.novelIndex?.target(dir, fraction, dir < 0 ? md3.first : md3.last + 1, dir < 0 ? -1 : 0)
+        const { chapter, start, percent } = exact ?? novelEdgeTarget(md3.novel, dir, fraction, nearest)
+        const part = md3.novel.parts[chapter]
+        const offset = Math.max(0, start - part.title.length - 1)
+        const excerpt = (part.body.slice(offset, offset + 150).trim() || part.body.slice(-80).trim()).replace(/\s+/g, ' ')
+        // Only use a global folio that has already been resolved. Hovering
+        // must never start pagination or load another chapter window.
+        const page = !exact && chapter >= md3.first && chapter <= md3.last
+          ? pag.pages[pag.pageForOffset(chapter, start)] : undefined
+        const folio = exact?.folio ?? page?.label.match(/^(\d+) · /)?.[1]
+        return {
+          label: [percent + '%', folio && t('第 {0} 页', folio), part.title].filter(Boolean).join(' · '),
+          excerpt: (offset > 0 && excerpt ? '…' : '') + excerpt,
+          seek: () => { void st().seekMd3({ chapter, start, localPage: exact?.localPage, edgeDirection: dir, remember: true }) },
+        }
+      },
+      onNovelEnd(dir) {
+        const parts = st().current?.parsed.md3?.novel.parts
+        if (!parts) return
+        const chapter = dir > 0 ? parts.length - 1 : 0
+        const part = parts[chapter]
+        st().seekMd3({ chapter, start: dir > 0 && part.body ? part.title.length + 1 + part.body.length : 0, remember: true })
+      },
+      onChapterBoundary(dir) {
+        const { current, loading, seekMd3 } = st()
+        const md3 = current?.parsed.md3
+        if (!md3 || !scene.pagination) return false
+        if (loading) return true
+        const { pages, chapterFirstPage } = scene.pagination
+        const last = pages.length - (pages.at(-1)?.special === 'blank' ? 2 : 1)
+        const join = windowTurn(md3, chapterFirstPage[md3.first], last, scene.turnedLeaves, scene.phone, dir)
+        if (!join) {
+          st().readAheadMd3(dir)
+          return false
+        }
+        seekMd3({ chapter: join.chapter, start: 0, remember: true, join })
+        return true
+      },
       onReaderTap() {
         st().finishNoteEditing(false)
         st().setPopover(null)
-        useReader.setState({ phoneControls: !st().phoneControls })
+        if (st().immersive) st().setImmersive(false)
+        else useReader.setState({ phoneControls: !st().phoneControls })
       },
       onViewportChange() {
         resizePending = true
@@ -91,6 +144,7 @@ export function DeskView({ recentTextMaps, excludedPlaceIds, atlasDockRef, onPla
       onTextPlaceClick(place) {
         st().finishNoteEditing(false)
         st().setPopover(null)
+        if (st().immersive) st().setImmersive(false)
         localDockRef.current?.focusTextPlace(place)
       },
       onFootnoteClick(note, anchor) {
@@ -120,6 +174,14 @@ export function DeskView({ recentTextMaps, excludedPlaceIds, atlasDockRef, onPla
       },
       onTurned(turned, open) {
         const s = st()
+        const md3 = s.current?.parsed.md3
+        if (md3 && s.current && open && !s.loading && s.turned !== turned) {
+          const id = s.current.meta.id
+          const pages = scene.pagination?.pages
+          const page = [scene.visiblePages.left, scene.visiblePages.right].map(i => pages?.[i])
+            .find(p => p && !p.special && !p.blank && p.lines.some(line => line.words.some(w => w.s >= 0)))
+          if (page) moved(id, phonePoint(md3.novel, page.chapter, page.start, useSync.getState().books[id].record.mode))
+        }
         useReader.setState({ turned, open })
         if (s.current) void st().saveReadingProgress()
       },

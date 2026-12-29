@@ -6,6 +6,8 @@ import { canImportBook, useReader } from '../store/useReader'
 import { Icon } from './icons'
 import { shouldShowDoubanSpineSeal, type DoubanSummary } from '../../../shared/douban'
 import { ShelfControls } from './ShelfControls'
+import { Md3Controls } from '../md3/Controls'
+import { useLegadoSession } from '../md3/client'
 import { BookInfoDialog } from './BookInfoDialog'
 import { DoubanCompactPill, DoubanCoverSeal } from './DoubanBadge'
 import { READING_STATS_MIN_BADGE_SECONDS } from '../../../shared/readingStats'
@@ -287,8 +289,8 @@ function ShelfBook({ title, author, cover, percent, douban, spacious, cloudBook,
   )
 }
 
-function DeleteBookDialog({ title, busy, error, onCancel, onConfirm }: {
-  title: string; busy: boolean; error: string | null; onCancel: () => void; onConfirm: () => void
+function DeleteBookDialog({ title, md3, busy, error, onCancel, onConfirm }: {
+  title: string; md3?: boolean; busy: boolean; error: string | null; onCancel: () => void; onConfirm: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const cancel = useRef<HTMLButtonElement>(null)
@@ -303,7 +305,9 @@ function DeleteBookDialog({ title, busy, error, onCancel, onConfirm }: {
       onCancel={(e) => { e.preventDefault(); if (!busy) onCancel() }}>
       <h2 id="shelf-delete-title">{t("Delete book?")}</h2>
       <p className="shelf-delete-name">{title}</p>
-      <p id="shelf-delete-description">{t("The EPUB, highlights, inline notes, AI conversations and search data for this book will be permanently deleted. This cannot be undone.")}</p>
+      <p id="shelf-delete-description">{md3 ? t('本机副本、批注和待上传进度会被永久删除。手机原书和云端进度会保留。') :
+        import.meta.env.VITE_BACKEND === 'local' ? t('删除本机副本、批注和阅读进度。原始文件会保留。') :
+          t("The EPUB, highlights, inline notes, AI conversations and search data for this book will be permanently deleted. This cannot be undone.")}</p>
       {error && <p className="shelf-delete-error" role="alert">{t(error)}</p>}
       <div className="shelf-delete-actions">
         <button ref={cancel} type="button" className="shelf-delete-cancel" disabled={busy} onClick={onCancel}>{t("Cancel")}</button>
@@ -318,6 +322,7 @@ function DeleteBookDialog({ title, busy, error, onCancel, onConfirm }: {
  * Adding an EPUB still opens sign-in unless this session may import.
  */
 export function Shelf({ onOpenCosts }: { onOpenCosts?: () => void }) {
+  const legado = useLegadoSession()
   const {
     library,
     current,
@@ -463,7 +468,8 @@ export function Shelf({ onOpenCosts }: { onOpenCosts?: () => void }) {
               </button>
             )}
           </div>
-          {!canAdd && <p className="note">{t("Sign in to add a book.")}</p>}
+          {import.meta.env.VITE_BACKEND === 'local' ? legado && <Md3Controls /> :
+            !canAdd && <p className="note">{t("Sign in to add a book.")}</p>}
           {isCloud && (
             <div className="shelf-offline-bar">
               {!online && (
@@ -582,7 +588,7 @@ export function Shelf({ onOpenCosts }: { onOpenCosts?: () => void }) {
           </div>}
         </div>
       </div>
-      {deleteTarget && <DeleteBookDialog title={deleteTarget.title} busy={deleting} error={deleteError}
+      {deleteTarget && <DeleteBookDialog title={deleteTarget.title} md3={!!legado && deleteTarget.id.startsWith('bk_md3_')} busy={deleting} error={deleteError}
         onCancel={() => setDeleteTarget(null)} onConfirm={() => void confirmDelete()} />}
       {infoTarget && infoBook && <BookInfoDialog key={`${owner}:${infoBook.id}`} book={infoBook} anchor={infoTarget.anchor}
         cloud={session.status === 'user' && getStorageMode() === 'api'} onClose={() => setInfoTarget(null)} />}

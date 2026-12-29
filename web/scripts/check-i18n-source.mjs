@@ -9,10 +9,15 @@ const files = dir => fs.readdirSync(dir).flatMap(name => {
   const file = path.join(dir, name)
   return fs.statSync(file).isDirectory() ? files(file) : /\.tsx?$/.test(file) && !file.includes('.test.') ? [file] : []
 })
-const invariant = new Set(['Infinite', 'Infinite Reader', 'INFINITE READER', 'INFINITE ATLAS', 'Esc', 'T', 'MB', 'you@example.com', '000000'])
+const invariant = new Set([
+  'Infinite', 'Infinite Reader', 'INFINITE READER', 'INFINITE ATLAS', 'Esc', 'T', 'MB', 'cm', 'HTTP', '.json',
+  'Aa', 'P', 'x', 'you@example.com', '000000', 'https://book.douban.com/subject/1007305/',
+])
 let translatedCalls = 0, chapterMessages = 0
 const problems = []
-for (const file of files(path.join(root, 'src')).filter(file => !file.includes('/i18n/'))) {
+for (const file of files(path.join(root, 'src'))) {
+  const relative = path.relative(root, file).split(path.sep).join('/')
+  if (relative.startsWith('src/i18n/')) continue
   const source = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true)
   const report = (node, text) => problems.push(`${path.relative(root, file)}:${source.getLineAndCharacterOfPosition(node.pos).line + 1}: ${text}`)
   const walk = node => {
@@ -22,7 +27,7 @@ for (const file of files(path.join(root, 'src')).filter(file => !file.includes('
     }
     // Chapter copy is passed to t(chapter.label/title/text), so literal-call checks
     // alone cannot catch a missing catalog entry in this data-driven UI.
-    if (path.relative(root, file) === 'src/ui/landingStory.ts' && ts.isPropertyAssignment(node) &&
+    if (relative === 'src/ui/landingStory.ts' && ts.isPropertyAssignment(node) &&
       ['label', 'title', 'text'].includes(node.name.getText(source)) && ts.isStringLiteral(node.initializer)) {
       chapterMessages++
       if (!Object.hasOwn(catalog, node.initializer.text)) report(node, 'missing chapter catalog key ' + node.initializer.text)
