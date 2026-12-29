@@ -42,7 +42,7 @@ export function AskPanel() {
 }
 
 function BookChat({ current }: { current: CurrentBook }) {
-  const { ask, openAsk, closeAsk, returnToShelf, scene, session, billing, openBilling, refreshBilling, showLogin, loading, setShowLogin, phoneControls } = useReader()
+  const { ask, openAsk, closeAsk, returnToShelf, scene, session, billing, openBilling, refreshBilling, showLogin, loading, setShowLogin, phoneControls, immersive } = useReader()
   const isUploadedBook = Boolean(current.meta.status)
   const canAsk = session.status === 'user' && getStorageMode() === 'api' && isUploadedBook
   const handoverAsk = canAsk && isDshAskHandoverEnabled()
@@ -291,7 +291,7 @@ function BookChat({ current }: { current: CurrentBook }) {
     scene.revealLocator(target)
   }, [scene, current.parsed.chapters, collapse])
   const questions = passage ? PASSAGE_QUESTIONS : BOOK_QUESTIONS
-  if (showLogin || loading) return null
+  if (showLogin || loading || (immersive && !ask)) return null
 
   return (
     <div className="reading-agent" data-ui data-reader-controls={phoneControls} onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}

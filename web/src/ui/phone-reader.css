@@ -41,18 +41,15 @@
 .phone-bottom { bottom: 0; padding: 4px max(16px, env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); border-top: 1px solid #354b3414; transform: translateY(8px); }
 .phone-progress { display: flex; align-items: center; gap: 8px; }
 .phone-progress input { min-width: 0; width: 100%; height: 32px; accent-color: #516d59; }
-.phone-bottom nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.phone-bottom nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .phone-bottom nav button { display: flex; flex-direction: column; gap: 7px; align-items: center; justify-content: center; min-height: 62px; font-size: 11px; }
 .phone-type-icon { height: 24px; font: 24px/1 Georgia, serif; }
-.phone-settings { padding: 8px 6px 20px; max-height: 60dvh; overflow-y: auto; overscroll-behavior: contain; }
+.phone-settings { padding: 8px 6px 20px; max-height: min(60dvh, calc(100dvh - 200px - env(safe-area-inset-top) - env(safe-area-inset-bottom))); overflow-y: auto; overscroll-behavior: contain; }
 .phone-settings header { display: flex; align-items: center; justify-content: space-between; font-size: 14px; }
 .phone-settings .appearance-section h2 { color: #738077; }
 .phone-settings .awake-group { background: #29362f0a; }
 .phone-settings .awake-group button { min-height: 38px; }
 .phone-settings .awake-group button.on { background: #516d591f; color: #29362f; box-shadow: inset 0 0 0 1px #516d5940; }
-.phone-type-size { display: flex; align-items: center; gap: 16px; font-size: 13px; margin: 8px 0 14px; }
-.phone-type-size > span { flex: 1; }
-.phone-type-size button { min-width: 44px; min-height: 44px; border: 1px solid #354b3420; border-radius: 8px; font-size: 18px; }
 .app[data-phone-reading] .drawer {
   top: env(safe-area-inset-top); bottom: env(safe-area-inset-bottom); max-width: 100%; z-index: 40;
   --muted: #59695e;

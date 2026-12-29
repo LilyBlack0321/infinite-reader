@@ -51,6 +51,7 @@ export default function ReaderWorkspace() {
   const panel = useReader(s => s.panel)
   const session = useReader(s => s.session)
   const current = useReader(s => s.current)
+  const immersive = useReader(s => s.immersive)
   const loading = useReader(s => s.loading)
   const showLogin = useReader(s => s.showLogin)
   const screenAwakeMinutes = useReader(s => s.screenAwakeMinutes)
@@ -354,7 +355,7 @@ export default function ReaderWorkspace() {
     <DeskView excludedPlaceIds={excludedPlaceIds} recentTextMaps={savedTextMap?.owner === owner ? savedTextMap.results : undefined}
       atlasDockRef={atlasDock} canvasHandlersRef={canvasHandlersRef} onPlaceDeleted={placeDeleted} />
     <PdfScanNotice />
-    <PhoneBookmark />
+    {!immersive && <PhoneBookmark />}
     <Toolbar />
     {panel === 'library' && <LibraryDrawer />}
     {panel === 'toc' && <TocDrawer />}
@@ -424,6 +425,7 @@ export default function ReaderWorkspace() {
           const currentList = previous?.owner === owner ? previous.results : []
           return { owner, results: [...currentList.filter(r => (r.cacheId ?? r.map?.id) !== id), stored] }
         })
+        if (present && immersive) useReader.getState().setImmersive(false)
         return present && !!atlasDock.current?.presentTextResult(stored)
       }} onClose={() => setTextMap(null)} />}
     <NoteEditor />
