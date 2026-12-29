@@ -2,7 +2,10 @@ import { useEffect, useState } from 'react'
 import { needsOcrProfile } from '../../../shared/pdfProfile.ts'
 import { t } from '../i18n'
 import { useReader } from '../store/useReader'
+import { PageColorOptions } from './PageColorOptions'
 import { FontOptions } from './FontOptions'
+import { ImmersiveControl } from './ImmersiveControl'
+import { TypesettingOptions } from './ReadingOptions'
 import { ScreenAwakeOptions } from './ScreenAwakeOptions'
 import { Icon } from './icons'
 import './phone-reader.css'
@@ -12,7 +15,6 @@ export function PhoneToolbar() {
   const { current, scene, turned, leafCount, phoneControls: expanded, loading, showLogin, panel, setPanel, openAsk, returnToShelf, openPdfOcr, bookmark, placeBookmarkHere, removeBookmark } = useReader()
   const [settings, setSettings] = useState(false)
   const [progress, setProgress] = useState<number | null>(null)
-  const [fontSize, setFontSize] = useState(() => scene?.phoneFontSize ?? 20)
   const [, updateFolios] = useState(0)
   const ready = scene?.pagination?.foliosReady
   useEffect(() => {
@@ -32,6 +34,7 @@ export function PhoneToolbar() {
     <div className="phone-top" inert={!expanded} aria-hidden={!expanded}>
       <button className="ib" aria-label={t('Back')} onClick={returnToShelf}><Icon.left /></button>
       <div><strong>{current.meta.title}</strong><span>{current.meta.author}</span></div>
+      <ImmersiveControl />
       <button className="ib" aria-label={t('Hide reading controls')} onClick={close}><Icon.close /></button>
     </div>
     <div className="phone-bottom" inert={!expanded} aria-hidden={!expanded} onKeyDown={e => {
@@ -59,9 +62,9 @@ export function PhoneToolbar() {
             </div>
           )
         })()}
-        <div className="phone-type-size"><span>{t('Text size')}</span><button disabled={fontSize <= 16} aria-label={t('Smaller text')} onClick={() => { setFontSize(fontSize - 1); scene.setPhoneFontSize(fontSize - 1) }}>A−</button>
-          <output>{fontSize}</output><button disabled={fontSize >= 28} aria-label={t('Larger text')} onClick={() => { setFontSize(fontSize + 1); scene.setPhoneFontSize(fontSize + 1) }}>A+</button></div>
+        <TypesettingOptions scene={scene} />
         <ScreenAwakeOptions />
+        <PageColorOptions />
         <FontOptions />
       </section>}
       <div className="phone-progress">

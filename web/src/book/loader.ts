@@ -34,10 +34,10 @@ export async function ensureFonts() {
 export async function warmTxtPreview(sample: string, signal: AbortSignal) {
   // A quick confirmation may have already closed the preview while the
   // loader was being imported. Share those pending font requests with open.
-  const { readerFont } = loadPrefs()
+  const { readerFont, desktopText } = loadPrefs()
   await Promise.all([ensureFonts(), ensureReaderFont(readerFont, sample, { allowOfflineFallback: true })])
   if (signal.aborted || typeof requestIdleCallback !== 'function') return
-  const config = { ...DEFAULT_LAYOUT, family: readerFontFamily(readerFont) }
+  const config = { ...DEFAULT_LAYOUT, ...desktopText, family: readerFontFamily(readerFont) }
   const font = fontString(config, config.fontSize, {})
   const chars = new Set(sample)
   const it = chars.values()
@@ -172,7 +172,7 @@ async function preparePdfBook(
 
 export async function prepareBook(
   data: Blob | ArrayBuffer,
-  cfg: LayoutConfig = DEFAULT_LAYOUT,
+  cfg: LayoutConfig = { ...DEFAULT_LAYOUT, ...loadPrefs().desktopText },
   onProgress?: (p: number, label: string) => void,
   opts: PrepareBookOptions = {},
 ): Promise<Prepared> {

@@ -1,0 +1,38 @@
+name: Feature request / 功能建议
+description: Suggest an improvement or new reading experience for Infinite Reader.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For open-ended architecture ideas or large integrations, feel free to start a [Discussion](https://github.com/dracohu2025-cloud/infinite-reader/discussions) first!
+        如果是较大的架构设想或外部生态集成，欢迎先在 [Discussions](https://github.com/dracohu2025-cloud/infinite-reader/discussions) 交流方案。
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve? / 想解决什么问题？
+      description: Describe the reading workflow or pain point.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution / 期望方案
+      description: Describe the ideal behavior or UI/UX you have in mind.
+    validations:
+      required: true
+  - type: dropdown
+    id: scope
+    attributes:
+      label: Likely scope / 预计影响范围
+      options:
+        - Frontend only (works in local mode too)
+        - Frontend + Worker API
+        - DSH Plugin
+        - Documentation / Tooling
+        - Not sure yet
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives or references / 参考方案或补充说明
+      description: Optional screenshots, links, or prior art.

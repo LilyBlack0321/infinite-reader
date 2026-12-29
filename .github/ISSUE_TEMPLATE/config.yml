@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Discussions / 社区讨论与想法交流
+    url: https://github.com/dracohu2025-cloud/infinite-reader/discussions
+    about: Ask questions, share reading setups, or discuss larger architectural proposals before opening a PR.
+  - name: Security Vulnerability / 安全漏洞报告
+    url: https://github.com/dracohu2025-cloud/infinite-reader/security/advisories/new
+    about: Please report security issues privately rather than opening a public issue.

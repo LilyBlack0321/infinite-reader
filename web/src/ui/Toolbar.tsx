@@ -4,6 +4,8 @@ import { BOOKMARK_DESIGNS } from '../book/bookmark'
 import { TILT_MAX, TILT_MIN, TILT_PRESETS } from '../settings'
 import { useReader } from '../store/useReader'
 import { FullscreenControl } from './FullscreenControl'
+import { canPageFrom } from '../engine/readerKeyboard'
+import { ImmersiveControl, ImmersiveExit } from './ImmersiveControl'
 import { AppearanceControl } from './AppearanceControl'
 import { PdfControls } from './PdfControls'
 import { Icon } from './icons'
@@ -74,9 +76,31 @@ function TiltControl({ openMenu, onOpenChange }: { openMenu: boolean; onOpenChan
   )
 }
 
+function useImmersiveKeys() {
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.repeat || e.isComposing || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return
+      const toggle = e.key === 'i' || e.key === 'I'
+      if (!toggle && e.key !== 'Escape') return
+      const s = useReader.getState()
+      if (!s.current || s.loading || s.showLogin || s.editingNote || s.ask ||
+        document.querySelector('dialog[open], .excalidraw-card-editor, .canvas-peek-bar, .canvas-command-pop, .canvas-mobile-sheet')) return
+      if (!toggle && !s.immersive) return
+      if (!canPageFrom(e.target, e.key) && !(e.target instanceof Element && e.target.closest('.immersive-exit'))) return
+      e.preventDefault()
+      s.setImmersive(!s.immersive)
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [])
+}
+
 export function Toolbar() {
   const current = useReader(s => s.current)
   const phone = useReader(s => s.scene?.phone)
+  const immersive = useReader(s => s.immersive)
+  useImmersiveKeys()
+  if (current && immersive) return <ImmersiveExit phone={!!phone} />
   if (phone) return current ? <PhoneToolbar key={current.meta.id} /> : null
   return current ? <ReadingToolbar key={current.meta.id} /> : null
 }
@@ -301,6 +325,7 @@ function ReadingToolbar() {
         <Icon.plus />
       </button>
       <FullscreenControl />
+      <ImmersiveControl />
       <button className="ib fit-book" title={t("Fit book to screen (0)")} aria-label={t("Fit book to screen (0)")} disabled={!hasBook} onClick={() => scene?.resetView()}>
         <Icon.frameBook />
       </button>

@@ -23,6 +23,8 @@ export interface LayoutConfig {
   marginOuter: number
   fontSize: number
   lineHeight: number
+  /** Extra space in layout pixels after regular body paragraphs. */
+  paragraphGap?: number
   family: string
   /** Absent means source quotations inherit the body font. */
   quoteFamily?: string
@@ -1173,6 +1175,9 @@ export async function paginate(
       const cjk = cjkRatio(b.text) >= 0.2
       const st = styleFor(b.kind, b, cfg, prevKind, firstInChapter, cjk)
       const isQuote = isSourceQuote(b)
+      if (b.kind === 'p' && !b.chapterHeading && !b.literary && !isQuote && st.size === cfg.fontSize) {
+        st.after += cfg.paragraphGap ?? 0
+      }
       // Some EPUBs wrap each quoted sentence in a separate blockquote. Avoid
       // stacking the full trailing and leading margins between those blocks.
       if (isQuote && b.literary?.role !== 'attribution') {

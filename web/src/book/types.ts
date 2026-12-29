@@ -101,6 +101,9 @@ export interface TocItem {
   sourcePage?: number
 }
 
+/** Desk coordinates and zoom relative to the fitted desktop spread. */
+export interface DesktopView { x: number; y: number; zoom: number }
+
 export interface BookMeta {
   /** Whole TXT estimate until desktop pagination has finished. */
   estimatedPages?: number

@@ -45,6 +45,24 @@ test('encoded chapter paths, image-only chapters, and legacy offsets remain navi
   assert.equal(citationLocator({ ...source, chapterHref: null, chapterIndex: 9 }, chapters), null)
 })
 
+test('when chapterHref is missing and image-only chapters shifted server chapterIndex, snippet matching locates the true chapter', () => {
+  const chapters = [
+    chapter('OEBPS/cover.xhtml', ''),
+    { ...chapter('OEBPS/ch2.xhtml', '周一傍晚，七艘驱逐舰排成一列，跟在企业号后面进入了珍珠港。'), title: '第二章' },
+    { ...chapter('OEBPS/ch3.xhtml', '日本取得这些成就在很大程度上要归功于山本五十六，他申请担任霞浦航空队总教官。'), title: '第三章' },
+  ]
+  const shifted: Citation = {
+    ...source,
+    chapterHref: null,
+    chapterIndex: 1,
+    chapterTitle: '第三章',
+    charStart: 0,
+    charEnd: 30,
+    snippet: '日本取得这些成就在很大程度上要归功于山本五十六',
+  }
+  assert.deepEqual(citationLocator(shifted, chapters), { chapter: 2, start: 0, end: shifted.snippet.length })
+})
+
 test('cross-book citations never resolve onto current book chapters, and #cite hashes resolve exact offsets in target book', () => {
   const chapters = [chapter('OEBPS/cover.xhtml', ''), chapter('OEBPS/preface.xhtml', `Intro.\n${source.snippet}\nEnd.`)]
   const otherBookCitation: Citation = { ...source, bookId: 'other-book-id', bookTitle: 'Other Book' }

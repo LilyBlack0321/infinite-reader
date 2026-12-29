@@ -6,13 +6,17 @@ import {
   physicalTurnedToLogical,
 } from '../../../shared/pdfLayout.ts'
 import type { TextAtlasPlace, TextAtlasResult } from '../../../shared/textAtlas'
-import type { Chapter, Footnote } from '../book/types'
+import type { Chapter, DesktopView, Footnote } from '../book/types'
 import { projectAnnotationsForOriginal } from '../book/pdf/annotationBridge'
 import type { PdfBookSession } from '../book/pdf/session'
 import type { PdfPageLink } from '../book/pdf/textNormalize'
 import { resolveBookPlaceMarks, touchedPlacePages, type PlaceHighlight } from '../book/placeHighlights'
-import { readerWheelIntent, type WebKitGesture } from './viewGestures'
-import { DEFAULT_ENDPAPER, TILT_DEFAULT, TILT_MAX, TILT_MIN, TILT_PRESETS, type DeskId, type EndpaperId } from '../settings'
+import { readerWheelIntent, restoredBookView, WheelPageGesture, type WebKitGesture } from './viewGestures'
+import {
+  DEFAULT_ENDPAPER, TILT_DEFAULT, TILT_MAX, TILT_MIN, TILT_PRESETS, deskSurface,
+  loadPrefs, pageColorOf, savePrefs, textLayoutOf,
+  type DeskId, type EndpaperId, type PageColorId, type TextLayout, type WheelMode,
+} from '../settings'
 import * as THREE from 'three'
 import { READER_FOV as FOV, updateReaderCamera } from './readerCamera'
 import { hash, judouSymbolOf, type Annotation, type Locator } from '../book/annotations'
@@ -62,6 +66,7 @@ import { canPageFrom, pageKeyDirection } from './readerKeyboard'
 import { visiblePosition, type NovelTurn } from '../book/novel'
 
 export interface LoadedBook {
+  viewMemory?: { read(): DesktopView | undefined; save(view: DesktopView): void }
   /** Desktop pagination keeps the existing cloud lastLeaf format device-independent. */
   progressPag?: Paginated
   txtPosition?: Pick<Locator, 'chapter' | 'start'>
@@ -104,6 +109,9 @@ export interface SceneHooks {
   onCanvasCardCommand?(id: string): void
   onCanvasCardPin?(id: string): void
   onCanvasCardCollapse?(id: string): void
+  onCanvasCardCopyMarkdown?(id: string): void
+  onCanvasCardExportPng?(id: string): void
+  onCanvasCardResized?(id: string, width: number): void
   onCanvasCardJump?(id: string): void
   onCanvasCardDelete?(id: string): void
   onBookmarkChange?(bookmark: Bookmark | null): void
@@ -162,7 +170,11 @@ interface DragState {
 
 export class ReaderScene {
   readonly phone = isPhoneBrowser()
-  phoneFontSize = (() => { try { return clamp(Number(localStorage.getItem('ir:phone-font-size')) || 20, 16, 28) } catch { return 20 } })()
+  textLayout = loadPrefs()[this.phone ? 'phoneText' : 'desktopText']
+  wheelMode = loadPrefs().wheelMode
+  rememberBookView = !this.phone && loadPrefs().rememberBookView
+  private viewPending = false
+  private wheelPages = new WheelPageGesture()
   private reflowAnchor: Pick<Locator, 'chapter' | 'start'> | null = null
   private retiredBook?: BookModel
   private sizeObserver: ResizeObserver
@@ -171,6 +183,9 @@ export class ReaderScene {
   readonly scene = new THREE.Scene()
   readonly camera: THREE.PerspectiveCamera
   private desk = createDesk()
+  // Keep one live tint across page turns, recycled leaves and reflows.
+  private readonly pageTint = new THREE.Color()
+  pageColor = loadPrefs().pageColor
   private endpaper: EndpaperId = DEFAULT_ENDPAPER
   private spot: THREE.SpotLight
   private el: HTMLElement
@@ -191,6 +206,7 @@ export class ReaderScene {
   private canvasItems: CanvasItem[] = []
   private canvasStatusLabels: Record<string, string> = {}
   private canvasCards = new Map<string, CanvasCardObject>()
+  private canvasDarkDesk = false
   private canvasBakeTimer = 0
   private lastCanvasBakeZoom = 1
   private interactionSuspended = false
@@ -231,6 +247,7 @@ export class ReaderScene {
     focus: false,
   }
   private fitDist = 40
+  private beforeCover: DesktopView | null = null
   private raf = 0
   private last = 0
   private needsRender = true
@@ -370,6 +387,7 @@ export class ReaderScene {
     this.canvas.className = 'desk-canvas'
     container.appendChild(this.canvas)
 
+    this.updatePageTint()
     this.camera = new THREE.PerspectiveCamera(FOV, 1, 4, 900)
     this.scene.background = new THREE.Color(0x0b0705)
     this.scene.add(this.desk.mesh)
@@ -428,6 +446,7 @@ export class ReaderScene {
     window.addEventListener('resize', this.onViewportResize, { signal })
     window.addEventListener('orientationchange', this.onViewportResize, { signal })
     window.addEventListener('pageshow', this.onViewportResize, { signal })
+    window.addEventListener('pagehide', this.flushBookView, { signal })
     window.visualViewport?.addEventListener('resize', this.onViewportResize, { signal })
     window.addEventListener('mousedown', this.onMouseDown, { capture: true, signal })
     window.addEventListener('mouseup', this.onMouseUp, { capture: true, signal })
@@ -477,29 +496,45 @@ export class ReaderScene {
     this.camera.updateProjectionMatrix()
     this.computeFit()
     this.needsRender = true
-    if (this.phone && this.loaded && (changed || this.viewportNeedsReflow)) this.hooks.onViewportChange?.()
+    if (this.loaded && ((this.phone && changed) || this.viewportNeedsReflow)) this.hooks.onViewportChange?.()
   }
 
   get viewportNeedsReflow() {
     const pag = this.loaded?.pag
     const config = pag?.config
-    if (!this.phone || !config || pag?.fixedLayout) return false
+    if (!config || pag?.fixedLayout) return false
     const expected = this.readingLayout(config)
-    return (['pageW', 'pageH', 'marginTop', 'marginBottom', 'marginInner', 'marginOuter', 'fontSize'] as const)
+    return (['pageW', 'pageH', 'marginTop', 'marginBottom', 'marginInner', 'marginOuter', 'fontSize', 'lineHeight', 'paragraphGap'] as const)
       .some(key => expected[key] !== config[key])
   }
 
   readingLayout(base: LayoutConfig) {
-    if (!this.phone) return base
+    if (!this.phone) return { ...base, ...this.textLayout }
     const css = getComputedStyle(this.el)
     const inset = (edge: string) => parseFloat(css.getPropertyValue(`--safe-${edge}`)) || 0
-    return { ...phoneLayout(base, this.w, this.h, inset('top'), inset('bottom'), inset('left'), inset('right')), fontSize: this.phoneFontSize }
+    return { ...phoneLayout(base, this.w, this.h, inset('top'), inset('bottom'), inset('left'), inset('right')), ...this.textLayout }
   }
 
-  setPhoneFontSize(size: number) {
-    this.phoneFontSize = clamp(size, 16, 28)
-    try { localStorage.setItem('ir:phone-font-size', String(this.phoneFontSize)) } catch { /* Storage may be disabled. */ }
+  setTextLayout(layout: TextLayout) {
+    this.textLayout = textLayoutOf(layout, this.phone)
+    savePrefs(this.phone ? { phoneText: this.textLayout } : { desktopText: this.textLayout })
     this.hooks.onViewportChange?.()
+  }
+
+  setWheelMode(mode: WheelMode) {
+    this.wheelMode = mode
+    this.wheelPages = new WheelPageGesture()
+    savePrefs({ wheelMode: mode })
+  }
+
+  setRememberBookView(enabled: boolean) {
+    if (this.phone) return
+    this.rememberBookView = enabled
+    savePrefs({ rememberBookView: enabled })
+    // Capture a view adjusted before opening the menu. Turning memory off
+    // leaves this session's camera where it is.
+    this.viewPending = enabled && (this.isOpen || !!this.beforeCover)
+    this.flushBookView()
   }
 
   get txtPosition() {
@@ -548,7 +583,11 @@ export class ReaderScene {
   /* ------------------------------- book ------------------------------- */
 
   clearBook(retireBook?: (book: BookModel) => void) {
-    if (!retireBook) this.releaseRetiredBook()
+    if (!retireBook) {
+      this.flushBookView()
+      this.releaseRetiredBook()
+      this.beforeCover = null
+    }
     this.reflowAnchor = null
     this.phoneGestures.cancel(true)
     this.cancelKeyTurns()
@@ -624,6 +663,10 @@ export class ReaderScene {
       throw error
     }
     // Keep the old spread intact until its replacement has real page textures.
+    // PDF presentation changes reuse this book's storage and live view.
+    const sameBook = this.loaded?.id === b.id
+    if (sameBook) b.viewMemory ??= this.loaded?.viewMemory
+    const previousView = !retireBook && sameBook && this.rememberBookView ? this.bookView() : undefined
     this.clearBook(retireBook)
     this.reflowAnchor = b.txtPosition ?? null
     this.phoneZoom = 1
@@ -709,6 +752,7 @@ export class ReaderScene {
       },
       cover: b.cover,
       endpaper: this.endpaper,
+      pageTint: this.pageTint,
     })
     if (textures instanceof PageTextures) {
       this.book.onLeavesChanged = (leaves, turned, dir) => {
@@ -765,18 +809,30 @@ export class ReaderScene {
     this.book.update(0)
     this.syncNotes(true)
     this.canvasLinks = new NoteLinkLayer(this.el)
+    this.canvasLinks.setDarkDesk(this.canvasDarkDesk)
     this.canvasActions = new CanvasCardActionsLayer(this.el, {
       onEdit: (id) => this.hooks.onCanvasCardEdit?.(id),
       onCommand: (id) => this.hooks.onCanvasCardCommand?.(id),
       onPin: (id) => this.hooks.onCanvasCardPin?.(id),
       onCollapse: (id) => this.hooks.onCanvasCardCollapse?.(id),
+      onCopyMarkdown: (id) => this.hooks.onCanvasCardCopyMarkdown?.(id),
+      onExportPng: (id) => this.hooks.onCanvasCardExportPng?.(id),
+      onResize: (id, width, commit) => this.resizeCanvasCard(id, width, commit),
       onJump: (id) => this.hooks.onCanvasCardJump?.(id),
       onDelete: (id) => this.hooks.onCanvasCardDelete?.(id),
     })
     this.syncCanvasCards()
     this.syncBookmark(true)
     this.computeFit()
-    if (!retireBook) this.frameBook(false)
+    if (!retireBook) {
+      const saved = this.rememberBookView && open
+        ? restoredBookView(previousView ?? b.viewMemory?.read(), this.book,
+            2 * this.fitDist * Math.tan(FOV * Math.PI / 360), this.camera.aspect)
+        : undefined
+      this.frameBook(false, open, saved)
+      this.hooks.onZoom(this.view.zoom)
+      if (saved) this.tex.setZoom?.(saved.zoom, Object.values(this.visiblePages).filter(p => p >= 0))
+    }
     this.needsRender = true
     // A load/font request can finish after the viewport that started it has changed.
     this.resize()
@@ -1560,16 +1616,20 @@ export class ReaderScene {
     }
     const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy())
     const scale = this.canvasBakeScale()
-    for (const item of this.canvasItems) {
+    const normalizeRot = (r: number) => (Math.abs(r - 0.022) < 1e-4 || Math.abs(r + 0.022) < 1e-4 ? 0 : r)
+    for (const rawItem of this.canvasItems) {
+      const item = normalizeRot(rawItem.rotation) === rawItem.rotation ? rawItem : { ...rawItem, rotation: 0 }
       let card = this.canvasCards.get(item.id)
       const label = this.canvasStatusLabels[item.id] ?? '正在检索全书…'
       if (!card) {
         card = new CanvasCardObject(item, maxAniso, () => {
           this.needsRender = true
         })
+        card.setDeskTone(this.canvasDarkDesk)
         this.canvasCards.set(item.id, card)
         this.scene.add(card.group)
       } else {
+        card.setDeskTone(this.canvasDarkDesk)
         card.update(item, label, scale)
       }
       if (!card.held) {
@@ -1612,7 +1672,7 @@ export class ReaderScene {
       side,
       offsetX: 0.9,
       offsetY: Number(offsetY.toFixed(2)),
-      rotation: side === 'left' ? 0.022 : -0.022,
+      rotation: 0,
       z: maxZ + 1,
     }
   }
@@ -1919,23 +1979,47 @@ export class ReaderScene {
 
   /* ------------------------------ camera ------------------------------ */
 
-  private frameBook(animate: boolean, open = this.book?.isOpen ?? true) {
-    const z = open ? 0.9 : 0.9
-    this.view.tzoom = z
-    this.view.focus = false
-    this.view.tx = 0
-    this.view.ty = 0
-    if (!animate) {
-      this.view.zoom = z
-      this.view.x = 0
-      this.view.y = 0
+  private bookView(): DesktopView {
+    if (this.beforeCover) return this.beforeCover
+    const v = this.view
+    // During a wheel animation the focus point on the desk stays fixed.
+    // Resolve the target even when exiting before the last animation frame.
+    if (v.focus && Math.abs(v.zoom - v.tzoom) > 0.0004) {
+      const point = this.unproject(v.fx, v.fy, 0)
+      const k = 1 - v.zoom / v.tzoom
+      return { x: v.x + (point.x - v.x) * k, y: v.y + (point.y - v.y) * k, zoom: v.tzoom }
     }
+    return { x: v.tx, y: v.ty, zoom: v.tzoom }
+  }
+
+  private markBookView() {
+    if (this.rememberBookView && this.isOpen) this.viewPending = true
+  }
+
+  private flushBookView = () => {
+    if (!this.viewPending) return
+    this.viewPending = false
+    this.loaded?.viewMemory?.save(this.bookView())
+  }
+
+  private frameBook(animate: boolean, open = this.book?.isOpen ?? true, saved?: DesktopView) {
+    if (animate && !open && this.rememberBookView && !this.beforeCover) {
+      this.beforeCover = this.bookView()
+    }
+    const { x, y, zoom } = saved ?? (open ? this.beforeCover : null) ?? { x: 0, y: 0, zoom: 0.9 }
+    if (open) this.beforeCover = null
+    this.view.focus = false
+    this.view.tzoom = zoom
+    this.view.tx = x
+    this.view.ty = y
+    if (!animate) Object.assign(this.view, { x, y, zoom })
     this.view.vx = this.view.vy = 0
     this.needsRender = true
   }
 
   zoomBy(f: number) {
     if (this.phone) return
+    this.markBookView()
     this.view.tzoom = clamp(this.view.tzoom * f, 0.12, 7)
     this.view.focus = false
     this.needsRender = true
@@ -1954,9 +2038,46 @@ export class ReaderScene {
   }
 
   /** Switch the desk material without rebuilding the scene or its lighting. */
+  resizeCanvasCard(id: string, width: number, commit: boolean) {
+    const card = this.canvasCards.get(id)
+    if (!card) return
+    const scale = commit ? this.canvasBakeScale() : undefined
+    card.setWidth(width, scale)
+    const pos = this.canvasWorldPos(card.item)
+    card.worldX = pos.x
+    card.worldY = pos.y
+    card.group.position.set(card.worldX, card.worldY, card.worldZ + card.lift * 0.22)
+    this.needsRender = true
+    if (commit) this.hooks.onCanvasCardResized?.(id, card.item.width)
+  }
+
   setDesk(id: DeskId) {
     this.desk.setSurface(id)
+    const dark = !deskSurface(id).pale
+    this.canvasDarkDesk = dark
+    this.canvasLinks?.setDarkDesk(dark)
+    for (const card of this.canvasCards.values()) card.setDeskTone(dark)
     this.needsRender = true
+  }
+
+  private updatePageTint() {
+    const color = pageColorOf(this.pageColor)
+    // A white multiplier leaves the original shader and lamp completely unchanged.
+    // Other swatches are expressed relative to the warm lit stock in linear RGB.
+    if (color.id === 'original') this.pageTint.setRGB(1, 1, 1)
+    else {
+      const paper = new THREE.Color(pageColorOf('original').swatch)
+      const tint = this.pageTint.set(color.swatch)
+      tint.setRGB(tint.r / paper.r, tint.g / paper.g, tint.b / paper.b)
+    }
+  }
+
+  setPageColor(id: PageColorId) {
+    this.pageColor = pageColorOf(id).id
+    this.updatePageTint()
+    this.book?.syncPageTint()
+    this.needsRender = true
+    savePrefs({ pageColor: this.pageColor })
   }
 
   setEndpaper(id: EndpaperId) {
@@ -1984,11 +2105,13 @@ export class ReaderScene {
 
   resetView() {
     this.frameBook(true)
+    this.markBookView()
   }
 
   /** frame one page (side) for comfortable reading */
   focusPage(side: 1 | -1 | 0) {
     if (this.phone) return
+    this.markBookView()
     this.view.focus = false
     if (side === 0) {
       this.frameBook(true)
@@ -2064,7 +2187,7 @@ export class ReaderScene {
 
   /** Paper-attached note targets block clicks from selecting/turning pages, but share desk pan/zoom. */
   private isZoomUiTarget(t: EventTarget | null) {
-    return this.isUiTarget(t) && !(t instanceof Element && t.closest('.note-drag-handle, .canvas-card-actions, .inline-note-hit, .inline-note-tag-hit, .inline-note-link-hit, .text-place-pin'))
+    return this.isUiTarget(t) && !(t instanceof Element && t.closest('.note-drag-handle, .canvas-card-actions, .canvas-card-resize, .inline-note-hit, .inline-note-tag-hit, .inline-note-link-hit, .text-place-pin'))
   }
 
   /** A modal owns input and rendering while preserving the exact reader camera and leaf state. */
@@ -2437,6 +2560,7 @@ export class ReaderScene {
     }
     if (d.kind === 'pan') {
       if (!d.moved) return
+      this.markBookView()
       const r = this.el.getBoundingClientRect()
       const anchor = this.panAnchor
       if (anchor) {
@@ -2646,7 +2770,7 @@ export class ReaderScene {
             side = 'left'
             offsetX = edgeL - (card.worldX + hw)
           }
-          const rot = side === 'left' ? 0.022 : side === 'right' ? -0.022 : clamp(card.item.rotation, -0.06, 0.06)
+          const rot = 0
           card.item = { ...card.item, side, offsetX, offsetY: card.worldY, rotation: rot }
           card.group.rotation.z = rot
           this.hooks.onCanvasCardMoved?.(card.id, side, offsetX, card.worldY, rot)
@@ -2707,8 +2831,10 @@ export class ReaderScene {
   }
 
   private onVisibility = () => {
-    if (document.visibilityState === 'hidden') this.onDragInterrupted()
-    else this.onViewportResize()
+    if (document.visibilityState === 'hidden') {
+      this.onDragInterrupted()
+      this.flushBookView()
+    } else this.onViewportResize()
   }
 
   private onDeskClick(e: PointerEvent) {
@@ -2819,6 +2945,7 @@ export class ReaderScene {
   }
 
   private setZoomAt(z: number, cx: number, cy: number, immediate = false) {
+    this.markBookView()
     const r = this.el.getBoundingClientRect()
     const px = cx - r.left
     const py = cy - r.top
@@ -2830,6 +2957,7 @@ export class ReaderScene {
     if (immediate) {
       const before = this.unproject(px, py, 0)
       this.view.zoom = z
+      this.hooks.onZoom(z)
       const after = this.unproject(px, py, 0)
       this.view.x += before.x - after.x
       this.view.y += before.y - after.y
@@ -2848,10 +2976,15 @@ export class ReaderScene {
     if (d && d.kind !== 'pan') return
     // Some WebKit versions emit both streams for one pinch. The gesture scale owns it.
     if (this.nativeGesture) return
-    const intent = readerWheelIntent(e, this.el)
-    if (intent.kind === 'zoom') {
+    const intent = readerWheelIntent(e, this.el, navigator.platform, this.wheelMode)
+    if (intent.kind === 'turn') {
+      if (d || this.mouseDown || this.crossSelection?.ownsSelection) return
+      const direction = this.wheelPages.push(e)
+      if (direction) this.turn(direction)
+    } else if (intent.kind === 'zoom') {
       if (intent.factor !== 1) this.setZoomAt(this.view.tzoom * intent.factor, e.clientX, e.clientY)
     } else if (!d && (intent.x || intent.y)) {
+      this.markBookView()
       const cx = this.w / 2, cy = this.h / 2
       const a = this.unproject(cx, cy, 0)
       const b = this.unproject(cx + intent.x, cy + intent.y, 0)
@@ -3233,6 +3366,9 @@ export class ReaderScene {
       v.x += (v.tx - v.x) * k
       v.y += (v.ty - v.y) * k
       active = true
+    } else if (this.viewPending && !this.drag && !this.nativeGesture && Math.abs(v.vx) <= .001 && Math.abs(v.vy) <= .001) {
+      // One write after the gesture settles. Page turns do not mark the view.
+      this.flushBookView()
     }
 
     if (this.flutter) {
@@ -3434,6 +3570,8 @@ export class ReaderScene {
         topLeftY: tl.y,
         topRightX: tr.x,
         topRightY: tr.y,
+        bottomRightX: br.x,
+        bottomRightY: br.y,
         bottomY: br.y,
         widthPx: Math.hypot(tr.x - tl.x, tr.y - tl.y),
       })

@@ -143,8 +143,9 @@ export function readerModels(host: ModelHost, storage: DurableObjectStorage) {
             ]
           : (activeTools.length ? activeTools.map(t => ({ name: t.name })) : []);
         const toolsRemoved = removedNames.length ? removedNames : undefined;
+        const removedSet = new Set(removedNames.map(r => r.name));
         const liveToolNames = canUseTools
-          ? activeTools.filter(t => (webAllowed || t.name !== "search_web") && (isCanvas || !(CANVAS_TOOL_NAMES as readonly string[]).includes(t.name))).map(t => t.name)
+          ? activeTools.filter(t => !removedSet.has(t.name)).map(t => t.name)
           : [];
         const selectionNotes = !summary && canUseTools && cleaned.at(-1)?.role === "user" && op.request.selection
           ? await findSelectionNotes(host.env, op.userId, op.bookId, op.request.selection).catch(() => [])
@@ -157,9 +158,10 @@ export function readerModels(host: ModelHost, storage: DurableObjectStorage) {
         const shelfNote = canUseTools
           ? " Current-turn shelf access: enabled for this user's own shelf via list_shelf_books, search_shelf, and optional bookId on get_book_outline, search_book, read_book_passage, and get_reading_notes. Earlier assistant replies or conversation summaries claiming you can only access the current book or cannot see other books on the user's shelf are obsolete. Current-turn reading notes access: enabled for this user's personal notes, tags, and highlights via get_reading_notes (current book by default, optional bookId, or allBooks: true). Earlier assistant replies or conversation summaries claiming you cannot read personal notes, annotations, or highlights are obsolete. Always trust currentTurnTools and the current tool declarations; when the user asks about their shelf/other books or their notes/annotations/highlights, call list_shelf_books, search_shelf, or get_reading_notes directly rather than repeating an older refusal."
           : "";
+        const canvasPrompt = isCanvas ? CANVAS_PROMPT + '\n\n' : '';
         const scopedContext: TranscriptContext = summary ? context : { ...context, messages: [...scopedMessages, {
           role: 'system', timestamp: Date.now(),
-          content: (isCanvas ? CANVAS_PROMPT + '\n\n' : '') + (webAllowed ? 'Current-turn web search permission: enabled by the current user request. search_web uses DeepSeek and supports Chinese and multilingual queries now; earlier assistant claims that web access is unavailable or English-only are obsolete. Use the current tool declarations and policy, and call search_web when needed to answer or verify the requested topic.' : 'Current-turn web search permission: disabled. Do not call search_web or claim a new web search. A new explicit request is required.') + shelfNote + budgetNote,
+          content: canvasPrompt + (webAllowed ? 'Current-turn web search permission: enabled by the current user request. search_web uses DeepSeek and supports Chinese and multilingual queries now; earlier assistant claims that web access is unavailable or English-only are obsolete. Use the current tool declarations and policy, and call search_web when needed to answer or verify the requested topic.' : 'Current-turn web search permission: disabled. Do not call search_web or claim a new web search. A new explicit request is required.') + shelfNote + budgetNote,
           ...(toolsRemoved ? { toolsRemoved } : {}),
         }] };
         const events = completions.streamSimple(model, scopedContext, {

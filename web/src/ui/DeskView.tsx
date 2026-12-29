@@ -19,6 +19,9 @@ export interface CanvasSceneHandlers {
   onCommand(id: string): void
   onPin(id: string): void
   onCollapse(id: string): void
+  onCopyMarkdown(id: string): void
+  onExportPng(id: string): void
+  onResized(id: string, width: number): void
   onJump(id: string): void
   onDelete(id: string): void
 }
@@ -110,7 +113,8 @@ export function DeskView({ recentTextMaps, excludedPlaceIds, atlasDockRef, canva
       onReaderTap() {
         st().finishNoteEditing(false)
         st().setPopover(null)
-        useReader.setState({ phoneControls: !st().phoneControls })
+        if (st().immersive) st().setImmersive(false)
+        else useReader.setState({ phoneControls: !st().phoneControls })
       },
       onViewportChange() {
         resizePending = true
@@ -125,6 +129,7 @@ export function DeskView({ recentTextMaps, excludedPlaceIds, atlasDockRef, canva
       onTextPlaceClick(place) {
         st().finishNoteEditing(false)
         st().setPopover(null)
+        if (st().immersive) st().setImmersive(false)
         localDockRef.current?.focusTextPlace(place)
       },
       onFootnoteClick(note, anchor) {
@@ -187,6 +192,15 @@ export function DeskView({ recentTextMaps, excludedPlaceIds, atlasDockRef, canva
       },
       onCanvasCardCollapse(id) {
         canvasHandlersRef?.current?.onCollapse(id)
+      },
+      onCanvasCardCopyMarkdown(id) {
+        canvasHandlersRef?.current?.onCopyMarkdown(id)
+      },
+      onCanvasCardExportPng(id) {
+        canvasHandlersRef?.current?.onExportPng(id)
+      },
+      onCanvasCardResized(id, width) {
+        canvasHandlersRef?.current?.onResized(id, width)
       },
       onCanvasCardJump(id) {
         canvasHandlersRef?.current?.onJump(id)
