@@ -41,8 +41,8 @@
 - **3D 仿真书页与排版** —— 弧长纸张卷曲、纸背微透墨迹、暖调台灯光影；提供 **5 种桌面**、**5 种衬纸**、**5 种独立书页颜色**（片元着色器仅染浅色纸底，保留插图、高亮与深色油墨原色，侧面书口厚度同步联动）；支持**字号 / 行距 / 段距**实时调节（重排锁定阅读锚点）、**沉浸模式**（`I` / `Esc`）、**滚轮翻页**（按住 `Ctrl`/`⌘` 仍可缩放）及可选的**按书记忆平移与缩放**。
 - **EPUB 与 PDF 双格式** —— 精细中英文排版与字体子集加载；PDF 同时支持**原版**与**重排**双视图、加密 PDF 解锁、扫描/乱码 PDF 云端 OCR 与跨模式批注映射。
 - **划线、句读、Markdown 笔记与书签** —— 支持高亮、下划线、传统**句读**标记、标签、可折叠的内联 Markdown 笔记与可随时夹入书页的插画实体书签。
-- **AI 伴读与 3D 桌面画布** —— 围绕选段或全书提问并按引用跳回原文，按需搜索外部资料；支持**章节思维导图**，以及由 Canvas Agent 在书桌旁生成的 **Excalidraw 3D 纸卡**。
-- **3D 阅读地图（Text Atlas）** —— 自动识别正文与书中图片里的地点，在交互式 3D 地形与水系地图中浏览。
+- **AI 伴读（Infinite Agent）与 3D 桌面画布** —— 围绕选段或全书提问，返回结构化 Markdown 表格与可点击跳转的原文引用角标，按需联网检索；支持**章节思维导图**，并由 Canvas Agent 在书桌旁生成 **Excalidraw 3D 纸卡**，随时打开全屏 **Excalidraw 2D 编辑器**配合书中引用栏自由修改。
+- **3D 地球仪与页内坐标钉（Text Atlas）** —— 自动识别正文与书中图片里的古今地点，在带地形起伏与 GeoNames 来源的 3D 地球仪上探索，并直接与书页正文里的青色地点坐标钉联动。
 - **移动端与离线 PWA** —— 独立手机/平板单页阅读器、触控卷页手势、安全区适配、防熄屏与离线外壳缓存。
 - **DeepSeek Harness 插件** —— 通过 [`dsh-plugin/`](./dsh-plugin) 将 DSH 桌面版/网页版接入云端书库，提供 6 个伴读工具与嵌入式阅读伴侣视图。
 
@@ -51,6 +51,32 @@
 ## 实机预览
 
 <table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./docs/assets/atlas-globe.webp" alt="交互式 3D 阅读地球仪，展示青藏高原地形起伏、7 个丝路地点标注及 GeoNames 来源" />
+      <br /><sub><strong>3D 阅读地球仪（Text Atlas）</strong> —— 立体地形起伏、GeoNames 来源与书中地点提取</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="./docs/assets/atlas-pins.webp" alt="迷你 3D 地球仪停靠在丝路章节旁，正文里的 Chang'an、Dunhuang、Samarkand、Baghdad 带有青色坐标钉" />
+      <br /><sub><strong>页内地点坐标钉</strong> —— 迷你地球仪与书页内可点击的青色地点标注实时联动</sub>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <img src="./docs/assets/infinite-agent-zh.webp" alt="中文样书旁的 Infinite Agent 浮窗，展示 Markdown 对比表格与可点击原文引用标签" width="94%" />
+      <br /><sub><strong>Infinite Agent</strong> —— 围绕当前阅读语境的 AI 伴读，支持 Markdown 表格、引用角标与一键跳回原文</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./docs/assets/desk-canvas-zh.webp" alt="胡桃木书桌上展开中文样书，右侧放置由 Canvas Agent 生成的 Excalidraw 手绘时间线 3D 纸卡" />
+      <br /><sub><strong>3D 桌面画布（Excalidraw）</strong> —— 悬浮于书桌旁的 AI 手绘知识卡片与快捷操作栏</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="./docs/assets/canvas-editor-zh.webp" alt="全屏 Excalidraw 2D 编辑器，左侧可自由编辑手绘时间线，右侧同步展示书中来源引用" />
+      <br /><sub><strong>Excalidraw 2D 编辑器</strong> —— 随时展开全屏自由二次编辑，右侧同步书中来源引用</sub>
+    </td>
+  </tr>
   <tr>
     <td width="50%" align="center">
       <img src="./docs/assets/appearance-zh.webp" alt="中文阅读外观面板，包含排版滑块、滚轮模式、桌面、衬纸与书页颜色" />
