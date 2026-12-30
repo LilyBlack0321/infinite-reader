@@ -1,7 +1,7 @@
 import { t } from '../i18n/runtime.ts'
 import { noteFontIdOf, type NoteFontId } from './noteFontCatalog'
 import type { Annotation } from './annotations'
-import { READER_FONTS, fontAssetsFromCss, selectFontAssets, type FontAsset, type ReaderFontId, type QuoteFontId } from './fontCatalog'
+import { READER_FONTS, fontAssetsFromCss, isLocalFont, localFamily, selectFontAssets, type FontAsset, type ReaderFontId, type QuoteFontId } from './fontCatalog'
 import { isSourceQuote } from './typography'
 import type { ParsedBook } from './types'
 import { SERIF_STACK, clearMeasureCache } from './layout'
@@ -56,6 +56,7 @@ export async function novelFontCatalog(family: string) {
 }
 
 export function readerFontFamily(id: ReaderFontId) {
+  if (isLocalFont(id)) return `"${localFamily(id)}", ${SERIF_STACK}`
   return id === 'classic' ? SERIF_STACK : `"${READER_FONTS.find((f) => f.id === id)!.family}", ${SERIF_STACK}`
 }
 
@@ -83,6 +84,7 @@ async function ensureQuoteFont(id: QuoteFontId, book: ParsedBook, opts?: FontLoa
 
 /** Load only the chosen face and subsets needed by this book, before measuring any text. */
 export async function ensureReaderFont(id: ReaderFontId, text: string, opts?: FontLoadOptions): Promise<FontAsset[]> {
+  if (isLocalFont(id)) return [await (await import('./localFonts')).loadLocalFont(id)]
   return id === 'classic' ? [] : ensureFont(id, text, opts)
 }
 

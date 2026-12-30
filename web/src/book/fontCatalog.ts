@@ -5,7 +5,14 @@ export const READER_FONTS = [
   { id: 'wenkai', label: '霞鹜文楷', detail: 'LXGW WenKai · 温润、手写韵味', family: 'LXGW WenKai' },
   { id: 'xiaowei', label: '站酷小薇体', detail: 'ZCOOL XiaoWei · 轻盈、书卷气', family: 'ZCOOL XiaoWei' },
 ] as const
-export type ReaderFontId = (typeof READER_FONTS)[number]['id']
+export type LocalFontId = `local:${string}`
+export type ReaderFontId = (typeof READER_FONTS)[number]['id'] | LocalFontId
+export function isLocalFont(value: unknown): value is LocalFontId {
+  return typeof value === 'string' && /^local:[a-f0-9]{64}$/.test(value)
+}
+export function localFamily(id: LocalFontId) {
+  return 'IR-' + id.slice(6)
+}
 export const DEFAULT_READER_FONT: ReaderFontId = 'wenkai'
 export type QuoteFontId = 'wenkai' | 'inherit'
 export const DEFAULT_QUOTE_FONT: QuoteFontId = 'wenkai'
@@ -13,14 +20,26 @@ export function quoteFontIdOf(value: unknown): QuoteFontId {
   return value === 'inherit' ? 'inherit' : DEFAULT_QUOTE_FONT
 }
 export function readerFontIdOf(value: unknown): ReaderFontId {
+  if (isLocalFont(value)) return value
   return READER_FONTS.find((font) => font.id === value)?.id ?? DEFAULT_READER_FONT
 }
 export interface FontAsset {
+  /** For a local face this is a stable content ID, never a fetch target. */
   url: string
+  blob?: Blob
   family?: string
   weight?: string
   style: 'normal' | 'italic'
   range: string
+}
+
+// Blob structured cloning shares immutable data. Each rendering context
+// still needs its own decoded FontFace before measuring or drawing.
+export async function workerFontFace(f: FontAsset) {
+  const source = f.blob ? await f.blob.arrayBuffer() : `url(${f.url})`
+  return new FontFace(f.family ?? 'EB Garamond Variable', source, {
+    weight: f.weight ?? '400 800', style: f.style, unicodeRange: f.range,
+  }).load()
 }
 
 /** Read Fontsource's generated @font-face declarations, retaining Unicode subsets. */

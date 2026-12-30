@@ -920,6 +920,9 @@ ul.books .meta em.st.failed { color: #ff9c8c; }
 
 /* Reading typefaces share the compact appearance menu; only the selected face is fetched. */
 .font-options { padding: 0 6px 6px; }
+.font-options h2 { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.font-options .font-manage { background: transparent; border: none; padding: 3px 0; font: inherit; font-size: 12px; font-weight: 500; color: inherit; cursor: pointer; text-transform: none; letter-spacing: normal; }
+.font-options .font-manage:hover { text-decoration: underline; text-underline-offset: 3px; }
 .font-options select { width: 100%; border: 1px solid var(--hair); border-radius: 8px; padding: 10px 12px; font: inherit; font-size: 14px; color: inherit; background: rgba(160,155,135,.12); cursor: pointer; }
 .font-options select:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .font-options select option { color: #282b24; background: #f3f0e7; }

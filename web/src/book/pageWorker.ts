@@ -5,7 +5,7 @@ import type { LayoutConfig, Page } from './layout'
 import { renderPage } from './pageRender'
 import type { PlaceHighlight } from './placeHighlights'
 
-import type { FontAsset } from './fontCatalog'
+import { workerFontFace, type FontAsset } from './fontCatalog'
 export type FontSpec = FontAsset
 
 export type ToWorker =
@@ -36,8 +36,7 @@ let ready: Promise<void> = Promise.resolve()
 // Match main-thread font concurrency (8) so CJK books with 100+ subsets never spike worker memory/connections.
 const loadWorkerFont = createFontDownloadCache<FontSpec>(async (_key, f) => {
   try {
-    const face = new FontFace(f.family ?? 'EB Garamond Variable', `url(${f.url})`, { weight: f.weight ?? '400 800', style: f.style, unicodeRange: f.range })
-    scope.fonts.add(await face.load())
+    scope.fonts.add(await workerFontFace(f))
   } catch (error) {
     // Custom fonts must match main-thread measurement; use the main-thread fallback on failure.
     if (f.family) throw error

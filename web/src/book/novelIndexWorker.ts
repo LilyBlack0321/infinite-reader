@@ -1,6 +1,6 @@
 import { setLocale } from '../i18n/runtime.ts'
 import { blocksFor } from './novel.ts'
-import { selectFontAssets } from './fontCatalog.ts'
+import { selectFontAssets, workerFontFace } from './fontCatalog.ts'
 import { createFontDownloadCache } from './fontDownloads.ts'
 import { paginate } from './layout.ts'
 import type { IndexTask, IndexBatch } from './novelIndex.ts'
@@ -27,9 +27,7 @@ async function build({ fonts, parts, notes, config, locale }: IndexTask) {
     for (const tag of note.tags ?? []) include(tag)
   }
   const load = createFontDownloadCache<IndexTask['fonts'][number]>(async (_key, f) => {
-    const face = new FontFace(f.family ?? 'EB Garamond Variable', 'url(' + f.url + ')',
-      { weight: f.weight ?? '400 800', style: f.style, unicodeRange: f.range })
-    scope.fonts.add(await face.load())
+    scope.fonts.add(await workerFontFace(f))
   }, 6)
   await Promise.all(selectFontAssets(fonts, codes)
     .map(f => load((f.family ?? '') + '|' + f.url, f)))
