@@ -1,4 +1,5 @@
 import { assetUrl } from '../embed.ts'
+import type { CanvasSpec } from '../../../shared/canvas.ts'
 import type { TranslateResponse } from '../../../shared/translate.ts'
 
 export const ECDICT_PACK_ID = 'ecdict-v1'
@@ -219,6 +220,111 @@ export function formatTranslationAsNote(text: string, res: TranslateResponse): s
   if (res.nuance) lines.push(res.nuance)
   void text
   return lines.join('\n')
+}
+
+function clipForCanvas(text: string, max: number): string {
+  const clean = text.trim()
+  if (clean.length <= max) return clean
+  return `${clean.slice(0, max - 1).trimEnd()}…`
+}
+
+/**
+ * Compile a dictionary entry and/or AI contextual translation into a clean
+ * handwritten `freeform` Excalidraw desk card (0 extra AI calls).
+ */
+export function buildTranslationCanvasSpec(params: {
+  queryText: string
+  dictResult: DictLookupResult | null
+  aiResult: TranslateResponse | null
+  bookTitle?: string
+}): CanvasSpec {
+  const { queryText, dictResult, aiResult, bookTitle } = params
+  const blocks: Array<{ heading?: string; body: string }> = []
+
+  if (dictResult) {
+    const e = dictResult.entry
+    const title = clipForCanvas([e.word, e.phonetic ? `/${e.phonetic}/` : ''].filter(Boolean).join(' '), 120)
+    if (dictResult.parts && dictResult.parts.length > 0) {
+      for (const part of dictResult.parts.slice(0, 4)) {
+        const partLines = [
+          part.phonetic ? `/${part.phonetic}/` : '',
+          part.translation.replace(/\r?\n/g, '；'),
+          part.definition
+            ? parseEntryLines(part.definition, true)
+                .slice(0, 2)
+                .map((ln) => (ln.pos ? `${ln.pos} ${ln.text}` : ln.text))
+                .join('\n')
+            : '',
+        ].filter(Boolean)
+        if (partLines.length) {
+          blocks.push({ heading: clipForCanvas(part.word, 80), body: clipForCanvas(partLines.join('\n'), 500) })
+        }
+      }
+    } else {
+      if (e.translation) {
+        blocks.push({ heading: '英汉释义', body: clipForCanvas(e.translation, 500) })
+      }
+      if (e.definition) {
+        const enBody = parseEntryLines(e.definition, true)
+          .map((ln) => (ln.pos ? `${ln.pos} ${ln.text}` : ln.text))
+          .join('\n')
+        if (enBody) blocks.push({ heading: '简明英英', body: clipForCanvas(enBody, 500) })
+      }
+    }
+    if (aiResult) {
+      blocks.push({ heading: '语境精解', body: clipForCanvas(aiResult.translation, 500) })
+      if (aiResult.keyTerms?.length) {
+        blocks.push({
+          heading: '关键表达',
+          body: clipForCanvas(aiResult.keyTerms.map((k) => `· ${k.term}：${k.meaning}`).join('\n'), 500),
+        })
+      }
+      if (aiResult.nuance) {
+        blocks.push({ heading: '语境说明', body: clipForCanvas(aiResult.nuance, 500) })
+      }
+    }
+    if (!blocks.length) {
+      blocks.push({ body: clipForCanvas(e.word || queryText, 500) })
+    }
+    const metaParts: string[] = []
+    if (dictResult.lemmaEntry && dictResult.lemmaEntry.key !== e.key) metaParts.push(`原形 ${dictResult.lemmaEntry.word}`)
+    if (e.collins > 0) metaParts.push(`柯林斯 ${e.collins}/5`)
+    const tags = formatDictTags(e)
+    if (tags.length) metaParts.push(tags.join(' · '))
+    if (e.bnc > 0) metaParts.push(`BNC #${e.bnc}`)
+    if (e.frq > 0) metaParts.push(`COCA #${e.frq}`)
+    if (!metaParts.length) metaParts.push('内置词典 · ECDICT')
+    return {
+      kind: 'freeform',
+      title: title || clipForCanvas(queryText, 120),
+      blocks,
+      footer: clipForCanvas(metaParts.join(' · '), 160),
+    }
+  }
+
+  const cleanQuery = queryText.replace(/\s+/g, ' ').trim()
+  const title = clipForCanvas(cleanQuery.length > 36 ? `${cleanQuery.slice(0, 35).trimEnd()}…` : cleanQuery, 120)
+  blocks.push({ heading: '原文', body: clipForCanvas(cleanQuery, 500) })
+  if (aiResult) {
+    blocks.push({ heading: '语境译文', body: clipForCanvas(aiResult.translation, 500) })
+    if (aiResult.keyTerms?.length) {
+      blocks.push({
+        heading: '关键表达',
+        body: clipForCanvas(aiResult.keyTerms.map((k) => `· ${k.term}：${k.meaning}`).join('\n'), 500),
+      })
+    }
+    if (aiResult.nuance) {
+      blocks.push({ heading: '语境说明', body: clipForCanvas(aiResult.nuance, 500) })
+    }
+  }
+  const sourceLabel = aiResult?.model.startsWith('dsh:') ? 'DSH 本地模型' : '语境翻译'
+  const footer = bookTitle ? `${sourceLabel} · ${bookTitle}` : sourceLabel
+  return {
+    kind: 'freeform',
+    title,
+    blocks,
+    footer: clipForCanvas(footer, 160),
+  }
 }
 
 function candidateVariants(cleaned: string): string[] {

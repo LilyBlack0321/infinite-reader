@@ -4,6 +4,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import {
+  buildTranslationCanvasSpec,
   cleanLookupTerm,
   ecdictShardKey,
   formatDictEntryAsNote,
@@ -106,4 +107,37 @@ test('real ECDICT shards resolve Wolf Hall words, lemmas, possessives, and compo
   const note = formatDictEntryAsNote(gaolers)
   assert.match(note, /gaolers/)
   assert.match(note, /原形：gaoler/)
+
+  const wordSpec = buildTranslationCanvasSpec({
+    queryText: "gaolers'",
+    dictResult: gaolers,
+    aiResult: {
+      translation: '狱卒（此处指塔牢看守）。',
+      keyTerms: [{ term: 'gaoler', meaning: '英式拼写，美式为 jailer' }],
+      nuance: '带有历史讽刺语境。',
+      model: 'dsh:deepseek/deepseek-v4-pro',
+    },
+    bookTitle: 'Wolf Hall',
+  })
+  assert.equal(wordSpec.kind, 'freeform')
+  assert.match(wordSpec.title, /gaolers/)
+  assert.ok(wordSpec.blocks.some((b) => b.heading === '英汉释义'))
+  assert.ok(wordSpec.blocks.some((b) => b.heading === '语境精解'))
+  assert.match(wordSpec.footer ?? '', /原形 gaoler/)
+
+  const sentenceSpec = buildTranslationCanvasSpec({
+    queryText: "Lock Cromwell in a deep dungeon in the morning, and when you come back that night he'll be sitting on a plush cushion eating larks' tongues.",
+    dictResult: null,
+    aiResult: {
+      translation: '早上把克伦威尔关进深牢，晚上回来他正坐在毛绒软垫上吃云雀舌头。',
+      keyTerms: [{ term: "larks' tongues", meaning: '云雀舌头（借指奢靡珍馐）' }],
+      nuance: '夸张讽刺。',
+      model: 'deepseek-flash',
+    },
+    bookTitle: 'Wolf Hall',
+  })
+  assert.equal(sentenceSpec.kind, 'freeform')
+  assert.ok(sentenceSpec.blocks.some((b) => b.heading === '原文'))
+  assert.ok(sentenceSpec.blocks.some((b) => b.heading === '语境译文'))
+  assert.match(sentenceSpec.footer ?? '', /Wolf Hall/)
 })

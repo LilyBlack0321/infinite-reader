@@ -301,18 +301,21 @@
 }
 .tp-btn {
   height: 28px;
-  padding: 0 9px;
+  padding: 0 8px;
   border-radius: 8px;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: 12px;
+  gap: 4px;
+  font-size: 11.5px;
   font-weight: 500;
   color: #f4ead6;
   background: rgba(255, 236, 205, 0.08);
   border: 1px solid rgba(255, 236, 205, 0.18);
   white-space: nowrap;
   transition: background 0.15s, border-color 0.15s;
+}
+@media (max-width: 400px) {
+  .tp-foot { flex-wrap: wrap; }
 }
 .tp-btn:hover:not(:disabled) {
   background: rgba(255, 236, 205, 0.15);

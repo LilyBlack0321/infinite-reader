@@ -7,8 +7,7 @@ import { MarkPopover, NoteEditor, SelectionPopover } from './Popovers'
 import { AskPanel } from './AskPanel'
 import { CanvasCommandPopover } from './CanvasCommandPopover'
 import { TranslatePopover, type TranslateTarget } from './TranslatePopover'
-import { DEFAULT_NOTE_TEXT_COLOR, type Annotation, type Locator } from '../book/annotations'
-import { DEFAULT_NOTE_FONT } from '../book/noteFontCatalog'
+import type { Annotation, Locator } from '../book/annotations'
 import { storage } from '../storage'
 import { useScreenWakeLock } from './useScreenWakeLock'
 import { useReadingStatsTracker } from '../readingStats/runtime'
@@ -19,7 +18,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import type { AtlasDockHandle } from './AtlasDock'
 import { TextAtlasDialog } from './TextAtlasDialog'
 import { mergeTextLocators, TEXT_ATLAS_MAX_CHARS, type TextAtlasLocator, type TextAtlasResult } from '../../../shared/textAtlas'
-import { canvasItemToMarkdown, canvasKindLabel, isMermaidFallbackScene, type CanvasAnchor, type CanvasCardKind, type CanvasCitation, type CanvasItem, type CanvasSceneData, type CanvasSide } from '../../../shared/canvas'
+import { canvasItemToMarkdown, canvasKindLabel, isMermaidFallbackScene, type CanvasAnchor, type CanvasCardKind, type CanvasCitation, type CanvasItem, type CanvasSceneData, type CanvasSide, type CanvasSpec } from '../../../shared/canvas'
 import { canvasApi, type CanvasRunEvent } from '../api/canvas'
 import { readCachedCanvasItems, writeCachedCanvasItems } from '../api/canvasCache'
 import { isDshLocalAiEnabled } from '../embed'
@@ -601,52 +600,90 @@ export default function ReaderWorkspace() {
     st.setPopover(null)
   }
 
-  const saveTranslationAsNote = async (noteText: string) => {
-    if (!current || !translateTarget || translateTarget.owner !== owner) return
+  const placeTranslationOnCanvas = async (spec: CanvasSpec): Promise<boolean> => {
+    if (!current || !translateTarget || translateTarget.owner !== owner) return false
     const st = useReader.getState()
-    const now = Date.now()
-    if (translateTarget.annotationId) {
-      const existing = st.annotations.find((x) => x.id === translateTarget.annotationId)
-      if (!existing) return
-      const prev = existing.note?.text?.trim() ?? ''
-      const nextText = prev ? `${prev}\n\n${noteText}` : noteText
-      const updated: Annotation = {
-        ...existing,
-        note: existing.note
-          ? { ...existing.note, text: nextText }
-          : { text: nextText, textColor: DEFAULT_NOTE_TEXT_COLOR, font: DEFAULT_NOTE_FONT, x: 0, y: 0, rot: 0 },
+    if (!canUseCanvas) {
+      st.say(t('请登录并打开已上传的书籍，再放置到 Canvas。'))
+      return false
+    }
+    const target = translateTarget
+    const targetOwner = owner
+    const bookId = current.meta.id
+    let annotationId: string | null = target.annotationId ?? null
+    let anchor: CanvasAnchor | null = null
+
+    if (annotationId) {
+      const existing = st.annotations.find((x) => x.id === annotationId)
+      if (existing) {
+        anchor = { ...existing.locator, quote: existing.quote }
+      }
+    }
+    if (!anchor && target.locator) {
+      const now = Date.now()
+      const id = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `tr_${now}_${Math.random().toString(36).slice(2, 8)}`
+      const markAnn: Annotation = {
+        id,
+        bookId,
+        locator: target.locator,
+        quote: target.text,
+        kind: st.lastKind,
+        color: st.lastColor,
+        createdAt: now,
         updatedAt: now,
       }
-      const annotations = st.annotations.map((x) => (x.id === updated.id ? updated : x))
+      const annotations = [...st.annotations, markAnn]
       useReader.setState({ annotations, popover: null })
+      scene?.clearSelection()
       scene?.setAnnotations(annotations)
-      void st.reflowNotes(updated.id)
-      await storage.putAnnotation(updated)
-      st.say(t('已存为笔记'))
-      return
+      annotationId = markAnn.id
+      anchor = { ...markAnn.locator, quote: markAnn.quote }
+      void storage.putAnnotation(markAnn).then(() => flushStorage()).catch(() => undefined)
     }
-    if (!translateTarget.locator) return
-    const id = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-      ? crypto.randomUUID()
-      : `tr_${now}_${Math.random().toString(36).slice(2, 8)}`
-    const created: Annotation = {
-      id,
-      bookId: current.meta.id,
-      locator: translateTarget.locator,
-      quote: translateTarget.text,
-      kind: st.lastKind,
-      color: st.lastColor,
-      note: { text: noteText, textColor: DEFAULT_NOTE_TEXT_COLOR, font: DEFAULT_NOTE_FONT, x: 0, y: 0, rot: 0 },
-      createdAt: now,
-      updatedAt: now,
+    if (!anchor) return false
+
+    let createdItem: CanvasItem | null = null
+    try {
+      const placement = scene?.suggestCanvasPlacement(anchor) ?? {
+        side: 'right' as CanvasSide,
+        offsetX: 0.9,
+        offsetY: 0,
+        rotation: 0,
+        z: 1,
+      }
+      createdItem = await canvasApi.create(bookId, {
+        annotationId,
+        anchor,
+        title: spec.title,
+        cardKind: 'freeform',
+        ...placement,
+        status: 'running',
+      })
+      upsertCanvasItem(targetOwner, createdItem)
+      const readyItem = await canvasApi.importSpec(bookId, createdItem.id, spec)
+      upsertCanvasItem(targetOwner, readyItem)
+      useReader.setState({ popover: null })
+      scene?.clearSelection()
+      if (scene && !scene.phone) {
+        requestAnimationFrame(() => scene.frameCanvasCard(readyItem.id))
+      } else {
+        setMobileSheetOpen(true)
+      }
+      st.say(t('已放置到书桌画布'))
+      return true
+    } catch (err) {
+      if (createdItem) {
+        setCanvasState((prev) => prev.owner !== targetOwner ? prev : {
+          owner: targetOwner,
+          items: prev.items.filter((x) => x.id !== createdItem!.id),
+        })
+        void canvasApi.remove(bookId, createdItem.id).catch(() => undefined)
+      }
+      st.say(err instanceof Error ? err.message : t('放置到 Canvas 失败'))
+      return false
     }
-    const annotations = [...st.annotations, created]
-    useReader.setState({ annotations, popover: null })
-    scene?.clearSelection()
-    scene?.setAnnotations(annotations)
-    void st.reflowNotes(created.id)
-    await storage.putAnnotation(created)
-    st.say(t('已划线并存为笔记'))
   }
   const editingCanvasItem = editingCanvasId ? canvasItems.find((x) => x.id === editingCanvasId) ?? null : null
   const activeCommandExisting = commandTarget?.existingItemId ? canvasItems.find((x) => x.id === commandTarget.existingItemId) : undefined
@@ -676,7 +713,7 @@ export default function ReaderWorkspace() {
       <TranslatePopover
         key={`${owner}:${translateTarget.annotationId ?? ''}:${translateTarget.text}`}
         target={translateTarget}
-        onSaveNote={saveTranslationAsNote}
+        onPlaceOnCanvas={placeTranslationOnCanvas}
         onClose={() => setTranslateTarget(null)}
       />
     )}

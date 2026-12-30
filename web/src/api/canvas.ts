@@ -135,6 +135,16 @@ export const canvasApi = {
     })
     return res.item
   },
+  async importSpec(bookId: string, itemId: string, spec: CanvasSpec, citations: CanvasCitation[] = []): Promise<CanvasItem> {
+    const res = await api<{ item: CanvasItem }>(
+      `/books/${encodeURIComponent(bookId)}/canvas/${encodeURIComponent(itemId)}/import`,
+      {
+        method: 'POST',
+        body: jsonBody({ status: 'ready', spec, citations }),
+      },
+    )
+    return res.item
+  },
   async patch(bookId: string, itemId: string, payload: CanvasPatchPayload): Promise<CanvasItem> {
     const res = await api<{ item: CanvasItem }>(`/books/${encodeURIComponent(bookId)}/canvas/${encodeURIComponent(itemId)}`, {
       method: 'PATCH',

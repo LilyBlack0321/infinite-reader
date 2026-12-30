@@ -7131,5 +7131,21 @@
   "英文翻译": [
     "英文翻译",
     "English translation"
+  ],
+  "放置到 Canvas": [
+    "放置到 Canvas",
+    "Send to Canvas"
+  ],
+  "已放置到书桌画布": [
+    "已放置到书桌画布",
+    "Placed on desk Canvas"
+  ],
+  "请登录并打开已上传的书籍，再放置到 Canvas。": [
+    "请登录并打开已上传的书籍，再放置到 Canvas。",
+    "Sign in and open an uploaded book to place translations on Canvas."
+  ],
+  "放置到 Canvas 失败": [
+    "放置到 Canvas 失败",
+    "Could not place card on Canvas"
   ]
 }

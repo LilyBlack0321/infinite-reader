@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { translateApi } from '../api/translate.ts'
 import {
+  buildTranslationCanvasSpec,
   formatDictEntryAsNote,
   formatDictTags,
   formatTranslationAsNote,
@@ -13,6 +14,7 @@ import {
   type DictEntry,
   type DictLookupResult,
 } from '../book/dictionary.ts'
+import type { CanvasSpec } from '../../../shared/canvas.ts'
 import { copyTextToClipboard } from '../book/passageAnchor.ts'
 import { isDshLocalAiEnabled } from '../embed.ts'
 import { t } from '../i18n/runtime.ts'
@@ -110,11 +112,11 @@ function DictEntryBody({ entry, compact }: { entry: DictEntry; compact?: boolean
 
 export function TranslatePopover({
   target,
-  onSaveNote,
+  onPlaceOnCanvas,
   onClose,
 }: {
   target: TranslateTarget
-  onSaveNote: (noteText: string) => Promise<void>
+  onPlaceOnCanvas: (spec: CanvasSpec) => Promise<boolean>
   onClose: () => void
 }) {
   const session = useReader((s) => s.session)
@@ -231,13 +233,18 @@ export function TranslatePopover({
     return blocks.join('\n\n')
   }
 
-  const handleSave = async () => {
-    const note = composeText()
-    if (!note || saving) return
+  const handlePlaceOnCanvas = async () => {
+    if (!canCopyOrSave || saving) return
     setSaving(true)
     try {
-      await onSaveNote(note)
-      onClose()
+      const spec = buildTranslationCanvasSpec({
+        queryText,
+        dictResult,
+        aiResult,
+        bookTitle: target.bookTitle,
+      })
+      const placed = await onPlaceOnCanvas(spec)
+      if (placed) onClose()
     } finally {
       setSaving(false)
     }
@@ -387,8 +394,8 @@ export function TranslatePopover({
           <button type="button" className="tp-btn" disabled={!canCopyOrSave} onClick={handleCopy}>
             <Icon.copy size={13} /> <span>{t('Copy')}</span>
           </button>
-          <button type="button" className="tp-btn tp-btn-accent" disabled={!canCopyOrSave || saving} onClick={() => void handleSave()}>
-            <Icon.note size={13} /> <span>{t('存为笔记')}</span>
+          <button type="button" className="tp-btn tp-btn-accent" disabled={!canCopyOrSave || saving} onClick={() => void handlePlaceOnCanvas()}>
+            <Icon.canvas size={13} /> <span>{t('放置到 Canvas')}</span>
           </button>
         </div>
       </div>
