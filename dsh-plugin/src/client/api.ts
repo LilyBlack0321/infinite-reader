@@ -7,6 +7,7 @@ import {
   type HandoverAskRequest,
   type HandoverAskResponse,
   type PluginStatusResponse,
+  type PluginUpdateResponse,
   type ReaderBookItem,
   type ReadingNotesResponse,
   type ShelfSearchResponse,
@@ -51,6 +52,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const readerClientApi = {
   status: () => request<PluginStatusResponse>('/_status'),
+  checkUpdate: (force = false) => request<PluginUpdateResponse>(force ? '/_update?force=1' : '/_update'),
   requestCode: (email: string) =>
     request<{ ok: true; expiresInSec: number }>('/_auth/email/request', {
       method: 'POST',

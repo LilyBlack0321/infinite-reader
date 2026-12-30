@@ -10,6 +10,7 @@ export interface LocalAiModelSelection {
 interface MinimalLlmStreamChunk {
   readonly type: string
   readonly text?: string
+  readonly block?: { readonly type?: string; readonly text?: string }
   readonly reason?: {
     readonly kind?: string
     readonly failure?: { readonly message?: string; readonly code?: string }
@@ -24,7 +25,8 @@ interface MinimalPreparedCall {
 interface MinimalLlmService {
   listProviders?(): ReadonlyArray<{ readonly id: string }>
   listModels?(provider: string): Promise<ReadonlyArray<{ readonly id: string }>>
-  prepareCall(config: Record<string, unknown>, signal?: AbortSignal): Promise<MinimalPreparedCall>
+  prepareCall?(config: Record<string, unknown>, signal?: AbortSignal): Promise<MinimalPreparedCall>
+  stream?(options: Record<string, unknown>): AsyncIterable<MinimalLlmStreamChunk>
 }
 
 interface MinimalDefaultModelService {
@@ -44,8 +46,9 @@ const TEXT_ATLAS_RE = /^books\/([^/]+)\/text-atlas$/
 const SLIDES_RE = /^books\/([^/]+)\/slides$/
 const CANVAS_RUN_RE = /^books\/([^/]+)\/canvas\/([^/]+)\/run$/
 const SUMMARY_MAX_CHARACTERS = 3200
-const MAX_CANVAS_AGENT_STEPS = 5
-const MAX_CANVAS_TOOL_CALLS = 8
+const MAX_CANVAS_AGENT_STEPS = 8
+const MAX_CANVAS_TOOL_CALLS = 14
+const MAX_CANVAS_CALLS_PER_STEP = 6
 
 export interface DshCanvasCitation {
   readonly n: number
@@ -103,7 +106,7 @@ Reply in the user's language (default to Simplified Chinese with mainland China 
 Return ONLY a single valid JSON object (no Markdown fences, no prose outside JSON) matching ONE of these two actions:
 
 ACTION A — Retrieve book/chapter/shelf/note evidence first:
-{"action":"retrieve","calls":[ ...1 to 3 calls... ]}
+{"action":"retrieve","calls":[ ...1 to 6 calls... ]}
 Supported calls:
 - {"tool":"read_book_passage","bookId"?:string,"chapterHref"?:string,"chapter"?:number,"start"?:number}
 - {"tool":"get_book_outline","bookId"?:string,"fromChapter"?:number}
@@ -194,13 +197,13 @@ export class LocalAiRunner {
   isEnabled(): boolean {
     if (this.mode !== 'dsh') return false
     const llm = this.getService<MinimalLlmService>('llm')
-    return Boolean(llm && typeof llm.prepareCall === 'function')
+    return Boolean(llm && (typeof llm.prepareCall === 'function' || typeof llm.stream === 'function'))
   }
 
   async resolveModel(signal?: AbortSignal): Promise<LocalAiModelSelection | null> {
     if (this.mode !== 'dsh') return null
     const llm = this.getService<MinimalLlmService>('llm')
-    if (!llm || typeof llm.prepareCall !== 'function') return null
+    if (!llm || (typeof llm.prepareCall !== 'function' && typeof llm.stream !== 'function')) return null
 
     const defaults = this.getService<MinimalDefaultModelService>('agentDefaultModel')
     try {
@@ -237,39 +240,84 @@ export class LocalAiRunner {
   }): Promise<{ text: string; modelLabel: string }> {
     const llm = this.getService<MinimalLlmService>('llm')
     if (!llm) throw new Error('DSH ctx.llm service is unavailable.')
-    const prepared = await llm.prepareCall(
-      {
-        provider: params.selection.provider,
-        model: params.selection.model,
-      },
-      params.signal,
-    )
+    const baseRoute = {
+      provider: params.selection.provider,
+      model: params.selection.model,
+    }
+    const proposedConfig: Record<string, unknown> = {
+      ...baseRoute,
+      ...(params.selection.reasoningEffort ? { reasoningEffort: params.selection.reasoningEffort } : {}),
+    }
+    const userMessage = {
+      id: `ir-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+      role: 'user' as const,
+      content: [{ type: 'text' as const, text: params.userPrompt }],
+      source: { kind: 'user' as const },
+    }
+
+    let chunks: AsyncIterable<MinimalLlmStreamChunk>
+    if (typeof llm.prepareCall === 'function') {
+      let prepared: MinimalPreparedCall
+      try {
+        prepared = await llm.prepareCall(proposedConfig, params.signal)
+      } catch (err) {
+        if (
+          params.selection.reasoningEffort
+          && (err as { code?: unknown } | null)?.code === 'UNSUPPORTED_REASONING_EFFORT'
+        ) {
+          prepared = await llm.prepareCall(baseRoute, params.signal)
+        } else {
+          throw err
+        }
+      }
+      // CRITICAL: Never override any LlmCallConfig field (`provider`, `model`,
+      // `reasoningEffort`, `temperature`, `maxTokens`, `stop`) after spreading
+      // `prepared.config` — `@deepseek-ai/dsh-llm` checks `callConfigEquals`
+      // before dispatch and rejects any drift with `INVALID_PREPARED_CALL`.
+      // Also omit explicit `temperature` so reasoning/thinking models across
+      // DeepSeek, OpenAI/Codex, and Anthropic accept the request cleanly.
+      chunks = prepared.stream({
+        ...prepared.config,
+        system: params.systemPrompt,
+        messages: [userMessage],
+        ...(params.signal ? { signal: params.signal } : {}),
+      })
+    } else if (typeof llm.stream === 'function') {
+      chunks = llm.stream({
+        ...proposedConfig,
+        system: params.systemPrompt,
+        messages: [userMessage],
+        ...(params.signal ? { signal: params.signal } : {}),
+      })
+    } else {
+      throw new Error('DSH ctx.llm service has no stream entry point.')
+    }
+
     let text = ''
+    const blockEndTexts: string[] = []
+    let finishKind: string | undefined
     let finishError: string | undefined
-    for await (const chunk of prepared.stream({
-      ...prepared.config,
-      system: params.systemPrompt,
-      messages: [
-        {
-          role: 'user',
-          content: [{ type: 'text', text: params.userPrompt }],
-        },
-      ],
-      maxTokens: params.maxTokens,
-      temperature: params.temperature,
-      ...(params.signal ? { signal: params.signal } : {}),
-    })) {
+    for await (const chunk of chunks) {
       if (chunk.type === 'text-delta' && typeof chunk.text === 'string') {
         text += chunk.text
-      } else if (chunk.type === 'finish' && (chunk.reason?.kind === 'error' || chunk.reason?.kind === 'aborted')) {
-        finishError = chunk.reason.failure?.message || `LLM finish reason: ${chunk.reason.kind}`
+      } else if (chunk.type === 'block-end' && chunk.block?.type === 'text' && typeof chunk.block.text === 'string') {
+        blockEndTexts.push(chunk.block.text)
+      } else if (chunk.type === 'finish') {
+        finishKind = chunk.reason?.kind
+        if (finishKind === 'error' || finishKind === 'aborted') {
+          finishError = chunk.reason?.failure?.message || `LLM finish reason: ${finishKind}`
+        }
       }
     }
     if (finishError) {
       throw new Error(finishError)
     }
-    const cleaned = stripJsonFence(text)
+    const rawText = text.length > 0 ? text : blockEndTexts.join('')
+    const cleaned = stripJsonFence(rawText)
     if (!cleaned) {
+      if (finishKind === 'max-tokens') {
+        throw new Error('DSH model reached maxTokens before completing JSON output.')
+      }
       throw new Error('DSH LLM returned an empty response.')
     }
     return {
@@ -796,7 +844,7 @@ export class LocalAiRunner {
         if (!mustDraw && parsed.action === 'retrieve' && Array.isArray(parsed.calls) && parsed.calls.length > 0) {
           const calls = parsed.calls
             .filter((c): c is Record<string, unknown> => Boolean(c && typeof c === 'object' && !Array.isArray(c)))
-            .slice(0, Math.min(3, MAX_CANVAS_TOOL_CALLS - usedToolCalls))
+            .slice(0, Math.min(MAX_CANVAS_CALLS_PER_STEP, MAX_CANVAS_TOOL_CALLS - usedToolCalls))
           for (const call of calls) {
             signal?.throwIfAborted()
             usedToolCalls += 1

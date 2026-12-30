@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { PROXY_PREFIX, type CacheStatusResponse, type HandoverAskResponse, type PluginStatusResponse } from '../types.ts'
+import {
+  PROXY_PREFIX,
+  type CacheStatusResponse,
+  type HandoverAskResponse,
+  type PluginStatusResponse,
+  type PluginUpdateResponse,
+} from '../types.ts'
 import { ProxyApiError, readerClientApi } from './api.ts'
 import type { InfiniteReaderLocaleKey } from './locales.ts'
 
@@ -39,6 +45,42 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
+async function copyToClipboard(text: string): Promise<boolean> {
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch {
+    /* fall through to legacy textarea copy */
+  }
+  try {
+    const ta = document.createElement('textarea')
+    ta.value = text
+    ta.setAttribute('readonly', '')
+    ta.style.position = 'fixed'
+    ta.style.opacity = '0'
+    document.body.appendChild(ta)
+    ta.select()
+    const ok = document.execCommand('copy')
+    document.body.removeChild(ta)
+    return ok
+  } catch {
+    return false
+  }
+}
+
+function formatPublishedDate(raw: string | null): string | null {
+  if (!raw) return null
+  const ms = Date.parse(raw)
+  if (!Number.isFinite(ms)) return null
+  try {
+    return new Date(ms).toLocaleDateString(undefined, { year: 'numeric', month: '2-digit', day: '2-digit' })
+  } catch {
+    return raw.slice(0, 10)
+  }
+}
+
 function BrandMark() {
   return (
     <span className="ir-brand-mark ir-brand-mark--sm" aria-hidden="true">
@@ -67,6 +109,10 @@ export function ReaderPanel({ compact, t, initialAppUrl, onOpenSession, onHandov
   const [cacheOpen, setCacheOpen] = useState(false)
   const [cacheInfo, setCacheInfo] = useState<CacheStatusResponse | null>(null)
   const [cacheBusy, setCacheBusy] = useState(false)
+  const [updateInfo, setUpdateInfo] = useState<PluginUpdateResponse | null>(null)
+  const [updateModalOpen, setUpdateModalOpen] = useState(false)
+  const [updateBusy, setUpdateBusy] = useState(false)
+  const [copiedKey, setCopiedKey] = useState<string | null>(null)
   const [shelfFrameLoaded, setShelfFrameLoaded] = useState(false)
   const [frameKey, setFrameKey] = useState(0)
   const frameRef = useRef<HTMLIFrameElement | null>(null)
@@ -114,9 +160,32 @@ export function ReaderPanel({ compact, t, initialAppUrl, onOpenSession, onHandov
     }
   }, [email, handleApiError])
 
+  const checkForUpdates = useCallback(async (force = false, notifyIfLatest = false) => {
+    setUpdateBusy(true)
+    try {
+      const info = await readerClientApi.checkUpdate(force)
+      setUpdateInfo(info)
+      if (notifyIfLatest) {
+        if (info.updateAvailable && info.latestVersion) {
+          setCacheOpen(false)
+          setUpdateModalOpen(true)
+        } else if (info.error) {
+          flashNotice(t('updateCheckFailed'))
+        } else {
+          flashNotice(t('updateUpToDate', { version: info.currentVersion }))
+        }
+      }
+    } catch {
+      if (notifyIfLatest) flashNotice(t('updateCheckFailed'))
+    } finally {
+      setUpdateBusy(false)
+    }
+  }, [flashNotice, t])
+
   useEffect(() => {
     void loadStatus()
-    // Initial status fetch only.
+    void checkForUpdates(false, false)
+    // Initial status & update fetch only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -199,6 +268,14 @@ export function ReaderPanel({ compact, t, initialAppUrl, onOpenSession, onHandov
       }
     }
   }
+
+  const onCopyText = useCallback(async (key: string, value: string) => {
+    const ok = await copyToClipboard(value)
+    if (ok) {
+      setCopiedKey(key)
+      setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1800)
+    }
+  }, [])
 
   const onClearCache = async () => {
     setCacheBusy(true)
@@ -308,13 +385,16 @@ export function ReaderPanel({ compact, t, initialAppUrl, onOpenSession, onHandov
   }, [status?.connected])
 
   useEffect(() => {
-    if (!loginModalOpen) return
+    if (!loginModalOpen && !updateModalOpen) return
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setLoginModalOpen(false)
+      if (event.key === 'Escape') {
+        setLoginModalOpen(false)
+        setUpdateModalOpen(false)
+      }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [loginModalOpen])
+  }, [loginModalOpen, updateModalOpen])
 
   return (
     <div className={compact ? 'ir-root' : 'ir-root ir-root--main'}>
@@ -342,6 +422,20 @@ export function ReaderPanel({ compact, t, initialAppUrl, onOpenSession, onHandov
               {t('emailSignInCta')}
             </button>
           )}
+          {updateInfo?.updateAvailable && updateInfo.latestVersion && updateInfo.downloadUrl && (
+            <button
+              type="button"
+              className="ir-btn ir-btn--sm ir-btn--update"
+              onClick={() => {
+                setCacheOpen(false)
+                setUpdateModalOpen(true)
+              }}
+            >
+              {compact
+                ? t('updateBadgeCompact', { version: updateInfo.latestVersion })
+                : t('updateBadge', { version: updateInfo.latestVersion })}
+            </button>
+          )}
           <button
             type="button"
             className="ir-btn ir-btn--sm"
@@ -357,6 +451,7 @@ export function ReaderPanel({ compact, t, initialAppUrl, onOpenSession, onHandov
               onClick={() => {
                 reloadFrame()
                 void loadStatus()
+                void checkForUpdates(true, false)
               }}
               disabled={loadingStatus}
             >
@@ -394,6 +489,23 @@ export function ReaderPanel({ compact, t, initialAppUrl, onOpenSession, onHandov
                 {cacheBusy ? t('cacheClearing') : t('cacheClear')}
               </button>
             </>
+          )}
+          {updateInfo?.currentVersion && (
+            <div className="ir-cache-footer">
+              <span className="ir-muted">{t('pluginVersionLabel', { version: updateInfo.currentVersion })}</span>
+              <button
+                type="button"
+                className="ir-link-btn"
+                disabled={updateBusy}
+                onClick={() => void checkForUpdates(true, true)}
+              >
+                {updateBusy
+                  ? t('updateChecking')
+                  : updateInfo.updateAvailable && updateInfo.latestVersion
+                    ? t('updateBadge', { version: updateInfo.latestVersion })
+                    : t('updateCheck')}
+              </button>
+            </div>
           )}
         </div>
       )}
@@ -443,6 +555,102 @@ export function ReaderPanel({ compact, t, initialAppUrl, onOpenSession, onHandov
           onLoad={() => setShelfFrameLoaded(true)}
         />
       </div>
+
+      {updateModalOpen && updateInfo?.updateAvailable && updateInfo.latestVersion && updateInfo.downloadUrl && (() => {
+        const pkgUrl = updateInfo.downloadUrl
+        const desktopCmd = `"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add ${pkgUrl}`
+        const webCmd = `dsh plugin --profile web add ${pkgUrl}`
+        const pubDate = formatPublishedDate(updateInfo.publishedAt)
+        const rows = [
+          { key: 'url', label: t('updateUrlLabel'), value: pkgUrl },
+          { key: 'desktop', label: t('updateDesktopCmdLabel'), value: desktopCmd },
+          { key: 'web', label: t('updateWebCmdLabel'), value: webCmd },
+        ]
+        return (
+          <div
+            className="ir-modal-backdrop"
+            role="presentation"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setUpdateModalOpen(false)
+            }}
+          >
+            <section
+              className="ir-auth-card ir-modal-card ir-update-card"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="ir-update-modal-title"
+            >
+              <div className="ir-modal-head">
+                <div className="ir-welcome-brand">
+                  <BrandMark />
+                  <div className="ir-auth-card-head">
+                    <h3 id="ir-update-modal-title">{t('updateModalTitle')}</h3>
+                    <div className="ir-update-meta">
+                      <span className="ir-pill ir-pill--update">
+                        {t('updateVersionRange', { current: updateInfo.currentVersion, latest: updateInfo.latestVersion })}
+                      </span>
+                      {pubDate && <span className="ir-muted">{t('updateReleaseDate', { date: pubDate })}</span>}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="ir-modal-close"
+                  aria-label={t('closeModal')}
+                  onClick={() => setUpdateModalOpen(false)}
+                >
+                  ×
+                </button>
+              </div>
+
+              <p className="ir-muted" style={{ margin: 0 }}>{t('updateGuide')}</p>
+
+              {updateInfo.notes && (
+                <div className="ir-update-notes">
+                  <strong>{t('updateNotesLabel')}</strong>
+                  <p>{updateInfo.notes}</p>
+                </div>
+              )}
+
+              <div className="ir-update-rows">
+                {rows.map((row) => (
+                  <div className="ir-update-row" key={row.key}>
+                    <span className="ir-muted">{row.label}</span>
+                    <div className="ir-update-copy-box">
+                      <code className="ir-update-code">{row.value}</code>
+                      <button
+                        type="button"
+                        className="ir-btn ir-btn--sm"
+                        onClick={() => void onCopyText(row.key, row.value)}
+                      >
+                        {copiedKey === row.key ? t('copied') : t('copy')}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="ir-row" style={{ justifyContent: 'space-between' }}>
+                <button
+                  type="button"
+                  className="ir-link-btn"
+                  disabled={updateBusy}
+                  onClick={() => void checkForUpdates(true, true)}
+                >
+                  {updateBusy ? t('updateChecking') : t('updateCheck')}
+                </button>
+                <button
+                  type="button"
+                  className="ir-btn ir-btn--sm"
+                  onClick={() => setUpdateModalOpen(false)}
+                >
+                  {t('closeModal')}
+                </button>
+              </div>
+            </section>
+          </div>
+        )
+      })()}
 
       {loginModalOpen && !status?.connected && (
         <div

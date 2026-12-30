@@ -85,7 +85,14 @@ async function* consumeCanvasSse(res: Response, fallbackItemId: string): AsyncGe
     if (name === 'canvas_card') return { type: 'canvas_card', itemId: String(parsed.itemId ?? fallbackItemId), spec: parsed.spec as CanvasSpec, scene: parsed.scene as CanvasSceneData, citations: (parsed.citations as CanvasCitation[]) ?? [] }
     if (name === 'answer') return { type: 'answer', text: String(parsed.text ?? '') }
     if (name === 'done') return { type: 'done', status: parsed.status as string | undefined }
-    if (name === 'error') return { type: 'error', code: parsed.code as string | undefined, message: errorText(String(parsed.message ?? 'Agent failed'), 'Agent failed') }
+    if (name === 'error') {
+      const code = parsed.code as string | undefined
+      const rawMsg = String(parsed.message ?? '')
+      const message = code === 'dsh_canvas_failed' && rawMsg
+        ? (t(rawMsg) !== rawMsg ? t(rawMsg) : rawMsg)
+        : errorText(rawMsg || '画布生成失败', '画布生成失败')
+      return { type: 'error', code, message }
+    }
     return null
   }
   try {

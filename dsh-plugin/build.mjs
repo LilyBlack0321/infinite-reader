@@ -8,6 +8,7 @@ const libDir = path.join(root, 'lib')
 fs.mkdirSync(libDir, { recursive: true })
 
 // 1. Emit TypeScript declarations for Host and Client faces.
+const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
 const tsc = path.join(root, 'node_modules/.bin/tsc')
 if (fs.existsSync(tsc)) {
   execFileSync(tsc, ['-p', 'tsconfig.json', '--emitDeclarationOnly'], { cwd: root, stdio: 'inherit' })
@@ -23,6 +24,9 @@ await esbuild.build({
   target: 'node22',
   outfile: path.join(libDir, 'index.js'),
   sourcemap: true,
+  define: {
+    __IR_PLUGIN_VERSION__: JSON.stringify(String(pkg.version)),
+  },
   external: [
     'node:*',
     '@deepseek-ai/cordis',
@@ -61,6 +65,7 @@ const clientResult = await esbuild.build({
   ],
   define: {
     'process.env.NODE_ENV': JSON.stringify('production'),
+    __IR_PLUGIN_VERSION__: JSON.stringify(String(pkg.version)),
   },
   plugins: [
     {
@@ -73,7 +78,6 @@ const clientResult = await esbuild.build({
 })
 
 const jsCode = clientResult.outputFiles[0].text
-const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
 const wrapped = [
   `window.__ModuleLoader__.load({ id: ${JSON.stringify(pkg.name)}, factory: (require) => {`,
   'var module = { exports: {} }; var exports = module.exports;',

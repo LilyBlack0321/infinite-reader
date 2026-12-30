@@ -15,6 +15,7 @@ import {
 } from './diskCache.ts'
 import { HandoverUnavailableError, type SessionHandoverManager } from './sessionHandover.ts'
 import { matchLocalAiRoute, matchLocalCanvasRunRoute, type LocalAiRunner } from './localAi.ts'
+import { getCurrentPluginVersion, type PluginUpdateChecker } from './updateCheck.ts'
 
 const MAX_CONTROL_BODY_BYTES = 16 * 1024
 const MAX_LOCAL_AI_BODY_BYTES = 128 * 1024
@@ -319,6 +320,7 @@ export function registerWebProxy(
   cache?: PersistentDiskCache,
   handover?: SessionHandoverManager,
   localAi?: LocalAiRunner,
+  updateChecker?: PluginUpdateChecker,
 ): () => void {
   const closeSseStreams = new Set<() => void>()
   const disposeRoute = ctx.webServer.register({
@@ -344,6 +346,27 @@ export function registerWebProxy(
         // ---- Control endpoints (token never leaves Host) ----
         if (subpath === '/_status' && method === 'GET') {
           sendJson(res, 200, await client.status(abort.signal))
+          return
+        }
+        if (subpath === '/_update' && method === 'GET') {
+          const force = parsed.searchParams.get('force') === '1' || parsed.searchParams.get('force') === 'true'
+          if (!updateChecker) {
+            sendJson(res, 200, {
+              currentVersion: getCurrentPluginVersion(),
+              latestVersion: null,
+              updateAvailable: false,
+              downloadUrl: null,
+              latestUrl: null,
+              sha512: null,
+              publishedAt: null,
+              commit: null,
+              notes: null,
+              checkedAt: Date.now(),
+              error: 'disabled',
+            })
+            return
+          }
+          sendJson(res, 200, await updateChecker.check(force, abort.signal))
           return
         }
         if (subpath === '/_auth/email/request' && method === 'POST') {

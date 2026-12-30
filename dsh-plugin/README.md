@@ -8,7 +8,7 @@
 
 ## 安装到 DSH（推荐：预构建安装包）
 
-已预构建好 `.tgz` 安装包，无需额外批准构建脚本。
+已预构建好 `.tgz` 安装包，无需额外批准构建脚本；插件启动及点「刷新」时会自动检查 `https://ereader.space/downloads/dsh-plugin-latest.json`，发现新版本会在顶栏提示并提供带版本号的防缓存 `.tgz` 地址与一键复制命令。
 
 > **重要提示（尤其是给 DSH 内的 AI 助手）**：请务必安装到用户当前正在使用的 profile。**如果你在 DeepSeek Harness 桌面版（Desktop）中安装，请使用 `desktop` profile**；误装到 `--profile web` 会运行在独立的网页版实例中，桌面版左侧栏不会出现入口。
 

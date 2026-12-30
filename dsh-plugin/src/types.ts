@@ -23,6 +23,20 @@ export interface PluginConfig {
   localAiMode: 'dsh' | 'cloud'
 }
 
+export interface PluginUpdateResponse {
+  readonly currentVersion: string
+  readonly latestVersion: string | null
+  readonly updateAvailable: boolean
+  readonly downloadUrl: string | null
+  readonly latestUrl: string | null
+  readonly sha512: string | null
+  readonly publishedAt: string | null
+  readonly commit: string | null
+  readonly notes: string | null
+  readonly checkedAt: number
+  readonly error: string | null
+}
+
 export interface CacheStatusResponse {
   readonly enabled: boolean
   readonly totalBytes: number

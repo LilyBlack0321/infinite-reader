@@ -3,7 +3,9 @@ import { EventEmitter } from 'node:events'
 import { Readable } from 'node:stream'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import test from 'node:test'
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
+import LlmRuntime, { LlmAdapter, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import type { GenerateOptions, LlmResolvedModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { InfiniteReaderApiError, type InfiniteReaderClient } from '../src/host/client.ts'
 import { LocalAiRunner, extractJsonObjectText, matchLocalAiRoute, matchLocalCanvasRunRoute, stripJsonFence } from '../src/host/localAi.ts'
 import { registerWebProxy, resolveAssetTarget, rewriteAppShellHtml } from '../src/host/proxy.ts'
@@ -419,4 +421,179 @@ test('proxy streams multi-step Canvas Excalidraw agent via DSH ctx.llm (402 sear
   assert.match(sseText, /"id":"repaired"/)
   assert.match(sseText, /event: answer\ndata: \{"text":"已根据第三章原文绘制日本飞行员训练结构图。"\}/)
   assert.match(sseText, /event: done\ndata: \{"operationId":"op-dsh-canvas-1","status":"done"\}/)
+})
+
+test('LocalAiRunner passes real @deepseek-ai/dsh-llm LlmRuntime prepareCall config equality guard with adapter defaults', async () => {
+  const cordis = new Context()
+  const fiber = await cordis.plugin(LlmRuntime)
+
+  const capturedCalls: GenerateOptions[] = []
+  const scriptedReplies = [
+    JSON.stringify({
+      action: 'retrieve',
+      calls: [
+        { tool: 'get_book_outline' },
+        { tool: 'read_book_passage', chapter: 1 },
+        { tool: 'read_book_passage', chapter: 2 },
+        { tool: 'read_book_passage', chapter: 3 },
+        { tool: 'read_book_passage', chapter: 4 },
+      ],
+    }),
+    JSON.stringify({
+      action: 'draw',
+      summary: '已汇总九位诗人的核心脉络。',
+      spec: {
+        kind: 'table',
+        title: '九位诗人脉络总表',
+        columns: ['诗人', '时代与核心转化'],
+        rows: [
+          ['屈原', '乱世孤忠，以骚体转化沉痛'],
+          ['陶渊明', '归田守拙，化忧患为平淡自然'],
+        ],
+        rowCitations: [[1], [2]],
+      },
+    }),
+    '{"text":"中心主题","children":[]}',
+  ]
+
+  class StrictAdapter extends LlmAdapter {
+    override async resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
+      if (model === 'non-reasoning-model') {
+        return {
+          provider,
+          id: model,
+          name: 'Non-Reasoning',
+          defaultMaxTokens: 64_000,
+          context: { contextWindow: 128_000 },
+        }
+      }
+      return {
+        provider,
+        id: model,
+        name: 'DeepSeek V4 Pro',
+        defaultMaxTokens: 256_000,
+        context: { contextWindow: 1_000_000 },
+        reasoning: {
+          efforts: [
+            { id: ReasoningEffortId('off'), name: 'Off' },
+            { id: ReasoningEffortId('high'), name: 'High' },
+          ],
+          defaultEffort: ReasoningEffortId('high'),
+        },
+      }
+    }
+
+    override async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+      capturedCalls.push(options)
+      const reply = scriptedReplies.shift() ?? '{}'
+      yield { type: 'block-start', index: 0, blockType: 'reasoning' }
+      yield { type: 'reasoning-delta', index: 0, text: 'analyzing chapters...' }
+      yield { type: 'block-end', index: 0, block: { type: 'reasoning', text: 'analyzing chapters...' } }
+      yield { type: 'block-start', index: 1, blockType: 'text' }
+      yield { type: 'text-delta', index: 1, text: reply }
+      yield { type: 'block-end', index: 1, block: { type: 'text', text: reply } }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    }
+  }
+
+  cordis.llm.registerAdapter(['deepseek-official'], new StrictAdapter())
+
+  let currentSel = { provider: 'deepseek-official', model: 'deepseek-v4-pro' } as {
+    provider: string
+    model: string
+    reasoningEffort?: string
+  }
+  const hostCtx = {
+    get: (k: string) => {
+      if (k === 'llm') return cordis.llm
+      if (k === 'agentDefaultModel') return { currentSelection: () => currentSel }
+      return undefined
+    },
+  } as unknown as Context
+
+  let importedStatus = ''
+  const client = {
+    config: { baseUrl: DEFAULT_BASE_URL, allowLoopbackHttp: false, requestTimeoutMs: 5000, cacheEnabled: true, maxCacheMb: 128, localAiMode: 'dsh' },
+    requestJson: async (apiPath: string, init?: { body?: string }) => {
+      if (apiPath === '/api/books/b9/canvas/c9/prepare') {
+        return {
+          hasScene: false,
+          item: { id: 'c9', title: '总结一下本书的九位诗人', cardKind: 'table', anchor: { chapter: 0, start: 0, end: 42, quote: '本书选择了九位诗人。' }, spec: null },
+        }
+      }
+      if (apiPath.startsWith('/api/agent-tools/books/b9/outline')) {
+        return {
+          book: { bookId: 'b9', title: '九诗心', chapterCount: 9 },
+          chapters: [1, 2, 3, 4].map((ch) => ({ chapter: ch, title: `第${ch}章`, href: `ch${ch}.xhtml`, start: 0, end: 500 })),
+          nextChapter: null,
+        }
+      }
+      if (apiPath.startsWith('/api/agent-tools/books/b9/passage?')) {
+        const ch = Number(new URL(apiPath, 'http://ir.local').searchParams.get('chapter') ?? '1')
+        return {
+          bookId: 'b9',
+          bookTitle: '九诗心',
+          passages: [{ chunkId: `ck-${ch}`, chapter: ch, chapterTitle: `第${ch}章`, chapterHref: `ch${ch}.xhtml`, start: 0, end: 120, text: `第${ch}章诗人原文摘录` }],
+          nextStart: null,
+        }
+      }
+      if (apiPath === '/api/books/b9/canvas/c9/import') {
+        const body = JSON.parse(init?.body ?? '{}') as { status: string; spec: Record<string, unknown>; citations: unknown[]; error?: string }
+        importedStatus = body.status
+        if (body.status === 'failed') {
+          throw new Error(`Unexpected failure import: ${body.error}`)
+        }
+        return {
+          status: 'ready',
+          spec: body.spec,
+          scene: { elements: [{ id: 'table-ok' }], appState: {}, width: 720, height: 360 },
+          citations: body.citations,
+          warnings: [],
+        }
+      }
+      if (apiPath === '/api/books/b9/mindmap/prepare') {
+        return { status: 'needs_llm', title: '序', systemPrompt: 'MM_SYS', userPrompt: 'MM_USER', maxTokens: 1200, temperature: 0.2 }
+      }
+      if (apiPath === '/api/books/b9/mindmap/import') {
+        const body = JSON.parse(init?.body ?? '{}') as { content: string; model: string }
+        return { status: 'ready', result: { title: '序', tree: JSON.parse(body.content), model: body.model }, cached: false }
+      }
+      throw new Error(`Unexpected path: ${apiPath}`)
+    },
+  } as unknown as InfiniteReaderClient
+
+  try {
+    const runner = new LocalAiRunner({ ctx: hostCtx, client, mode: 'dsh' })
+    const events: Array<{ event: string; data: unknown }> = []
+    await runner.streamCanvasRun({
+      bookId: 'b9',
+      itemId: 'c9',
+      body: {
+        operationId: 'op-real-runtime',
+        instruction: '总结一下本书的九位诗人',
+        preferredKind: 'table',
+        selection: { text: '本书选择了九位诗人。他们的共同特点是身处于大变局的时代。' },
+      },
+      selection: currentSel,
+      emit: (event, data) => events.push({ event, data }),
+    })
+
+    assert.equal(importedStatus, 'ready')
+    assert.equal(events.some((e) => e.event === 'error'), false)
+    assert.equal(events.some((e) => e.event === 'canvas_card'), true)
+    assert.equal(events.at(-1)?.event, 'done')
+    // All 5 calls in step 1 were executed (no longer truncated at 3), and adapter defaults stayed intact!
+    assert.equal(capturedCalls.length, 2)
+    assert.equal(capturedCalls[0]?.reasoningEffort, 'high')
+    assert.equal(capturedCalls[0]?.temperature, undefined)
+
+    // Verify stale reasoningEffort on a non-reasoning model gracefully retries without reasoningEffort.
+    currentSel = { provider: 'deepseek-official', model: 'non-reasoning-model', reasoningEffort: 'high' }
+    const mmRes = await runner.handlePost('books/b9/mindmap', { target: 'ch0' })
+    assert.equal(mmRes.handled, true)
+    assert.equal(capturedCalls[2]?.model, 'non-reasoning-model')
+    assert.equal(capturedCalls[2]?.reasoningEffort, undefined)
+  } finally {
+    fiber.dispose()
+  }
 })

@@ -8,6 +8,7 @@ import { LocalAiRunner } from './host/localAi.ts'
 import { registerWebProxy } from './host/proxy.ts'
 import { SessionHandoverManager, defaultStateRoot } from './host/sessionHandover.ts'
 import { registerReaderTools } from './host/tools.ts'
+import { PluginUpdateChecker } from './host/updateCheck.ts'
 import { DEFAULT_BASE_URL, type PluginConfig } from './types.ts'
 
 export const name = 'infinite-reader'
@@ -46,8 +47,12 @@ export function apply(ctx: Context, rawConfig: Partial<PluginConfig> = {}): void
     client,
     mode: config.localAiMode,
   })
+  const updateChecker = new PluginUpdateChecker({
+    baseUrl: config.baseUrl,
+    allowLoopbackHttp: config.allowLoopbackHttp,
+  })
   ctx.effect(() => registerAccountAuthFlow(ctx, client), 'infinite-reader: authorization flow')
-  ctx.effect(() => registerWebProxy(ctx, client, globalThis.fetch, cache, handover, localAi), 'infinite-reader: authenticated proxy')
+  ctx.effect(() => registerWebProxy(ctx, client, globalThis.fetch, cache, handover, localAi, updateChecker), 'infinite-reader: authenticated proxy')
   ctx.effect(() => registerReaderTools(ctx, client), 'infinite-reader: reading tools')
   ctx.effect(() => handover.attachSessionSyncListener(), 'infinite-reader: chat sync listener')
 }
