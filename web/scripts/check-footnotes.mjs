@@ -78,6 +78,24 @@ imageZip.file('chapter.xhtml', `<html xmlns="http://www.w3.org/1999/xhtml" xmlns
 <p>Terminal reference<a epub:type="noteref" href="#note"><img src="note.svg"/></a></p>
 </body></html>`)
 for (const name of ['note.svg', 'picture.svg', 'missing.svg', 'mark.svg', 'figure.svg', 'link.svg']) imageZip.file(name, '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><circle cx="12" cy="12" r="10" fill="brown"/></svg>')
+const cssSuperZip = new JSZip()
+cssSuperZip.file('META-INF/container.xml', '<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>')
+cssSuperZip.file('book.opf', '<package><metadata><title>CSS Super Endnotes</title><language>zh</language></metadata><manifest><item id="css" href="stylesheet.css" media-type="text/css"/><item id="ch" href="text/ch1.html" media-type="application/xhtml+xml"/><item id="notes" href="text/notes.html" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="ch"/><itemref idref="notes"/></spine></package>')
+cssSuperZip.file('stylesheet.css', '.math-super { font-size: 0.75em; vertical-align: super } .zhusi { display: block; font-size: 0.75em; text-indent: 0 }')
+cssSuperZip.file('text/ch1.html', `<html xmlns="http://www.w3.org/1999/xhtml"><head><link href="../stylesheet.css" rel="stylesheet" type="text/css"/></head><body>
+<p>土原居然就是“漠漠水田飞白鹭，阴阴夏木啭黄鹂”<span class="math-super"><a id="z13" href="notes.html#bz13">[13]</a></span>的积雨辋川。</p>
+<p>山中与裴秀才迪书<span class="math-super"><a id="z14" href="notes.html#bz14">[14]</a></span></p>
+<p>普通平方 E=mc<span class="math-super">2</span>，普通链接<a id="z9" href="notes.html#bz9">[9]</a>，缺失尾注<span class="math-super"><a id="z99" href="notes.html#missing">[99]</a></span>。</p>
+</body></html>`)
+cssSuperZip.file('text/notes.html', `<html xmlns="http://www.w3.org/1999/xhtml"><head><link href="../stylesheet.css" rel="stylesheet" type="text/css"/></head><body>
+<p class="zhusi"><a id="bz13" href="ch1.html#z13">[13]</a>《积雨辋川庄作》，《王维集校注》，中华书局，1997年，第444页。</p>
+<p class="zhusi"><a id="bz14" href="ch1.html#z14">[14]</a>《山中与裴秀才迪书》，《王维集校注》，中华书局，1997年，第929页。</p>
+<p class="zhusi"><a id="bz9" href="ch1.html#z9">[9]</a>普通非上标互链。</p>
+</body></html>`)
+const cssSuperFixture = await cssSuperZip.generateAsync({type:'base64'})
+const cssSuperBaselineZip = await JSZip.loadAsync(cssSuperFixture, {base64:true})
+for (const [name, file] of Object.entries(cssSuperBaselineZip.files)) if (name.endsWith('.html')) cssSuperBaselineZip.file(name, (await file.async('string')).replaceAll('href=', 'data-href='))
+const cssSuperBaseline = await cssSuperBaselineZip.generateAsync({type:'base64'})
 const imageFixture = await imageZip.generateAsync({type:'base64'})
 const browser = await puppeteer.launch({ executablePath:process.env.CHROME_BIN || '/usr/bin/chromium', headless:true, args:['--no-sandbox','--use-angle=swiftshader','--use-gl=angle','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'], defaultViewport:{width:1440,height:900} })
 const page = await browser.newPage()
@@ -172,6 +190,24 @@ try {
   const multi = legacy.notes.find(n => n.id === 'text/notes.html#F11-12')
   check(multi.text.includes('First paragraph.\n') && multi.text.includes('Second paragraph.\n') && multi.text.endsWith('Final paragraph.') && legacy.multiBlocks === 3, 'multi-paragraph endnotes include every paragraph and hide all definition blocks together')
   check(legacy.notes.find(n => n.id.endsWith('#F11-13')).text === 'Independent first note.' && legacy.notes.find(n => n.id.endsWith('#F11-14')).text === 'Independent second note.' && !legacy.notes.some(n => n.id.endsWith('#F11-15')), 'list-item expansion never absorbs a separately anchored note')
+  const cssSuper = await page.evaluate(async (data, baseline) => {
+    const {parseEpub} = await import('/src/book/epub.ts')
+    const decode = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer
+    const source = b => b.chapters.map(c => [c.textLength, c.blocks.map(b => [b.start, b.text])])
+    const book = await parseEpub(decode(data)), old = await parseEpub(decode(baseline))
+    return {
+      stable: JSON.stringify(source(book)) === JSON.stringify(source(old)),
+      notes: book.chapters.flatMap(c => c.blocks.flatMap(b => b.runs.filter(r => r.footnote).map(r => ({ label: r.text, sup: !!r.sup, ...r.footnote })))),
+      hiddenDefs: book.chapters.flatMap(c => c.blocks.filter(b => b.footnoteDefinition).map(b => b.footnoteDefinition)),
+      plainSup: book.chapters[0].blocks.flatMap(b => b.runs).some(r => r.text === '2' && r.sup && !r.footnote),
+      missingSup: book.chapters[0].blocks.flatMap(b => b.runs).some(r => r.text === '[99]' && r.sup && !r.footnote),
+      nonSupLink: book.chapters[0].blocks.flatMap(b => b.runs).some(r => r.text === '[9]' && !r.sup && !r.footnote),
+    }
+  }, cssSuperFixture, cssSuperBaseline)
+  check(cssSuper.stable, 'CSS-superscript endnotes preserve every source offset and label')
+  check(cssSuper.notes.length === 2 && cssSuper.notes[0].id === 'text/notes.html#bz13' && cssSuper.notes[1].id === 'text/notes.html#bz14', 'CSS vertical-align:super reciprocal [13]/[14] links resolve as footnotes')
+  check(cssSuper.notes[0].sup && cssSuper.notes[1].sup && cssSuper.notes[0].text === '《积雨辋川庄作》，《王维集校注》，中华书局，1997年，第444页。' && cssSuper.notes[1].text === '《山中与裴秀才迪书》，《王维集校注》，中华书局，1997年，第929页。', 'reciprocal numbered backlinks are cleanly stripped from popup text')
+  check(cssSuper.hiddenDefs.length === 2 && cssSuper.plainSup && cssSuper.missingSup && cssSuper.nonSupLink, 'definitions hidden, non-link and unlinked CSS superscripts raised, and non-superscript [9] link left untouched')
   await openBook(fixture)
   await checkHiddenDefinitions()
   const before = await page.evaluate(() => {window.__originalPag=window.__reader.pagination; return window.__reader.turnedLeaves})

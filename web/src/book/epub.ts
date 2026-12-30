@@ -945,7 +945,8 @@ function convertChapter(doc: Document, ctx: Ctx): Block[] {
     if (tag === 'b' || tag === 'strong' || /^h[1-6]$/.test(tag) === false && css.bold) nextSt.bold = true
     if (tag === 'i' || tag === 'em' || tag === 'cite' || tag === 'dfn' || tag === 'var' || css.italic) nextSt.italic = true
     if (css.italic === false && tag !== 'i' && tag !== 'em') nextSt.italic = false
-    if (tag === 'sup') nextSt.sup = true
+    if (tag === 'sup' || css.valign === 'super') nextSt.sup = true
+    else if (css.valign === 'baseline') delete nextSt.sup
     // Legacy EPUBs wrap quoted prose in <tt> for a contrasting typeface. Let the
     // reader's font choice win there, while explicit code keeps its monospace semantics.
     const quotedProse = kind === 'quote' || activeLiterary?.role === 'quote'
@@ -1106,39 +1107,65 @@ export async function parseEpub(data: Blob | ArrayBuffer): Promise<ParsedBook> {
   }
 
   // Resolve every spine reference first, including references to an earlier spine document.
+  const cssCache = new Map<string, CssRule[]>()
+  const docRulesCache = new Map<string, CssRule[]>()
+  const rulesForDoc = async (doc: Document, docPath: string): Promise<CssRule[]> => {
+    if (docRulesCache.has(docPath)) return docRulesCache.get(docPath)!
+    let rules: CssRule[] = []
+    for (const l of descendants(doc, 'link')) {
+      const href = l.getAttribute('href')
+      if (!href || !/stylesheet/i.test(l.getAttribute('rel') || '')) continue
+      const p = resolvePath(docPath, href)
+      if (!cssCache.has(p)) cssCache.set(p, parseCss((await readText(p)) || ''))
+      rules = rules.concat(cssCache.get(p)!)
+    }
+    for (const s of descendants(doc, 'style')) rules = rules.concat(parseCss(s.textContent || ''))
+    docRulesCache.set(docPath, rules)
+    return rules
+  }
+  const isSuperscriptElement = async (el: Element, docPath: string): Promise<boolean> => {
+    const doc = await readDocument(docPath)
+    if (!doc) return false
+    const rules = await rulesForDoc(doc, docPath)
+    let cur: Element | null = el
+    for (let depth = 0; cur && depth < 4; depth++) {
+      const tag = local(cur)
+      if (tag === 'sup') return true
+      const valign = styleFor(cur, rules).valign
+      if (valign === 'super') return true
+      if (valign === 'baseline' || BLOCK_TAGS.has(tag)) return false
+      cur = cur.parentElement
+    }
+    return false
+  }
   const definitions = new WeakMap<Element, string>()
   const references = new Map<string, WeakMap<Element, Footnote>>()
   for (const item of spineItems) {
     const doc = await readDocument(item.path)
-    if (doc) references.set(item.path, await resolveFootnotes(doc, item.path, resolvePath, readDocument, definitions))
+    if (doc) references.set(item.path, await resolveFootnotes(doc, item.path, resolvePath, readDocument, definitions, isSuperscriptElement))
   }
   // Plain-text footnote definitions are now extracted; drop non-spine DOMs before chapter conversion.
   const spinePaths = new Set(spineItems.map((i) => i.path))
   for (const path of documents.keys()) {
-    if (!spinePaths.has(path)) documents.delete(path)
+    if (!spinePaths.has(path)) {
+      documents.delete(path)
+      docRulesCache.delete(path)
+    }
   }
 
   // chapters
   const chapters: Chapter[] = []
   const hrefToChapter = new Map<string, number>()
-  const cssCache = new Map<string, CssRule[]>()
   for (const item of spineItems) {
     const doc = await readDocument(item.path)
     if (!doc) continue
-    let rules: CssRule[] = []
-    for (const l of descendants(doc, 'link')) {
-      const href = l.getAttribute('href')
-      if (!href || !/stylesheet/i.test(l.getAttribute('rel') || '')) continue
-      const p = resolvePath(item.path, href)
-      if (!cssCache.has(p)) cssCache.set(p, parseCss((await readText(p)) || ''))
-      rules = rules.concat(cssCache.get(p)!)
-    }
-    for (const s of descendants(doc, 'style')) rules = rules.concat(parseCss(s.textContent || ''))
+    const rules = await rulesForDoc(doc, item.path)
     const original = convertChapter(doc, { basePath: item.path, rules })
     const footnotes = references.get(item.path)
     const annotated = convertChapter(doc, { basePath: item.path, rules, footnotes, definitions })
     // Release parsed DOM incrementally so large multi-hundred-chapter EPUBs do not retain every tree in RAM.
     documents.delete(item.path)
+    docRulesCache.delete(item.path)
     // Adding link metadata must never move saved marks or indexed citation offsets.
     const blocks = original.length === annotated.length && original.every((b, i) => b.text === annotated[i].text && b.start === annotated[i].start) ? annotated : original
     if (!blocks.length) continue
