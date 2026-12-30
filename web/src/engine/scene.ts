@@ -527,7 +527,8 @@ export class ReaderScene {
     const config = pag?.config
     if (!config || pag?.fixedLayout) return false
     const expected = this.readingLayout(config)
-    return (['pageW', 'pageH', 'marginTop', 'marginBottom', 'marginInner', 'marginOuter', 'fontSize', 'lineHeight', 'paragraphGap'] as const)
+    if (config.quoteFamily && expected.quoteWeight !== config.quoteWeight) return true
+    return (['pageW', 'pageH', 'marginTop', 'marginBottom', 'marginInner', 'marginOuter', 'fontSize', 'fontWeight', 'lineHeight', 'paragraphGap'] as const)
       .some(key => expected[key] !== config[key])
   }
 

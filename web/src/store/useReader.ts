@@ -8,7 +8,7 @@ import { desktopPositionKey, desktopViewKey, phonePositionKey, readDesktopView, 
 import { mergeReadTimes, orderLibrary, touchLibrary } from '../book/libraryOrder'
 import { t } from '../i18n/runtime.ts'
 import { DEFAULT_NOTE_FONT, noteFontIdOf, type NoteFontId } from '../book/noteFontCatalog'
-import { DEFAULT_READER_FONT, isLocalFont, readerFontIdOf, quoteFontIdOf, type ReaderFontId, type QuoteFontId } from '../book/fontCatalog'
+import { DEFAULT_QUOTE_FONT, DEFAULT_READER_FONT, isLocalFont, readerFontIdOf, quoteFontIdOf, type ReaderFontId, type QuoteFontId } from '../book/fontCatalog'
 import type { LocalFace } from '../book/localFontInfo'
 import { create } from 'zustand'
 import { ApiError, onBillingError } from '../api/http'
@@ -152,7 +152,8 @@ interface ReaderState {
   desk: DeskId
   readerFont: ReaderFontId
   temporaryFont?: LocalFace
-  fontManagerOpen?: boolean
+  temporaryQuoteFont?: LocalFace
+  fontManagerOpen?: 'reader' | 'quote'
   quoteFont: QuoteFontId
   endpaper: EndpaperId
   screenAwakeMinutes: ScreenAwakeMinutes
@@ -216,8 +217,8 @@ interface ReaderState {
   updateBookmarkFromScene(bookmark: Bookmark | null): void
   setTilt(rad: number, animate?: boolean): void
   setReaderFont(id: ReaderFontId, temporary?: LocalFace): Promise<void>
-  setQuoteFont(id: QuoteFontId): Promise<void>
-  setReadingFonts(reader: ReaderFontId, quote: QuoteFontId, temporary?: LocalFace): Promise<void>
+  setQuoteFont(id: QuoteFontId, temporary?: LocalFace): Promise<void>
+  setReadingFonts(reader: ReaderFontId, quote: QuoteFontId, temporary?: LocalFace, temporaryQuote?: LocalFace): Promise<void>
   setDesk(id: DeskId): void
   setEndpaper(id: EndpaperId): void
   setScreenAwakeMinutes(minutes: ScreenAwakeMinutes): void
@@ -1098,29 +1099,36 @@ export const useReader = create<ReaderState>((set, get) => ({
     })
     await storage.updateBook(current.meta.id, { ...progress, lastReadAt })
   },
-  async setReaderFont(value, temporary) { await get().setReadingFonts(value, get().quoteFont, temporary) },
-  async setQuoteFont(value) { await get().setReadingFonts(get().readerFont, value, get().temporaryFont) },
-  async setReadingFonts(value, quoteValue, temporaryFont) {
+  async setReaderFont(value, temporary) {
+    await get().setReadingFonts(value, get().quoteFont, temporary, get().temporaryQuoteFont)
+  },
+  async setQuoteFont(value, temporary) {
+    await get().setReadingFonts(get().readerFont, value, get().temporaryFont, temporary)
+  },
+  async setReadingFonts(value, quoteValue, temporaryFont, temporaryQuoteFont) {
     const readerFont = readerFontIdOf(value)
     const quoteFont = quoteFontIdOf(quoteValue)
-    if (get().loading || (temporaryFont && temporaryFont.info.id !== readerFont)) return
+    if (get().loading || (temporaryFont && temporaryFont.info.id !== readerFont) ||
+        (temporaryQuoteFont && temporaryQuoteFont.info.id !== quoteFont)) return
     // On the shelf, successive selections may finish loading out of order.
     const version = ++fontSelectionVersion
-    const { current, scene, readerFont: previous } = get()
+    const { current, scene, readerFont: previous, quoteFont: previousQuote } = get()
     const commit = () => {
-      set({ readerFont, quoteFont, temporaryFont })
-      savePrefs(temporaryFont ? { quoteFont } : { readerFont, quoteFont })
+      set({ readerFont, quoteFont, temporaryFont, temporaryQuoteFont })
+      savePrefs({ ...(!temporaryFont && { readerFont }), ...(!temporaryQuoteFont && { quoteFont }) })
     }
-    if (readerFont === previous && quoteFont === get().quoteFont) {
-      if (!!temporaryFont !== !!get().temporaryFont) commit()
+    if (readerFont === previous && quoteFont === previousQuote) {
+      if (!!temporaryFont !== !!get().temporaryFont || !!temporaryQuoteFont !== !!get().temporaryQuoteFont) commit()
       return
     }
-    const reflow = !!(current && scene?.pagination && !scene.pagination.fixedLayout)
-    const usesLocal = isLocalFont(previous) || isLocalFont(readerFont)
+    const reflow = !!(current && scene?.pagination && !scene.pagination.fixedLayout &&
+      (readerFont !== previous || !current.parsed.textWindow))
+    const usesLocal = [previous, previousQuote, readerFont, quoteFont].some(isLocalFont)
     if (usesLocal) pendingLocalFonts++
     if (reflow) set({ loading: { progress: 0.1, label: t("正在加载阅读字体…") }, popover: null })
     try {
       if (isLocalFont(readerFont)) await (await import('../book/localFonts')).loadLocalFont(readerFont, temporaryFont?.blob)
+      if (isLocalFont(quoteFont)) await (await import('../book/localFonts')).loadLocalFont(quoteFont, temporaryQuoteFont?.blob)
       if (version !== fontSelectionVersion || get().current !== current || get().scene !== scene) return
       if (!current || !scene?.pagination || !reflow) {
         if (!get().loading) commit()
@@ -1150,7 +1158,7 @@ export const useReader = create<ReaderState>((set, get) => ({
     } finally {
       if (usesLocal && --pendingLocalFonts === 0) {
         void import('../book/localFonts').then(m => {
-          if (!pendingLocalFonts) m.releaseOtherFonts(get().readerFont)
+          if (!pendingLocalFonts) m.releaseOtherFonts(get().readerFont, get().quoteFont)
         })
       }
       if (reflow && scene && get().current === current && get().scene === scene) {
@@ -1264,6 +1272,15 @@ export const useReader = create<ReaderState>((set, get) => ({
           get().say(t('本地字体不可用，已恢复默认阅读字体。'))
         }
       }
+      const selectedQuote = get().quoteFont
+      if (isLocalFont(selectedQuote)) {
+        try { await (await import('../book/localFonts')).loadLocalFont(selectedQuote, get().temporaryQuoteFont?.blob) }
+        catch {
+          set({ quoteFont: DEFAULT_QUOTE_FONT, temporaryQuoteFont: undefined })
+          savePrefs({ quoteFont: DEFAULT_QUOTE_FONT })
+          get().say(t('本地引用字体不可用，已恢复默认引用字体。'))
+        }
+      }
       const { DEFAULT_LAYOUT } = await import('../book/layout')
       const existingScene = get().scene
       const display = knownId ? get().library.find(b => b.id === knownId) : undefined
@@ -1298,6 +1315,7 @@ export const useReader = create<ReaderState>((set, get) => ({
         {
           localNovel,
           readerFont: get().readerFont,
+          quoteFont: get().quoteFont,
           filename: name,
           password: opts?.password,
           phone: existingScene?.phone ?? false,

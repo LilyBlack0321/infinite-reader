@@ -14,10 +14,11 @@ export function localFamily(id: LocalFontId) {
   return 'IR-' + id.slice(6)
 }
 export const DEFAULT_READER_FONT: ReaderFontId = 'wenkai'
-export type QuoteFontId = 'wenkai' | 'inherit'
-export const DEFAULT_QUOTE_FONT: QuoteFontId = 'wenkai'
+export const DEFAULT_BODY_WEIGHT = 440
+export type QuoteFontId = ReaderFontId | 'inherit'
+export const DEFAULT_QUOTE_FONT = 'wenkai' satisfies ReaderFontId
 export function quoteFontIdOf(value: unknown): QuoteFontId {
-  return value === 'inherit' ? 'inherit' : DEFAULT_QUOTE_FONT
+  return value === 'inherit' ? 'inherit' : readerFontIdOf(value)
 }
 export function readerFontIdOf(value: unknown): ReaderFontId {
   if (isLocalFont(value)) return value

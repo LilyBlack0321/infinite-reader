@@ -66,6 +66,7 @@
 .fm-item select { max-width: 48%; padding: 4px 8px; }
 .fm-item .fm-tag { font-size: 11px; color: #234e36; background: #e2ecdf; border-radius: 6px; padding: 3px 6px; flex: none; }
 .fm-sample {
+  font-weight: var(--fm-weight);
   line-height: 1.5;
   margin: 8px 0;
   display: -webkit-box;

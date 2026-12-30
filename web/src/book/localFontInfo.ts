@@ -42,6 +42,63 @@ export function fontFormat(bytes: ArrayBuffer) {
   }
 }
 
+const FVAR = 0x66766172
+
+// WOFF2 table directory, before the compressed stream. The browser decodes
+// the axes and clamps requested weights to the font's actual design space.
+function woff2Variations(view: DataView) {
+  let at = 48
+  const count = view.getUint16(12)
+  for (let i = 0; i < count && at < view.byteLength; i++) {
+    const flags = view.getUint8(at++), tag = flags & 63
+    if (tag === 47) return true // fvar in the WOFF2 known tag table
+    if (tag === 63) {
+      if (at + 4 > view.byteLength) return false
+      if (view.getUint32(at) === FVAR) return true
+      at += 4
+    }
+    // glyf and loca use transform version 3 for the null transform.
+    const transformed = (flags >> 6) !== (tag === 10 || tag === 11 ? 3 : 0)
+    for (let lengths = transformed ? 2 : 1; lengths; lengths--) {
+      for (let n = 0; ; n++) {
+        if (n === 5 || at >= view.byteLength) return false
+        if (!(view.getUint8(at++) & 128)) break
+      }
+    }
+  }
+  return false
+}
+
+/** Preserve native bold synthesis for static faces. Declaring a single
+ * weight on a variable face would silently pin all body text to 400. */
+export function localFontWeight(bytes: ArrayBuffer): string {
+  const format = fontFormat(bytes)
+  if (!format || bytes.byteLength < 14) return '400'
+  const v = new DataView(bytes)
+  if (format === 'WOFF2') return woff2Variations(v) ? '100 900' : '400'
+  const woff = format === 'WOFF'
+  const count = v.getUint16(woff ? 12 : 4), stride = woff ? 20 : 16
+  let at = woff ? 44 : 12
+  if (at + stride * count > bytes.byteLength) return '400'
+  for (let i = 0; i < count; i++, at += stride) {
+    if (v.getUint32(at) !== FVAR) continue
+    const length = v.getUint32(at + 12)
+    if (woff && v.getUint32(at + 8) !== length) return '100 900'
+    const base = v.getUint32(at + (woff ? 4 : 8))
+    if (length < 16 || base + length > bytes.byteLength) break
+    const start = v.getUint16(base + 4), axes = v.getUint16(base + 8), size = v.getUint16(base + 10)
+    if (start < 16 || size < 20 || start + size * axes > length) break
+    for (let j = 0; j < axes; j++) {
+      const axis = base + start + j * size
+      if (v.getUint32(axis) !== 0x77676874) continue // wght
+      const min = v.getInt32(axis + 4) / 65536, max = v.getInt32(axis + 12) / 65536
+      if (min >= 1 && min < max && max <= 1000) return min + ' ' + max
+    }
+    break
+  }
+  return '400'
+}
+
 // Use the SFNT full name (name ID 4) when present. Compressed web fonts
 // keep the file label. Never use an untrusted display name as CSS.
 export function fontLabel(bytes: ArrayBuffer, fallback: string) {

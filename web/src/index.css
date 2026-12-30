@@ -925,6 +925,7 @@ ul.books .meta em.st.failed { color: #ff9c8c; }
 .font-options .font-manage:hover { text-decoration: underline; text-underline-offset: 3px; }
 .font-options select { width: 100%; border: 1px solid var(--hair); border-radius: 8px; padding: 10px 12px; font: inherit; font-size: 14px; color: inherit; background: rgba(160,155,135,.12); cursor: pointer; }
 .font-options select:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.font-options select optgroup { color: #344537; background: #e2e6d9; font-weight: 700; }
 .font-options select option { color: #282b24; background: #f3f0e7; }
 .font-options p { margin: 9px 0 6px; font-size: 11px; line-height: 1.5; opacity: .7; }
 .font-options a { font-size: 10px; color: inherit; opacity: .65; text-decoration: none; }

@@ -1,16 +1,16 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { t } from '../i18n'
 import { loadPrefs, savePrefs } from '../settings'
 import { formatEdgeExcerpt } from '../engine/edgeExcerpt'
 import { useReader } from '../store/useReader'
-import { DEFAULT_READER_FONT, READER_FONTS, type ReaderFontId } from '../book/fontCatalog'
-import { FONT_ACCEPT, groupFaces, type FontInfo, type LocalFace, type SystemFace } from '../book/localFontInfo'
+import { DEFAULT_QUOTE_FONT, DEFAULT_READER_FONT, READER_FONTS, type ReaderFontId } from '../book/fontCatalog'
+import { FONT_ACCEPT, groupFaces, localFontWeight, type FontInfo, type LocalFace, type SystemFace } from '../book/localFontInfo'
 import { deleteFont, inspectFont, listFonts, readFont, renameFont, saveFont } from '../book/localFonts'
 import { Icon } from './icons'
 import './font-manager.css'
 
 const reader = useReader.getState
-const close = () => useReader.setState({ fontManagerOpen: false })
+const close = () => useReader.setState({ fontManagerOpen: undefined })
 type Source = 'mine' | 'system' | 'builtIn'
 type Row = { name: string; saved?: FontInfo; system?: SystemFace[]; builtIn?: typeof READER_FONTS[number] }
 const sizeOf = (n: number) => n < 1048576 ? Math.ceil(n / 1024) + ' KB' : (n / 1048576).toFixed(1) + ' MB'
@@ -53,7 +53,7 @@ function Specimen({ row, system, text, size }: { row: Row; system?: SystemFace; 
         if (!cancelled) fail(true)
         return
       }
-      face = await new FontFace(family, data).load()
+      face = await new FontFace(family, data, typeof data === 'string' ? {} : { weight: localFontWeight(data) }).load()
       if (!cancelled) document.fonts.add(face)
     }
     const delay = setTimeout(() => void load().catch(() => { if (!cancelled) fail(true) }), 100)
@@ -74,13 +74,15 @@ function FontRow({ row, sample, size, busy, apply, edit, applySystem }: {
   edit: (font: FontInfo) => void
   applySystem: (face: SystemFace, save: boolean) => void
 }) {
-  const active = useReader(s => s.readerFont)
+  const active = useReader(s => s.fontManagerOpen === 'quote'
+    ? s.temporaryQuoteFont ? undefined : s.quoteFont
+    : s.temporaryFont ? undefined : s.readerFont)
   const [variant, choose] = useState('')
   const { saved, system, builtIn } = row
   const face = system?.find(f => f.postscriptName === variant) ??
     system?.find(f => /^(regular|normal|常规|标准)$/i.test(f.style)) ?? system?.[0]
   const id = saved?.id ?? builtIn?.id
-  const selected = id === active
+  const selected = !!id && id === active
   return <article className="fm-item" data-selected={selected}>
     <div className="fm-line">
       <strong>{row.name}</strong>
@@ -127,6 +129,7 @@ function FontDetails({ info, busy, back, change }: {
 }
 
 export default function FontManager() {
+  const quote = useReader(s => s.fontManagerOpen === 'quote')
   const dialog = useRef<HTMLDialogElement>(null)
   const file = useRef<HTMLInputElement>(null)
   const [tab, select] = useState<Source>('mine')
@@ -141,6 +144,10 @@ export default function FontManager() {
   const [busy, setBusy] = useState(false)
   const [drag, setDrag] = useState(false)
   const [excerpt] = useState(passage)
+  const [previewWeight] = useState(() => {
+    const layout = reader().scene?.textLayout ?? loadPrefs().desktopText
+    return quote ? layout.quoteWeight : layout.fontWeight
+  })
   const sample = custom.trim() || t('落霞与孤鹜齐飞，秋水共长天一色。') + '  Aa 123'
   const queryLocal = (window as Window & { queryLocalFonts?: () => Promise<SystemFace[]> }).queryLocalFonts
   const supported = !!queryLocal && window.isSecureContext
@@ -192,8 +199,9 @@ export default function FontManager() {
   }
 
   async function apply(id: ReaderFontId, temporary?: LocalFace) {
-    await reader().setReaderFont(id, temporary)
-    if (reader().readerFont !== id) throw Error(t('字体加载失败，请重试。'))
+    if (quote) await reader().setQuoteFont(id, temporary)
+    else await reader().setReaderFont(id, temporary)
+    if ((quote ? reader().quoteFont : reader().readerFont) !== id) throw Error(t('字体加载失败，请重试。'))
     close()
   }
 
@@ -236,13 +244,18 @@ export default function FontManager() {
         if (fonts.some(f => f.id !== info.id && f.name === name)) throw Error(t('此名称已在使用中。'))
         await renameFont(info.id, name)
       } else {
-        if (reader().readerFont === info.id) {
-          await reader().setReaderFont(DEFAULT_READER_FONT)
-          if (reader().readerFont === info.id) throw Error(t('字体加载失败，请重试。'))
+        const state = reader()
+        const body = state.readerFont === info.id, citation = state.quoteFont === info.id
+        if (body || citation) {
+          await state.setReadingFonts(body ? DEFAULT_READER_FONT : state.readerFont, citation ? DEFAULT_QUOTE_FONT : state.quoteFont,
+            body ? undefined : state.temporaryFont, citation ? undefined : state.temporaryQuoteFont)
+          if (reader().readerFont === info.id || reader().quoteFont === info.id) throw Error(t('字体加载失败，请重试。'))
         }
         await deleteFont(info.id)
         // A temporary face can mask the saved preference until the next reload.
-        if (loadPrefs().readerFont === info.id) savePrefs({ readerFont: DEFAULT_READER_FONT })
+        const saved = loadPrefs()
+        if (saved.readerFont === info.id) savePrefs({ readerFont: DEFAULT_READER_FONT })
+        if (saved.quoteFont === info.id) savePrefs({ quoteFont: DEFAULT_QUOTE_FONT })
       }
       update(await listFonts())
       edit(undefined)
@@ -257,7 +270,7 @@ export default function FontManager() {
     onDrop={e => { e.preventDefault(); setDrag(false); importFiles([...e.dataTransfer.files]) }}>
     <header className="fm-line">
       <span className="fm-mark" aria-hidden>Aa</span>
-      <h2 id="fm-title">{t('字体管理')}</h2>
+      <h2 id="fm-title">{quote ? t('管理引用字体') : t('管理阅读字体')}</h2>
       <button onClick={close} disabled={busy} aria-label={t('Close')}><Icon.close size={18} /></button>
     </header>
     <div className="fm-tabs">
@@ -301,7 +314,7 @@ export default function FontManager() {
           </div>
           {tab === 'system' && <small>{t('本次使用仅限当前页面。保存并应用会在浏览器中保留所选字体的副本。')}</small>}
         </div>
-        <section className="fm-list" key={tab + query}>
+        <section className="fm-list" key={tab + query} style={{ '--fm-weight': previewWeight } as CSSProperties}>
           {!rows.length && <p>{t('没有找到匹配的字体。')}</p>}
           {rows.slice(0, limit).map(row => <FontRow key={row.saved?.id ?? row.name} row={row} sample={sample}
             size={size} busy={busy} edit={f => { notify(''); edit(f) }} applySystem={applySystem}
@@ -311,7 +324,7 @@ export default function FontManager() {
       </>}
     <footer className="fm-line">
       <small>{t('已保存 {0} 款', fonts.length)} · {sizeOf(fonts.reduce((sum, f) => sum + f.size, 0))}</small>
-      <button disabled={busy} onClick={() => void run(() => apply(DEFAULT_READER_FONT))}>{t('恢复默认字体')}</button>
+      <button disabled={busy} onClick={() => void run(() => apply(quote ? DEFAULT_QUOTE_FONT : DEFAULT_READER_FONT))}>{t('恢复默认字体')}</button>
     </footer>
     {drag && <div className="fm-drag">{t('松开以添加字体')}</div>}
   </dialog>

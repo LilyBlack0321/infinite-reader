@@ -57,6 +57,11 @@ test('inline quote / commentary runs use quoteFont, scaled size, paper ink, and 
   assert.equal(quoteWords.map((w) => w.text).join(''), '一丝不乱。')
   assert.equal(blocks[0].text.slice(quoteWords[0].s, quoteWords.at(-1)!.e), '一丝不乱。')
 
+  const same = await paginate(book, { ...cfg, fontWeight: 360, quoteFamily: cfg.family, quoteWeight: 640 }, undefined, [], pag)
+  const words = same.pages.flatMap(p => p.lines.flatMap(l => l.words))
+  assert.ok(words.filter(w => w.inlineQuote).every(w => /^(italic )?640 /.test(w.font)))
+  assert.ok(words.filter(w => w.s < quoteWords[0].s).every(w => w.font.startsWith('360 ')))
+
   // Block quotes do not double-shrink nested inlineQuote scale.
   const blockQuoteLine = page.lines.find((l) => l.quoteDecoration)!
   assert.ok(blockQuoteLine.words.every((w) => Math.abs(w.size - cfg.fontSize * 0.9) < 0.05))

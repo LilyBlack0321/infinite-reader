@@ -2,7 +2,7 @@ import { openDB, type DBSchema } from 'idb'
 import { t } from '../i18n/runtime.ts'
 import { localFamily, type FontAsset, type LocalFontId } from './fontCatalog'
 import { fingerprint } from './novelIndex'
-import { fontFormat, fontLabel, MAX_FONT_SIZE, type FontInfo, type LocalFace } from './localFontInfo'
+import { fontFormat, fontLabel, localFontWeight, MAX_FONT_SIZE, type FontInfo, type LocalFace } from './localFontInfo'
 
 interface FontDatabase extends DBSchema {
   info: { key: LocalFontId; value: FontInfo }
@@ -76,9 +76,11 @@ export async function loadLocalFont(id: LocalFontId, temporary?: Blob) {
       const blob = temporary ?? await readFont(id)
       if (!blob) throw Error(t('找不到此字体，请重新添加。'))
       const family = localFamily(id)
-      const face = await new FontFace(family, await blob.arrayBuffer()).load()
+      const bytes = await blob.arrayBuffer()
+      const weight = localFontWeight(bytes)
+      const face = await new FontFace(family, bytes, { weight }).load()
       const { clearMeasureCache } = await import('./layout')
-      const asset: FontAsset = { url: id, family, blob, weight: '400', style: 'normal', range: 'U+0-10FFFF' }
+      const asset: FontAsset = { url: id, family, blob, weight, style: 'normal', range: 'U+0-10FFFF' }
       document.fonts.add(face)
       clearMeasureCache()
       return { face, asset }
@@ -89,9 +91,9 @@ export async function loadLocalFont(id: LocalFontId, temporary?: Blob) {
   return (await pending).asset
 }
 
-export function releaseOtherFonts(current: string) {
+export function releaseOtherFonts(reader: string, quote: string) {
   for (const [id, pending] of installed) {
-    if (id === current) continue
+    if (id === reader || id === quote) continue
     installed.delete(id)
     void pending.then(({ face }) => document.fonts.delete(face), () => {})
   }

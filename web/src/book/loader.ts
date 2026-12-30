@@ -2,7 +2,7 @@ import { detectBookFormat } from '../../../shared/pdfProfile.ts'
 import type { PdfPresentation, ReadingMode } from '../../../shared/pdfProfile.ts'
 import { t } from '../i18n/runtime.ts'
 import { loadPrefs } from '../settings'
-import type { ReaderFontId } from './fontCatalog'
+import type { QuoteFontId, ReaderFontId } from './fontCatalog'
 import { ensureBookFonts, ensureReaderFont, readerFontFamily, quoteFontFamily } from './fonts'
 import '@fontsource-variable/eb-garamond'
 import '@fontsource-variable/eb-garamond/wght-italic.css'
@@ -66,6 +66,7 @@ export interface Prepared {
 
 export interface PrepareBookOptions {
   readerFont?: ReaderFontId
+  quoteFont?: QuoteFontId
   localNovel?: ParsedBook
   filename?: string
   password?: string
@@ -186,8 +187,9 @@ export async function prepareBook(
   onProgress?.(0.02, opts.localNovel ? t('读取本地小说…') : t("Opening EPUB"))
   await ensureFonts()
   const parsed = opts.localNovel ?? await parseEpub(data)
-  const { readerFont, quoteFont } = loadPrefs()
-  const fontId = opts.readerFont ?? readerFont
+  const prefs = loadPrefs()
+  const fontId = opts.readerFont ?? prefs.readerFont
+  const quoteFont = opts.quoteFont ?? prefs.quoteFont
   onProgress?.(0.15, t("Loading typeface"))
   const fonts = await ensureBookFonts(fontId, parsed.chapters.map((ch) => ch.blocks.map((b) => b.text).join('')).join('') + parsed.meta.title + parsed.meta.author, [], { id: quoteFont, book: parsed }, { allowOfflineFallback: true })
   cfg = { ...cfg, family: readerFontFamily(fontId), quoteFamily: quoteFontFamily(quoteFont) }
