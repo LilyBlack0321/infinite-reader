@@ -379,5 +379,55 @@ describe("user-scoped reading notes agent tool (get_reading_notes)", () => {
       start: 17911,
       note: "内阁--支持总统，属于行政序列\n\n国会--众议院/参议院，属于立法序列",
     });
+
+    // Follow-up on the exact same selection preserves Turn 1's user message (with selectionNotes) byte-for-byte
+    // while deduplicating Turn 2's selectionNotes, AND skips pure highlight-only echoes on another highlight.
+    const followUpPrompts: Array<{ turn1User: string; lastUser: any }> = [];
+    restore();
+    restore = mockFetch({
+      "https://llm.test/chat/completions": async (req) => {
+        const body = (await req.json()) as { messages: Array<{ role: string; content: string }> };
+        followUpPrompts.push({
+          turn1User: body.messages[1]?.content ?? "",
+          lastUser: JSON.parse(body.messages.at(-1)!.content),
+        });
+        return sseStream(["收到。"]);
+      },
+    }).restore;
+
+    const sameSelFollowUp = await client.fetch("/api/ask", {
+      method: "POST",
+      json: {
+        bookId: book.id,
+        question: "补充解释一下",
+        selection: {
+          text: "大约10点，国会领导人也加入了进来。",
+          chapterTitle: "第一章",
+          anchor: { chapter: 5, start: 17911, end: 17957 },
+        },
+      },
+    });
+    expect(parseSse(await sameSelFollowUp.text()).at(-1)?.event).toBe("done");
+    expect(followUpPrompts[0]!.turn1User).toBe(seenUserTurn1[0]);
+    expect(followUpPrompts[0]!.lastUser.sameSelectionAsPreviousTurn).toBe(true);
+    expect(followUpPrompts[0]!.lastUser.selectionNotes).toBeUndefined();
+
+    // Pure highlight-only mark whose quote equals selection.text is NOT redundantly echoed into selectionNotes.
+    const pureHighlightAsk = await client.fetch("/api/ask", {
+      method: "POST",
+      json: {
+        bookId: book.id,
+        question: "这句话什么意思？",
+        selection: {
+          text: "Earlier highlight 0",
+          chapterTitle: "前言",
+          anchor: { chapter: 2, start: 0, end: 50 },
+        },
+      },
+    });
+    expect(parseSse(await pureHighlightAsk.text()).at(-1)?.event).toBe("done");
+    expect(followUpPrompts[1]!.lastUser.sameSelectionAsPreviousTurn).toBeUndefined();
+    expect(followUpPrompts[1]!.lastUser.selection).toBe("Earlier highlight 0");
+    expect(followUpPrompts[1]!.lastUser.selectionNotes).toBeUndefined();
   });
 });

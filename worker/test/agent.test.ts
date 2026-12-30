@@ -46,7 +46,9 @@ describe("Pi reader harness", () => {
     expect(requests).toHaveLength(2);
     for (const body of requests) {
       expect(JSON.stringify(body.messages)).not.toContain("｜｜DSML");
-      expect(body.tools.map((tool: any) => tool.function.name)).not.toContain("search_web");
+      expect(body.tools.map((tool: any) => tool.function.name)).toContain("search_web");
+      const userJson = body.messages.find((m: any) => m.role === "user" && typeof m.content === "string" && m.content.startsWith("{"));
+      expect(JSON.parse(userJson.content).webSearchPermission).toBe("disabled");
     }
     const followUp = requests[1].messages;
     const toolCalls = followUp.find((m: any) => m.tool_calls)?.tool_calls;
@@ -391,9 +393,12 @@ describe("Pi reader harness", () => {
     const { client, bookId } = await setup();
     restore = mockFetch({ "https://llm.test/chat/completions": async req => {
       const body = await req.json() as any;
-      expect(body.tools.map((t: any) => t.function.name)).toEqual(["list_shelf_books", "search_shelf", "get_reading_notes", "get_book_outline", "search_book", "read_book_passage"]);
+      expect(body.tools.map((t: any) => t.function.name)).toEqual(["list_shelf_books", "search_shelf", "get_reading_notes", "get_book_outline", "search_book", "read_book_passage", "search_web"]);
       expect(body.stream_options.include_usage).toBe(true);
-      expect(JSON.parse(body.messages.at(-1).content).readingPosition).toEqual({ epubSectionIndex: 3, characterOffset: 0, chapterTitle: "Chapter Two", chapterHref: "OEBPS/text/ch2.xhtml" });
+      const parsedUser = JSON.parse(body.messages.at(-1).content);
+      expect(parsedUser.webSearchPermission).toBe("disabled");
+      expect(parsedUser.surroundingText).toBeUndefined();
+      expect(parsedUser.readingPosition).toEqual({ epubSectionIndex: 3, characterOffset: 0, chapterTitle: "Chapter Two", chapterHref: "OEBPS/text/ch2.xhtml" });
       return sseStream(["Hello! ", "How can I help?"]);
     } }).restore;
     const response = await client.fetch("/api/ask", { method: "POST", json: { bookId, question: "Hello", operationId: "direct", readingPosition: { chapter: 3, start: 0, chapterTitle: "Chapter Two", chapterHref: "OEBPS/text/ch2.xhtml" } } });
@@ -501,5 +506,99 @@ describe("Pi reader harness", () => {
       { status: "succeeded", error_code: null },
       { status: "failed", error_code: "llm_tool_protocol" },
     ]);
+  });
+
+  it("keeps cross-turn prefix 100% immutable across web-search toggles and deduplicates repeated passage surroundingText", async () => {
+    const { client, bookId } = await setup();
+    const requests: any[] = [];
+    restore = mockFetch({
+      "https://llm.test/v1/tools/search": () => Response.json({
+        results: [{ url: "https://example.com/wangwei", title: "王维辋川考", summary: "辋川庄在蓝田县南。" }],
+      }),
+      "https://llm.test/chat/completions": async (req) => {
+        const body = await req.json() as any;
+        requests.push(body);
+        const step = requests.length;
+        // Turn 1 (disabled): Call 1 -> search_book -> Call 2 answer
+        if (step === 1) return toolStream("search_book", { query: "volcanoes", topK: 3 }, "t1-s1");
+        if (step === 2) return sseStream(["第一轮回答 [1]。"]);
+        // Turn 2 (enabled): Call 3 -> search_web -> Call 4 answer
+        if (step === 3) return toolStream("search_web", { query: "王维 辋川" }, "t2-w1");
+        if (step === 4) return sseStream(["第二轮联网补充 [2]。"]);
+        // Turn 3 (disabled again): Call 5 direct answer
+        return sseStream(["第三轮追问回答 [1][2]。"]);
+      },
+    }).restore;
+
+    const sharedSelection = {
+      text: "“漠漠水田飞白鹭，阴阴夏木啭黄鹂”的积雨辋川。" + "甲".repeat(120),
+      chapterTitle: "第一章",
+      anchor: { chapter: 1, start: 10, end: 152 },
+    };
+    const sharedContext = {
+      before: "前文背景铺垫。".repeat(100),
+      after: "后文延伸论述。".repeat(100),
+      chapterTitle: "第一章",
+    };
+
+    const r1 = await client.fetch("/api/ask", {
+      method: "POST",
+      json: { bookId, question: "这段诗句在书中想表达什么？", selection: sharedSelection, context: sharedContext, operationId: "ctx-t1" },
+    });
+    expect(parseSse(await r1.text()).at(-1)?.event).toBe("done");
+
+    const r2 = await client.fetch("/api/ask", {
+      method: "POST",
+      json: { bookId, question: "请联网搜索王维辋川庄的地理位置核对这段", selection: sharedSelection, context: sharedContext, operationId: "ctx-t2" },
+    });
+    expect(parseSse(await r2.text()).at(-1)?.event).toBe("done");
+
+    const r3 = await client.fetch("/api/ask", {
+      method: "POST",
+      json: { bookId, question: "为什么？", selection: sharedSelection, context: sharedContext, operationId: "ctx-t3" },
+    });
+    expect(parseSse(await r3.text()).at(-1)?.event).toBe("done");
+
+    expect(requests).toHaveLength(5);
+    const baseSystem = requests[0].messages[0].content;
+    const baseTools = JSON.stringify(requests[0].tools);
+    for (let i = 1; i < requests.length; i++) {
+      expect(requests[i].messages[0].content).toBe(baseSystem);
+      expect(JSON.stringify(requests[i].tools)).toBe(baseTools);
+    }
+
+    // Every prior message committed in Turn 1 (Calls 1..2) must remain 100% deep-equal in Turn 2 and Turn 3.
+    const turn1PrefixLen = requests[1].messages.length; // [system, user1, assistant_tool, tool]
+    expect(requests[2].messages.slice(0, turn1PrefixLen)).toEqual(requests[1].messages);
+    expect(requests[4].messages.slice(0, turn1PrefixLen)).toEqual(requests[1].messages);
+
+    // Every prior message committed through Turn 2 (Call 4) must remain 100% deep-equal in Turn 3 (Call 5).
+    const turn2PrefixLen = requests[3].messages.length;
+    expect(requests[4].messages.slice(0, turn2PrefixLen)).toEqual(requests[3].messages);
+
+    // Compact single-book search_book output omits redundant per-chunk bookId/bookTitle/chunkId while keeping top-level metadata.
+    const searchToolOutput = JSON.parse(requests[1].messages.at(-1).content);
+    expect(searchToolOutput.bookId).toBe(bookId);
+    expect(searchToolOutput.passages[0].chunkId).toBeUndefined();
+    expect(searchToolOutput.passages[0].bookId).toBeUndefined();
+
+    // Turn 1 carries full selection + surroundingText; Turns 2 and 3 deduplicate them via sameSelectionAsPreviousTurn.
+    const u1 = JSON.parse(requests[0].messages.at(-1).content);
+    const u2 = JSON.parse(requests[2].messages.at(-1).content);
+    const u3 = JSON.parse(requests[4].messages.at(-1).content);
+    expect(u1.selection).toBe(sharedSelection.text);
+    expect(u1.surroundingText.before.length).toBeGreaterThan(500);
+    expect(u1.webSearchPermission).toBe("disabled");
+
+    expect(u2.sameSelectionAsPreviousTurn).toBe(true);
+    expect(u2.surroundingText).toBeUndefined();
+    expect(u2.selection).toBeUndefined();
+    expect(u2.selectionPreview.length).toBeLessThanOrEqual(121);
+    expect(u2.webSearchPermission).toMatch(/^enabled/);
+
+    expect(u3.sameSelectionAsPreviousTurn).toBe(true);
+    expect(u3.surroundingText).toBeUndefined();
+    expect(u3.webSearchPermission).toBe("disabled");
+    expect(requests[4].messages.at(-1).content.length).toBeLessThan(requests[0].messages.at(-1).content.length / 3);
   });
 });

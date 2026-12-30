@@ -46,16 +46,23 @@ async function resolveOwnedBook(env: Env, userId: string, bookId: string): Promi
     .first<OwnedBookRow>();
 }
 
+export const BASE_READING_TOOL_NAMES = [
+  "list_shelf_books",
+  "search_shelf",
+  "get_reading_notes",
+  "get_book_outline",
+  "search_book",
+  "read_book_passage",
+] as const;
+
 export function readingTools(host: ReaderToolsHost): Extension {
-  const evidence = async (chunks: RetrievedChunk[]) => {
+  const evidence = async (chunks: RetrievedChunk[], includeBookMeta = true) => {
     const citations = await host.sources(chunks);
     return chunks.map((c, i) => ({
       source: citations[i].n,
-      bookId: c.bookId,
-      bookTitle: c.bookTitle,
-      chunkId: c.id,
+      ...(includeBookMeta ? { bookId: c.bookId, bookTitle: c.bookTitle } : {}),
       chapter: c.chapterIndex,
-      chapterTitle: c.chapterTitle,
+      ...(c.chapterTitle ? { chapterTitle: c.chapterTitle } : {}),
       start: c.charStart,
       end: c.charEnd,
       text: c.text,
@@ -218,9 +225,10 @@ export function readingTools(host: ReaderToolsHost): Extension {
       parameters: Type.Object({
         query: Type.String({ minLength: 1, maxLength: 2000 }),
         bookId: Type.Optional(Type.String({ minLength: 1, maxLength: 100 })),
+        topK: Type.Optional(Type.Integer({ minimum: 1, maximum: 8 })),
       }),
       replay: "safe",
-      execute: async ({ query, bookId }, _api, context) => {
+      execute: async ({ query, bookId, topK }, _api, context) => {
         const op = await host.beforeTool("search_book"); context.abortSignal?.throwIfAborted();
         const targetId = bookId?.trim() || op.bookId;
         const book = await resolveOwnedBook(host.env, op.userId, targetId);
@@ -231,12 +239,12 @@ export function readingTools(host: ReaderToolsHost): Extension {
             book.id,
             query,
             { operationId: op.id, userId: op.userId, bookId: book.id },
-            op.request.topK,
+            topK ?? op.request.topK,
             op.userId,
           );
           context.abortSignal?.throwIfAborted();
           await host.retrieval("ok");
-          return result({ bookId: book.id, bookTitle: book.title, passages: await evidence(chunks), note: "Search results are partial evidence, not the complete book." });
+          return result({ bookId: book.id, bookTitle: book.title, passages: await evidence(chunks, false), note: "Search results are partial evidence, not the complete book." });
         } catch (error) {
           if (context.abortSignal?.aborted) throw error;
           await host.retrieval("failed");
@@ -272,13 +280,13 @@ export function readingTools(host: ReaderToolsHost): Extension {
         return result({
           bookId: book.id,
           bookTitle: book.title,
-          passages: await evidence(selected.map((r) => chunk(r, book.id, book.title))),
+          passages: await evidence(selected.map((r) => chunk(r, book.id, book.title)), false),
           nextStart: rows.results.length > 4 ? selected.at(-1)!.char_end : null,
         });
       },
     }),
     defineTool({
-      name: 'search_web', description: 'Search public web pages with DeepSeek only when the current user explicitly requested external search. Supports Chinese, English and multilingual keywords, with site: and lang: operators. Prefer Chinese queries for Chinese topics; follow the requested source language. Use concise public-topic queries of at most 128 Unicode characters, with no control characters. Return up to five external excerpts with stable citation numbers. At most two searches per question; never send private text.',
+      name: 'search_web', description: 'DISABLED by default: call ONLY when the current user turn sets webSearchPermission to enabled (explicit external search request in the current question). Do NOT call when webSearchPermission is "disabled"; unauthorized calls are rejected by the server. Search public web pages with DeepSeek. Supports Chinese, English and multilingual keywords, with site: and lang: operators. Prefer Chinese queries for Chinese topics; follow the requested source language. Use concise public-topic queries of at most 128 Unicode characters, with no control characters. Return up to five external excerpts with stable citation numbers. At most two searches per question; never send private text.',
       parameters: Type.Object({ query: Type.String({ minLength: 1, maxLength: 128 }) }), replay: 'safe',
       execute: async ({ query }, _api, context) => {
         await host.beforeTool(); context.abortSignal?.throwIfAborted();

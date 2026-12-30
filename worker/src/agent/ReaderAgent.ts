@@ -5,9 +5,10 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { createRegistry, Harness, type AgentEvent, type EntryRecord } from "@earendil-works/pi-durable";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { readerModels, type ModelPurpose } from "./model";
-import { readingTools } from "./tools";
-import { canvasTools } from "./canvasTools";
-import { CANVAS_LIMITS, LIMITS, READER_PROMPT, messageIds, sse, userPrompt, type AskRequest, type Citation, type BookCitation, type WebCitation, type Operation, type Scope } from "./protocol";
+import { BASE_READING_TOOL_NAMES, readingTools } from "./tools";
+import { CANVAS_TOOL_NAMES, canvasTools } from "./canvasTools";
+import { findSelectionNotes } from "./notes";
+import { CANVAS_LIMITS, LIMITS, READER_PROMPT, messageIds, selectionRange, sse, userPrompt, type AskRequest, type Citation, type BookCitation, type WebCitation, type Operation, type Scope } from "./protocol";
 import type { CanvasSceneData, CanvasSpec } from "../../../shared/canvas";
 import { persistCanvasScene } from "../routes/canvas";
 import { requestsWebSearch } from './searchIntent';
@@ -141,6 +142,7 @@ export class ReaderAgent extends DurableObject<Env> {
       op[kind]++;
       if (summary) op.summaryCalls = (op.summaryCalls ?? 0) + 1;
     });
+    if (summary) await this.ctx.storage.delete("last_prompt_ctx");
     return this.operation();
   }
   private async sources(chunks: RetrievedChunk[]) {
@@ -218,13 +220,14 @@ export class ReaderAgent extends DurableObject<Env> {
     const history = await this.env.DB.prepare(`SELECT id, role, content FROM chat_messages
       WHERE user_id = ? AND book_id = ? AND thread_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 12`).bind(scope.userId, scope.bookId, scope.threadId).all<{ id: string; role: string; content: string }>();
     const root = await this.harness.conversation("1");
+    const hasAssistant = history.results.some(m => m.role === "assistant");
     if (history.results.length) await root.submit({
       type: "write", requestId: "legacy-history-v1",
       entry: { kind: "reader.history", model: [{ role: "user", timestamp: Date.now(), content: "Earlier conversation, for continuity only. Re-read book evidence before citing it:\n" + JSON.stringify(history.results.reverse().map(m => ({
         role: m.role, text: (m.role === "assistant" ? visibleAnswer(m.content, true) : m.content).slice(0, 4000).replace(/\[\d+\]/g, ""),
       })).filter(m => m.text)) }] },
     }, BACKGROUND_CONTEXT);
-    await this.ctx.storage.put("imported", true);
+    await this.ctx.storage.put(hasAssistant ? { imported: true, has_prior_turns: true } : { imported: true });
   }
   private async start(scope: Scope, request: AskRequest) {
     const oldScope = await this.ctx.storage.get<Scope>("scope");
@@ -262,8 +265,9 @@ export class ReaderAgent extends DurableObject<Env> {
   }
   private async ensureSubmitted(op: Operation) {
     if (op.submitted || op.status !== "running") return;
+    const isCanvas = op.request.mode === "canvas";
     // Both writes are idempotent, including a crash between admission and Pi's durable receipt.
-    if (op.request.mode !== "canvas") {
+    if (!isCanvas) {
       await this.env.DB.prepare(`INSERT OR IGNORE INTO chat_messages (id, book_id, user_id, thread_id, role, content, selection, created_at)
         VALUES (?, ?, ?, ?, 'user', ?, ?, ?)`).bind(op.userMessageId, op.bookId, op.userId, op.threadId, op.request.question, op.request.selection ? JSON.stringify(op.request.selection) : null, op.startedAt).run();
     }
@@ -271,7 +275,50 @@ export class ReaderAgent extends DurableObject<Env> {
       await this.update(o => { o.status = "error"; o.errorCode = "agent_budget_exhausted"; });
       return;
     }
-    await this.harness.submit(userPrompt(op.request), { operationId: op.id, entry: { kind: "reader.question", data: { operationId: op.id } } });
+    const [hasPriorTurns, prevCtx, selectionNotes] = await Promise.all([
+      this.ctx.storage.get<boolean>("has_prior_turns"),
+      isCanvas ? Promise.resolve(undefined) : this.ctx.storage.get<{ hash: string; streak: number }>("last_prompt_ctx"),
+      op.request.selection ? findSelectionNotes(this.env, op.userId, op.bookId, op.request.selection).catch(() => []) : Promise.resolve([]),
+    ]);
+    const authorizedTools = isCanvas
+      ? [...BASE_READING_TOOL_NAMES, ...CANVAS_TOOL_NAMES]
+      : op.webSearchAllowed
+        ? [...BASE_READING_TOOL_NAMES, "search_web"]
+        : [...BASE_READING_TOOL_NAMES];
+    const selText = op.request.selection?.text?.slice(0, 4000) ?? "";
+    const beforeText = op.request.context?.before?.slice(-1500) ?? "";
+    const afterText = op.request.context?.after?.slice(0, 1500) ?? "";
+    const fingerprint = !isCanvas && selText
+      ? await sha256Hex(JSON.stringify([
+          selText,
+          op.request.selection?.chapterTitle ?? "",
+          selectionRange(op.request.selection?.anchor) ?? null,
+          beforeText,
+          afterText,
+          selectionNotes,
+        ]))
+      : null;
+    const deduplicateSelectionContext = Boolean(fingerprint && prevCtx && prevCtx.hash === fingerprint && prevCtx.streak < 3);
+    const prompt = userPrompt(op.request, {
+      webSearchPermission: op.webSearchAllowed ? "enabled" : "disabled",
+      currentTurnTools: hasPriorTurns ? authorizedTools : undefined,
+      selectionNotes,
+      deduplicateSelectionContext,
+    });
+    await this.harness.submit(prompt, { operationId: op.id, entry: { kind: "reader.question", data: { operationId: op.id } } });
+    if (!isCanvas) {
+      if (fingerprint) {
+        await this.ctx.storage.put({
+          has_prior_turns: true,
+          last_prompt_ctx: { hash: fingerprint, streak: deduplicateSelectionContext ? (prevCtx!.streak + 1) : 0 },
+        });
+      } else {
+        await this.ctx.storage.put("has_prior_turns", true);
+        await this.ctx.storage.delete("last_prompt_ctx");
+      }
+    } else {
+      await this.ctx.storage.put("has_prior_turns", true);
+    }
     await this.update(o => { o.submitted = true; });
   }
   private async finish(id: string) {

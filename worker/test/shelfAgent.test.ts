@@ -282,18 +282,26 @@ describe("user-scoped shelf vector indexing and cross-book agent tools", () => {
     });
     expect(parseSse(await second.text()).at(-1)?.event).toBe("done");
 
-    expect(seenRequests).toHaveLength(3);
+    const third = await client.fetch("/api/ask", {
+      method: "POST",
+      json: { bookId: book.id, question: "再确认一下那本书的标题。" },
+    });
+    expect(parseSse(await third.text()).at(-1)?.event).toBe("done");
+
+    expect(seenRequests).toHaveLength(4);
     const turn1User = JSON.parse(seenRequests[0]!.messages[1]!.content);
     expect(turn1User.currentTurnTools).toBeUndefined();
     expect(seenRequests[1]!.system).toContain("Current-turn shelf access: enabled");
     expect(seenRequests[1]!.system).toContain("are obsolete");
-    expect(seenRequests[1]!.toolNames).toEqual(["list_shelf_books", "search_shelf", "get_reading_notes", "get_book_outline", "search_book", "read_book_passage"]);
+    expect(seenRequests[1]!.toolNames).toEqual(["list_shelf_books", "search_shelf", "get_reading_notes", "get_book_outline", "search_book", "read_book_passage", "search_web"]);
     const turn2UserCall1 = JSON.parse(seenRequests[1]!.messages[3]!.content);
     expect(turn2UserCall1.currentTurnTools).toEqual(["list_shelf_books", "search_shelf", "get_reading_notes", "get_book_outline", "search_book", "read_book_passage"]);
 
-    // Turn 2 Call 2 (after list_shelf_books tool result) must keep messages[0], Turn 1 user message, and Turn 2 user message (with currentTurnTools) byte-identical.
+    // Turn 2 Call 2 AND Turn 3 Call 1 must keep messages[0], Turn 1 user message, and Turn 2 user message (with currentTurnTools) 100% byte-identical.
     expect(seenRequests[2]!.system).toBe(seenRequests[1]!.system);
     expect(seenRequests[2]!.messages[1]!.content).toBe(seenRequests[1]!.messages[1]!.content);
     expect(seenRequests[2]!.messages[3]!.content).toBe(seenRequests[1]!.messages[3]!.content);
+    expect(seenRequests[3]!.system).toBe(seenRequests[1]!.system);
+    expect(seenRequests[3]!.messages.slice(0, seenRequests[2]!.messages.length)).toEqual(seenRequests[2]!.messages);
   });
 });

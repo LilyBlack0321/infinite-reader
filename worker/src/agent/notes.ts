@@ -426,15 +426,22 @@ export async function findSelectionNotes(
     }));
   }
 
-  if (matches.length === 0 && selection.text) {
-    const normSel = normalizeMatchText(selection.text);
-    if (normSel.length >= 6) {
-      matches = allEntries.filter((entry) => {
-        const normQuote = normalizeMatchText(entry.fullQuote ?? "");
-        if (normQuote.length < 6) return false;
-        return normSel.includes(normQuote) || normQuote.includes(normSel);
-      });
-    }
+  const normSel = selection.text ? normalizeMatchText(selection.text) : "";
+  if (matches.length === 0 && normSel.length >= 6) {
+    matches = allEntries.filter((entry) => {
+      const normQuote = normalizeMatchText(entry.fullQuote ?? "");
+      if (normQuote.length < 6) return false;
+      return normSel.includes(normQuote) || normQuote.includes(normSel);
+    });
+  }
+
+  // Skip pure highlight/underline marks (no written note, no tags) that merely echo the exact
+  // selected text already passed in `selection`, avoiding ~200 redundant tokens on every highlight Q&A.
+  if (normSel.length > 0) {
+    matches = matches.filter((entry) => {
+      if (entry.hasNote || (entry.tags && entry.tags.length > 0)) return true;
+      return normalizeMatchText(entry.fullQuote ?? "") !== normSel;
+    });
   }
 
   matches.sort((a, b) => {

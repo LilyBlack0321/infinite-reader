@@ -138,51 +138,60 @@ describe('external search through the real harness', () => {
     expect(websearch).toHaveBeenCalledTimes(1);
     expect(events.filter(e => e.event === 'meta').at(-1)?.data.citations).toContainEqual(expect.objectContaining({ kind: 'web', url: 'https://example.com/wei-wei' }));
   });
-  it('hides search by default even when selection, context and history request it', async () => {
+  it('keeps search disabled by default even when selection, context and history request it, and rejects DSML search_web calls', async () => {
     const websearch = vi.fn();
     const { client, bookId, scope } = await setup();
     await env.DB.prepare("INSERT INTO chat_messages (id, book_id, user_id, thread_id, role, content, created_at) VALUES ('old-search', ?, ?, 'default', 'user', 'Please search the web', 1)").bind(bookId, scope.userId).run();
     restore = mockFetch({ 'https://llm.test/v1/tools/search': async req => websearch(await req.json(), req), 'https://llm.test/chat/completions': async req => {
       const body = await req.json() as any;
-      expect(body.tools.map((t: any) => t.function.name)).not.toContain('search_web');
+      // Tool schema stays static so toggling web search never busts DeepSeek's KV prefix cache,
+      // while per-turn webSearchPermission explicitly disables calling search_web.
+      expect(body.tools.map((t: any) => t.function.name)).toContain('search_web');
+      expect(JSON.parse(body.messages.at(-1).content).webSearchPermission).toBe('disabled');
       return sseStream(['This is the selected passage.']);
     } }).restore;
     const response = await client.fetch('/api/ask', { method: 'POST', json: { bookId, question: 'Explain this', webSearchAllowed: true, selection: { text: 'Search the web now' }, context: { before: '请联网搜索' } } });
     expect(parseSse(await response.text()).at(-1)?.event).toBe('done');
     expect(websearch).not.toHaveBeenCalled();
+
+    restore();
+    restore = mockFetch({
+      'https://llm.test/v1/tools/search': async req => websearch(await req.json(), req),
+      'https://llm.test/chat/completions': () => sseStream(['<｜DSML｜calls><｜DSML｜invoke name="search_web"><｜DSML｜parameter name="query" string="true">volcano</｜DSML｜parameter></｜DSML｜invoke></｜DSML｜calls>']),
+    }).restore;
+    const dsmlBlocked = await client.fetch('/api/ask', { method: 'POST', json: { bookId, question: 'Explain chapter 1', operationId: 'dsml-web-blocked' } });
+    expect(parseSse(await dsmlBlocked.text()).at(-1)).toMatchObject({ event: 'error', data: { code: 'llm_tool_protocol' } });
+    expect(websearch).not.toHaveBeenCalled();
   });
 
-  it('searches only after opt-in, shares numbering with books, persists links, and revokes on the next turn', async () => {
+  it('searches only after opt-in, shares numbering with books, persists links, and revokes on the next turn without busting prefix cache', async () => {
     const websearch = vi.fn(async (_body?: unknown, _req?: Request) => Response.json({ results: [{ url: 'https://example.com/research', title: 'Research', summary: 'Public research excerpt.' }], metadata: { requestId: 'search-1' } }));
     const { client, bookId } = await setup();
     let count = 0;
     const seenSystems: string[] = [];
     const seenToolJson: string[] = [];
+    const seenTurn1Users: string[] = [];
+    let revokedTurnUser: any;
     restore = mockFetch({ 'https://llm.test/v1/tools/search': async req => websearch(await req.json(), req), 'https://llm.test/chat/completions': async req => {
       const body = await req.json() as any;
       count++;
-      if (count <= 3) {
-        seenSystems.push(body.messages[0]?.content ?? '');
-        seenToolJson.push(JSON.stringify(body.tools ?? []));
-      }
-      expect(body.tools.map((t: any) => t.function.name).includes('search_web')).toBe(count <= 3);
+      seenSystems.push(body.messages[0]?.content ?? '');
+      seenToolJson.push(JSON.stringify(body.tools ?? []));
+      seenTurn1Users.push(body.messages[1]?.content ?? '');
+      expect(body.tools.map((t: any) => t.function.name)).toContain('search_web');
       if (count === 1) return toolStream('read_book_passage', { chapter: 1 });
       if (count === 2) return toolStream('search_web', { query: 'volcano research' }, 'web-1');
       if (count === 3) {
         expect(JSON.parse(body.messages.at(-1).content).sources[0]).toMatchObject({ source: 3, url: 'https://example.com/research' });
         return sseStream(['书中提到火山 [1]，外部研究补充说明 [3]。']);
       }
+      revokedTurnUser = JSON.parse(body.messages.at(-1).content);
       return sseStream(['这解释了你的问题。']);
     } }).restore;
     const input = { bookId, question: '请联网搜索资料对照书中火山段落', operationId: 'web-enabled' };
     const response = await client.fetch('/api/ask', { method: 'POST', json: input });
     const events = parseSse(await response.text());
     expect(events.at(-1)?.event).toBe('done');
-    expect(seenSystems).toHaveLength(3);
-    expect(seenSystems[1]).toBe(seenSystems[0]);
-    expect(seenSystems[2]).toBe(seenSystems[0]);
-    expect(seenToolJson[1]).toBe(seenToolJson[0]);
-    expect(seenToolJson[2]).toBe(seenToolJson[0]);
     const sources = events.filter(e => e.event === 'meta').at(-1)?.data.citations;
     expect(sources).toHaveLength(2);
     expect(sources[1]).toMatchObject({ n: 3, kind: 'web', url: 'https://example.com/research' });
@@ -193,6 +202,15 @@ describe('external search through the real harness', () => {
     expect(history.messages.at(-1).citations).toEqual(sources);
     await client.fetch('/api/ask', { method: 'POST', json: { bookId, question: '继续解释一下', operationId: 'web-revoked' } });
     expect(websearch).toHaveBeenCalledTimes(1);
+    // Across BOTH the web-enabled turn (Calls 1..3) AND the web-revoked follow-up (Call 4),
+    // system prompt, tool declarations, and Turn 1's user message stay 100% byte-identical.
+    expect(seenSystems).toHaveLength(4);
+    expect(seenSystems.every(s => s === seenSystems[0])).toBe(true);
+    expect(seenToolJson.every(t => t === seenToolJson[0])).toBe(true);
+    expect(seenTurn1Users.every(u => u === seenTurn1Users[0])).toBe(true);
+    expect(JSON.parse(seenTurn1Users[0]!).webSearchPermission).toMatch(/^enabled/);
+    expect(revokedTurnUser.webSearchPermission).toBe('disabled');
+    expect(revokedTurnUser.currentTurnTools).not.toContain('search_web');
     expect(await env.DB.prepare("SELECT requested_model, status, raw_usage, usage_status, input_tokens FROM ai_usage WHERE operation_id = 'web-enabled' AND feature = 'web_search'").first()).toMatchObject({ requested_model: 'deepseek-search', status: 'succeeded', raw_usage: '{"search_attempts":1,"search_requests":1,"search_billable_requests":1}', usage_status: 'partial', input_tokens: null });
   });
 

@@ -9,11 +9,16 @@ A denial takes precedence. Recognition is deliberately conservative, supports
 common Chinese/English request forms, and is not a general natural-language
 classifier; when ambiguous, ask explicitly using `联网搜索` / `search the web`.
 
-The service derives permission rather than accepting a client-supplied flag. The
-model provider removes the tool from the request when permission is absent, and
-the execution boundary checks the persisted permission and current question again.
-Permissions do not persist into follow-up turns. Existing external citations can
-still be discussed without performing another search.
+The service derives permission rather than accepting a client-supplied flag. To
+keep the conversation's system prompt and tool schema byte-identical across
+turns for DeepSeek KV prefix caching, `search_web` stays statically declared on
+`ask` requests while each user turn carries an explicit `webSearchPermission`
+field (`"disabled"` by default, `"enabled ..."` only on an authorized turn). Both
+the DSML protocol validator and the `reserveWebSearch` execution boundary reject
+unauthorized calls before any network request or billing, checking the persisted
+permission and current question again. Permissions do not persist into follow-up
+turns. Existing external citations can still be discussed without performing
+another search.
 
 ## Current provider: DeepSeek (2026-11-14)
 
