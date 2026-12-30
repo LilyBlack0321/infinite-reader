@@ -29,7 +29,7 @@
 </p>
 
 <p align="center">
-  <img src="./docs/assets/hero-zh.webp" alt="Infinite Reader 中打开中文样书的仿真双页视图" width="96%" />
+  <img src="./docs/assets/hero-zh.webp" alt="Infinite Reader 胡桃木书桌 3D 阅读工作台：展开的《丝路书简》配备实体插画书签、内联 Markdown 笔记与标签、高亮批注与 7 个青色地点坐标钉，左侧同步 3D 地形阅读地球仪，右侧放置 Excalidraw 手绘时间线纸卡" width="96%" />
 </p>
 
 ---

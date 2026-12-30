@@ -29,7 +29,7 @@
 </p>
 
 <p align="center">
-  <img src="./docs/assets/hero-en.webp" alt="Infinite Reader 3D open book spread showing Alice's Adventures in Wonderland on a walnut desk" width="96%" />
+  <img src="./docs/assets/hero-en.webp" alt="Infinite Reader 3D workspace on a walnut desk: open Silk Road book with a physical bookmark, inline Markdown note, amber highlight, teal location pins, synced 3D terrain reading globe on the left, and an Excalidraw hand-drawn timeline paper card on the right" width="96%" />
 </p>
 
 ---
