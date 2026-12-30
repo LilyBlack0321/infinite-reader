@@ -232,6 +232,12 @@ function clipForCanvas(text: string, max: number): string {
  * Compile a dictionary entry and/or AI contextual translation into a clean
  * handwritten `freeform` Excalidraw desk card (0 extra AI calls).
  */
+/** Extract the DSH provider/model identifier from a `dsh:<provider>/<model>` response label. */
+export function formatDshModelLabel(model: string | undefined): string | null {
+  if (!model || !model.startsWith('dsh:')) return null
+  return model.slice(4).trim()
+}
+
 export function buildTranslationCanvasSpec(params: {
   queryText: string
   dictResult: DictLookupResult | null
@@ -317,7 +323,8 @@ export function buildTranslationCanvasSpec(params: {
       blocks.push({ heading: '语境说明', body: clipForCanvas(aiResult.nuance, 500) })
     }
   }
-  const sourceLabel = aiResult?.model.startsWith('dsh:') ? 'DSH 本地模型' : '语境翻译'
+  const dshModel = formatDshModelLabel(aiResult?.model)
+  const sourceLabel = dshModel !== null ? (dshModel ? `DSH · ${dshModel}` : 'DSH 本地模型') : '语境翻译'
   const footer = bookTitle ? `${sourceLabel} · ${bookTitle}` : sourceLabel
   return {
     kind: 'freeform',

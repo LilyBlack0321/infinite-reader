@@ -224,14 +224,27 @@
   border-top: 1px dashed rgba(240, 185, 90, 0.28);
 }
 .tp-ai-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.tp-badge-row { display: flex; align-items: center; gap: 4px; }
+.tp-ai-head .tp-section-label { flex: none; white-space: nowrap; }
+.tp-badge-row { display: flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; max-width: 78%; }
 .tp-chip {
+  flex: none;
   padding: 1px 6px;
   border-radius: 999px;
   font-size: 10px;
+  line-height: 1.5;
   color: #f6dcb0;
   background: rgba(240, 185, 90, 0.14);
   border: 1px solid rgba(240, 185, 90, 0.3);
+  white-space: nowrap;
+}
+.tp-chip-model {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 9.5px;
+  letter-spacing: -0.01em;
 }
 .tp-translation {
   margin: 0;

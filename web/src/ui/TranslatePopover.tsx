@@ -4,6 +4,7 @@ import {
   buildTranslationCanvasSpec,
   formatDictEntryAsNote,
   formatDictTags,
+  formatDshModelLabel,
   formatTranslationAsNote,
   getCachedTranslation,
   isDictionaryCandidate,
@@ -335,36 +336,40 @@ export function TranslatePopover({
 
         {aiError && <div className="tp-error">{aiError}</div>}
 
-        {aiResult && (
-          <div className={'tp-ai-block' + (dictResult ? ' is-secondary' : '')}>
-            <div className="tp-ai-head">
-              <span className="tp-section-label">{t('语境翻译')}</span>
-              <span className="tp-badge-row">
-                {aiResult.model.startsWith('dsh:') && <span className="tp-chip">{t('DSH 本地模型')}</span>}
-                {aiResult.cached && <span className="tp-chip">{t('已缓存')}</span>}
-              </span>
+        {aiResult && (() => {
+          const dshModel = formatDshModelLabel(aiResult.model)
+          const dshBadge = dshModel !== null ? (dshModel ? `DSH · ${dshModel}` : t('DSH 本地模型')) : null
+          return (
+            <div className={'tp-ai-block' + (dictResult ? ' is-secondary' : '')}>
+              <div className="tp-ai-head">
+                <span className="tp-section-label">{t('语境翻译')}</span>
+                <span className="tp-badge-row">
+                  {dshBadge && <span className="tp-chip tp-chip-model" title={dshBadge}>{dshBadge}</span>}
+                  {aiResult.cached && <span className="tp-chip">{t('已缓存')}</span>}
+                </span>
+              </div>
+              <p className="tp-translation">{aiResult.translation}</p>
+              {aiResult.keyTerms && aiResult.keyTerms.length > 0 && (
+                <div className="tp-keyterms">
+                  <span className="tp-section-label">{t('关键表达')}</span>
+                  <ul>
+                    {aiResult.keyTerms.map((kt, idx) => (
+                      <li key={idx}>
+                        <strong>{kt.term}</strong>
+                        <span>{kt.meaning}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {aiResult.nuance && (
+                <div className="tp-nuance">
+                  <strong>{t('语境说明')}：</strong>{aiResult.nuance}
+                </div>
+              )}
             </div>
-            <p className="tp-translation">{aiResult.translation}</p>
-            {aiResult.keyTerms && aiResult.keyTerms.length > 0 && (
-              <div className="tp-keyterms">
-                <span className="tp-section-label">{t('关键表达')}</span>
-                <ul>
-                  {aiResult.keyTerms.map((kt, idx) => (
-                    <li key={idx}>
-                      <strong>{kt.term}</strong>
-                      <span>{kt.meaning}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {aiResult.nuance && (
-              <div className="tp-nuance">
-                <strong>{t('语境说明')}：</strong>{aiResult.nuance}
-              </div>
-            )}
-          </div>
-        )}
+          )
+        })()}
       </div>
 
       <div className="tp-foot">

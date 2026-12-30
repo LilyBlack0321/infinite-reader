@@ -9,6 +9,7 @@ import {
   ecdictShardKey,
   formatDictEntryAsNote,
   formatDictTags,
+  formatDshModelLabel,
   isDictionaryCandidate,
   isEnglishSelection,
   lookupEcdict,
@@ -140,4 +141,20 @@ test('real ECDICT shards resolve Wolf Hall words, lemmas, possessives, and compo
   assert.ok(sentenceSpec.blocks.some((b) => b.heading === '原文'))
   assert.ok(sentenceSpec.blocks.some((b) => b.heading === '语境译文'))
   assert.match(sentenceSpec.footer ?? '', /Wolf Hall/)
+
+  assert.equal(formatDshModelLabel('dsh:deepseek/deepseek-v4-pro'), 'deepseek/deepseek-v4-pro')
+  assert.equal(formatDshModelLabel('dsh:'), '')
+  assert.equal(formatDshModelLabel('deepseek-flash'), null)
+  assert.equal(formatDshModelLabel(undefined), null)
+
+  const dshSentenceSpec = buildTranslationCanvasSpec({
+    queryText: 'So now get up.',
+    dictResult: null,
+    aiResult: {
+      translation: '那就起来吧。',
+      model: 'dsh:deepseek/deepseek-v4-pro',
+    },
+    bookTitle: 'Wolf Hall',
+  })
+  assert.equal(dshSentenceSpec.footer, 'DSH · deepseek/deepseek-v4-pro · Wolf Hall')
 })
