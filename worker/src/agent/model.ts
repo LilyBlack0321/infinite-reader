@@ -99,8 +99,9 @@ export function readerModels(host: ModelHost, storage: DurableObjectStorage) {
   const ids = new Set([host.env.DEEPSEEK_MODEL, ...host.env.DEEPSEEK_ALLOWED_MODELS.split(",").map(s => s.trim())]);
   const models: Model<"openai-completions">[] = [...ids].filter(Boolean).map(id => ({
     ...base, id, name: id, baseUrl: host.env.DEEPSEEK_BASE_URL.replace(/\/+$/, ""), input: ["text"],
-    // A conservative application context budget also applies to older DeepSeek aliases.
-    contextWindow: 32768, maxTokens: Math.max(LIMITS.answerTokens, LIMITS.summaryTokens),
+    // Safe across configured DeepSeek aliases (128K on chat/reasoner, 1M on flash).
+    // 32K triggered repeated mid-turn compaction loops after 1-2 CJK search_book rounds.
+    contextWindow: 128_000, maxTokens: Math.max(LIMITS.answerTokens, LIMITS.summaryTokens),
     compat: { ...base.compat, supportsStrictMode: false, supportsFinishReason: true },
   }));
   const run = (model: Model<"openai-completions">, context: TranscriptContext, options: SimpleStreamOptions = {}, purpose: ModelPurpose = "answer") => {

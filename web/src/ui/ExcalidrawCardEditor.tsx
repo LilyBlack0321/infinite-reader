@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { sceneBounds, type CanvasCitation, type CanvasItem, type CanvasSceneData } from '../../../shared/canvas'
+import { normalizeElementOrderKeys, sceneBounds, type CanvasCitation, type CanvasItem, type CanvasSceneData } from '../../../shared/canvas'
 import { loadExcalidraw } from '../engine/excalidrawLoader'
 import type { ReaderScene } from '../engine/scene'
 import { t } from '../i18n'
@@ -283,7 +283,7 @@ export default function ExcalidrawCardEditor({
                   }
                 }}
                 initialData={{
-                  elements: (item.scene?.elements ?? []) as never,
+                  elements: normalizeElementOrderKeys(item.scene?.elements ?? []) as never,
                   appState: {
                     viewBackgroundColor: item.scene?.appState?.viewBackgroundColor ?? '#fbf6ec',
                     currentItemFontFamily: item.scene?.appState?.currentItemFontFamily ?? 5,

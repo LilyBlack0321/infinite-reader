@@ -495,6 +495,58 @@ function formatCitationsTag(ids?: number[]): string {
   return uniq.length ? ' ' + uniq.map(n => `[${n}]`).join('') : ''
 }
 
+const ORDER_KEY_DIGITS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
+
+/** Generate a strictly ASCII-increasing, valid fractional-indexing integer key (zero trailing fractional zeros). */
+export function fractionalOrderKey(order: number): string {
+  const n = Math.max(0, Math.floor(order))
+  const d = ORDER_KEY_DIGITS
+  if (n < 3844) {
+    return `b${d[Math.floor(n / 62)]}${d[n % 62]}`
+  }
+  const c = n - 3844
+  return `c${d[Math.floor(c / 3844) % 62]}${d[Math.floor(c / 62) % 62]}${d[c % 62]}`
+}
+
+function isValidOrderKey(key: unknown): key is string {
+  if (typeof key !== 'string' || key.length < 2) return false
+  const head = key[0]
+  let intLen: number
+  if (head >= 'a' && head <= 'z') intLen = head.charCodeAt(0) - 97 + 2
+  else if (head >= 'A' && head <= 'Z') intLen = 90 - head.charCodeAt(0) + 2
+  else return false
+  if (key.length < intLen) return false
+  if (key === `A${'0'.repeat(26)}`) return false
+  for (let i = 1; i < key.length; i++) {
+    if (!ORDER_KEY_DIGITS.includes(key[i])) return false
+  }
+  const frac = key.slice(intLen)
+  return !frac.endsWith('0')
+}
+
+/**
+ * Ensure every element has a unique, strictly increasing valid Excalidraw fractional-index key.
+ * Prevents Excalidraw's exportToCanvas/syncInvalidIndices from throwing `invalid order key`
+ * on legacy scenes created with zero-padded `a0000`/`a0030` or concatenated builder indices.
+ */
+export function normalizeElementOrderKeys(elements: ExcalidrawElementLike[]): ExcalidrawElementLike[] {
+  let valid = true
+  let prev = ''
+  for (const el of elements) {
+    const key = el.index
+    if (!isValidOrderKey(key) || (prev && key <= prev)) {
+      valid = false
+      break
+    }
+    prev = key
+  }
+  if (valid) return elements
+  return elements.map((el, i) => ({
+    ...el,
+    index: fractionalOrderKey(i),
+  }))
+}
+
 class ElementBuilder {
   private seq = 0
   readonly elements: ExcalidrawElementLike[] = []
@@ -510,7 +562,7 @@ class ElementBuilder {
   }
 
   private nextIndex(order = this.seq): string {
-    return `a${String(order).padStart(4, '0')}`
+    return fractionalOrderKey(order)
   }
 
   add(partial: Partial<ExcalidrawElementLike> & Pick<ExcalidrawElementLike, 'type' | 'x' | 'y' | 'width' | 'height'>, idPrefix = 'el'): ExcalidrawElementLike {
@@ -787,12 +839,12 @@ function finalizeCard(b: ElementBuilder, cardW: number, cardH: number, title: st
     strokeColor: CANVAS_PAPER_THEME.paperBorder,
     strokeWidth: 1.5,
     roundness: { type: 3 },
-    index: 'a0000',
+    index: fractionalOrderKey(0),
   })
   // Put background strictly behind all content elements for painter's order rendering.
   const withoutBg = b.elements.slice(0, -1)
   return {
-    elements: [bg, ...withoutBg],
+    elements: normalizeElementOrderKeys([bg, ...withoutBg]),
     appState: {
       viewBackgroundColor: CANVAS_PAPER_THEME.paper,
       currentItemFontFamily: CANVAS_PAPER_THEME.fontFamily,
@@ -1195,11 +1247,11 @@ export function wrapWithPaperCard(
     strokeColor: CANVAS_PAPER_THEME.paperBorder,
     strokeWidth: 1.5,
     roundness: { type: 3 },
-    index: 'a0000',
+    index: fractionalOrderKey(0),
   })
   const extras = b.elements.slice(0, -1)
   return {
-    elements: [bg, ...contentElements, ...extras],
+    elements: normalizeElementOrderKeys([bg, ...contentElements, ...extras]),
     appState: {
       viewBackgroundColor: CANVAS_PAPER_THEME.paper,
       currentItemFontFamily: CANVAS_PAPER_THEME.fontFamily,

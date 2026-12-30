@@ -1,6 +1,8 @@
 import {
   CANVAS_PAPER_THEME,
   estimateTextWidth,
+  fractionalOrderKey,
+  normalizeElementOrderKeys,
   wrapCanvasText,
   wrapWithPaperCard,
   type CanvasMermaidSpec,
@@ -86,7 +88,7 @@ function makeTitleElement(x: number, y: number, w: number, text: string): { el: 
     opacity: 100,
     groupIds: [],
     frameId: null,
-    index: 'a0001',
+    index: fractionalOrderKey(1),
     roundness: null,
     seed: 17,
     version: 1,
@@ -189,7 +191,7 @@ export async function bakeCanvasCardTexture(
   const maxDim = 2560
   const safeScale = Math.min(3.5, Math.max(1.25, pixelScale))
   return mod.exportToCanvas({
-    elements: scene.elements as unknown as Parameters<ExcalidrawModule['exportToCanvas']>[0]['elements'],
+    elements: normalizeElementOrderKeys(scene.elements) as unknown as Parameters<ExcalidrawModule['exportToCanvas']>[0]['elements'],
     appState: {
       viewBackgroundColor: 'transparent',
       exportBackground: false,

@@ -152,6 +152,49 @@ describe("Canvas API and Agent", () => {
     expect(usage.results.some((r) => r.feature === "canvas_agent" && r.status === "succeeded")).toBe(true);
   });
 
+  it("does not trigger ask_summary compaction mid-turn during multi-round 35K-token canvas retrieval", async () => {
+    const { client, bookId } = await setupReaderAgent();
+    const { item } = await (await client.fetch(`/api/books/${bookId}/canvas`, {
+      method: "POST",
+      json: { anchor: baseAnchor, title: "待生成", cardKind: "table", status: "running" },
+    })).json<{ item: { id: string } }>();
+
+    const toolSseWithUsage = (name: string, args: unknown, id: string, promptTokens: number) =>
+      new Response(new TextEncoder().encode(
+        `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, id, type: "function", function: { name, arguments: JSON.stringify(args) } }] }, finish_reason: null }] })}\n\n` +
+        `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: "tool_calls" }], usage: { prompt_tokens: promptTokens, completion_tokens: 120, total_tokens: promptTokens + 120 } })}\n\n` +
+        `data: [DONE]\n\n`,
+      ), { status: 200, headers: { "content-type": "text/event-stream" } });
+
+    let call = 0;
+    restore = mockFetch({
+      "https://llm.test/chat/completions": async () => {
+        call += 1;
+        if (call === 1) return toolSseWithUsage("search_book", { query: "campaign 1" }, "tc-s1", 26_000);
+        if (call === 2) return toolSseWithUsage("search_book", { query: "campaign 2" }, "tc-s2", 34_000);
+        if (call === 3) {
+          return toolSseWithUsage("canvas_draw_table", {
+            title: "五次战役总结",
+            columns: ["战役", "时间"],
+            rows: [["第一次战役", "1950.10"]],
+          }, "tc-draw-big", 42_000);
+        }
+        return sseStream(["已绘制五次战役表格。"], { prompt_tokens: 44_000, completion_tokens: 30 });
+      },
+    }).restore;
+
+    const runRes = await client.fetch(`/api/books/${bookId}/canvas/${item.id}/run`, {
+      method: "POST",
+      json: { operationId: "canvas-no-compact", instruction: "请使用表格形式总结五次战役", preferredKind: "table" },
+    });
+    const events = parseSse(await runRes.text());
+    expect(events.at(-1)?.event).toBe("done");
+    expect(events.some((e) => e.event === "canvas_card")).toBe(true);
+    const usage = await env.DB.prepare("SELECT feature FROM ai_usage WHERE operation_id = 'canvas-no-compact'").all<{ feature: string }>();
+    expect(usage.results.some((r) => r.feature === "ask_summary")).toBe(false);
+    expect(usage.results.filter((r) => r.feature === "canvas_agent")).toHaveLength(4);
+  });
+
   it("exposes book/chapter retrieval tools for NLU scope decisions while stripping hallucinated/duplicate citations when no retrieval tool was called", async () => {
     const { client, bookId } = await setupReaderAgent();
     const { item } = await (await client.fetch(`/api/books/${bookId}/canvas`, {

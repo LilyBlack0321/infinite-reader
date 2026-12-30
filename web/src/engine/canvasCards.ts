@@ -266,8 +266,9 @@ export class CanvasCardObject {
         if (this.disposed || token !== this.bakeToken) return
         this.applyCanvas(canvas, this.item.width)
       })
-      .catch(() => {
+      .catch((err) => {
         if (this.disposed || token !== this.bakeToken) return
+        console.error('[CanvasCard] bakeCanvasCardTexture failed:', this.item.id, err)
         this.lastSceneKey = ''
         this.applyCanvas(drawStatusCanvas({ ...this.item, status: 'failed', error: '纸卡渲染失败，请点击编辑查看' }, ''), this.item.width)
       })

@@ -8,7 +8,9 @@ import {
   compileCanvasSpec,
   compileCustomSceneWithDiagnostics,
   estimateTextWidth,
+  fractionalOrderKey,
   isMermaidFallbackScene,
+  normalizeElementOrderKeys,
   sceneBounds,
   stripInlineCitationMarkers,
   wrapCanvasText,
@@ -249,4 +251,58 @@ test('L3 scene composer snaps arrows to borders, auto-sizes CJK shapes, normaliz
     spec: { kind: 'scene', title: '自定义结构图', primitives: [{ type: 'rect', x: 0, y: 0, w: 100, h: 50, label: '节点一', sublabel: '细节' }] },
   })
   assert.ok(md.includes('节点一（细节）'))
+})
+
+test('generated and normalized scenes always carry valid strictly increasing Excalidraw fractional order keys', () => {
+  const digits = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
+  const assertValidOrderKeys = (elements: Array<{ index?: unknown; id?: string }>, label: string) => {
+    let prev = ''
+    for (const el of elements) {
+      assert.equal(typeof el.index, 'string', `${label}: ${el.id} missing index`)
+      const key = el.index as string
+      const head = key[0]
+      const intLen = head >= 'a' && head <= 'z' ? head.charCodeAt(0) - 97 + 2 : 90 - head.charCodeAt(0) + 2
+      assert.ok(key.length >= intLen, `${label}: ${key} shorter than integer part`)
+      assert.ok([...key.slice(1)].every((ch) => digits.includes(ch)), `${label}: ${key} has non-base62 char`)
+      assert.ok(!key.slice(intLen).endsWith('0'), `${label}: ${key} ends with fractional zero`)
+      if (prev) assert.ok(key > prev, `${label}: ${key} is not > ${prev}`)
+      prev = key
+    }
+  }
+
+  // Boundary across multiples of 10, 62, and 3844
+  const keys = Array.from({ length: 4000 }, (_, i) => ({ id: `e${i}`, index: fractionalOrderKey(i) }))
+  assertValidOrderKeys(keys, 'fractionalOrderKey[0..3999]')
+
+  // L3 scene with 12+ primitives (> 30 elements, reproducing the a0030 crash case)
+  const { scene } = compileCustomSceneWithDiagnostics({
+    kind: 'scene',
+    title: '五次战役总览',
+    subtitle: '测试副标题',
+    footer: '测试页脚',
+    primitives: Array.from({ length: 12 }, (_, i) => ({
+      type: 'rect' as const,
+      id: `n${i}`,
+      x: 0,
+      y: i * 90,
+      w: 320,
+      h: 64,
+      label: `阶段 ${i + 1}`,
+      sublabel: '说明文字',
+    })),
+  }, 'order-key-scene')
+  assert.ok(scene.elements.length > 30)
+  assertValidOrderKeys(scene.elements, 'compileCustomSceneWithDiagnostics')
+
+  // Legacy scene with a0000 / duplicate / a0030 keys gets repaired without mutating input
+  const legacy = [
+    { ...scene.elements[0], index: 'a0000' },
+    { ...scene.elements[1], index: 'a0001' },
+    { ...scene.elements[2], index: 'a0001' },
+    { ...scene.elements[3], index: 'a0030' },
+    { ...scene.elements[4], index: 'a0001' },
+  ]
+  const repaired = normalizeElementOrderKeys(legacy)
+  assertValidOrderKeys(repaired, 'repaired legacy scene')
+  assert.equal(legacy[3].index, 'a0030', 'normalizeElementOrderKeys must not mutate input')
 })

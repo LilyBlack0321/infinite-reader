@@ -19,8 +19,8 @@ async function longDiscussion() {
   return { ...reader, ask };
 }
 
-// Report a high context measurement and keep enough recent text for Pi to select only the old prefix.
-const recentAnswer = () => sseStream(["Recent answer. ".repeat(1200)], { prompt_tokens: 30_000, completion_tokens: 4000 });
+// Report a high context measurement (above 128K - 8192 reserve) and keep enough recent text for Pi to select only the old prefix.
+const recentAnswer = () => sseStream(["Recent answer. ".repeat(1200)], { prompt_tokens: 125_000, completion_tokens: 4000 });
 const cappedSummary = () => sseStream(["INCOMPLETE OUTPUT"], { prompt_tokens: 4010, completion_tokens: 8192 }, "length");
 
 describe("Pi reader harness", () => {
