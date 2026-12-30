@@ -4,6 +4,8 @@ import {
   DEFAULT_CARD_ROTATION,
   DEFAULT_CARD_WORLD_WIDTH,
   MAX_CANVAS_SCENE_BYTES,
+  compileCanvasSpec,
+  compileCustomSceneWithDiagnostics,
   type CanvasAnchor,
   type CanvasCardKind,
   type CanvasCitation,
@@ -14,6 +16,7 @@ import {
   type CanvasStatus,
 } from "../../../shared/canvas";
 import { type AppEnv, requireAuth } from "../auth";
+import { sanitizeCanvasSpec } from "../agent/canvasTools";
 import { agentRequest, clearBookAgents } from "../agent/client";
 import type { AskRequest } from "../agent/protocol";
 import { effectiveBillingMode, requireCredits } from "../lib/billing";
@@ -111,6 +114,34 @@ const runSchema = z.object({
     })
     .optional(),
 });
+
+const importCitationSchema = z.object({
+  n: z.number().int().min(1).max(999),
+  kind: z.enum(["book", "web"]).optional(),
+  bookId: z.string().max(100).optional(),
+  bookTitle: z.string().max(500).optional(),
+  chapterIndex: z.number().int().min(0).max(10000).optional(),
+  chapterTitle: z.string().max(500).nullish(),
+  chapterHref: z.string().max(2000).nullish(),
+  charStart: z.number().int().min(0).optional(),
+  charEnd: z.number().int().min(0).optional(),
+  snippet: z.string().max(1000).optional(),
+  url: z.string().max(2000).optional(),
+  title: z.string().max(500).optional(),
+});
+
+const importSchema = z.discriminatedUnion("status", [
+  z.object({
+    status: z.literal("ready"),
+    spec: z.unknown(),
+    citations: z.array(importCitationSchema).max(64).default([]),
+    model: z.string().max(120).optional(),
+  }),
+  z.object({
+    status: z.literal("failed"),
+    error: z.string().trim().min(1).max(500),
+  }),
+]);
 
 interface CanvasRow {
   id: string;
@@ -496,4 +527,133 @@ canvas.post("/:bookId/canvas/:id/cancel", async (c) => {
       .run();
   }
   return res;
+});
+
+/**
+ * Prepare a canvas card for host-side LLM execution (e.g. DSH `ctx.llm`),
+ * validating ownership and marking `running` without charging cloud LLM Credits.
+ */
+canvas.post("/:bookId/canvas/:id/prepare", async (c) => {
+  const book = await ownedBook(c, c.req.param("bookId"));
+  const user = c.get("user");
+  const cur = await ownedItem(c, book.id, c.req.param("id"));
+  await enforceRateLimit(c.env.DB, `canvas:prepare:${user.id}`, 60, 60);
+  if (book.status === "ready" && book.chunk_count > 0 && book.indexed_chunks < book.chunk_count) {
+    c.executionCtx.waitUntil(enqueueUnindexedBooks(c.env, c.executionCtx, user.id, book.id).catch(() => undefined));
+  }
+  if (c.env.SHELF_VECTORIZE) {
+    c.executionCtx.waitUntil(enqueueUnsyncedShelfBooks(c.env, c.executionCtx, user.id).catch(() => undefined));
+  }
+  const hasScene = Boolean(cur.scene_json || cur.scene_r2_key);
+  await c.env.DB.prepare(
+    "UPDATE canvas_items SET status = 'running', error = NULL, updated_at = ?2 WHERE id = ?1 AND book_id = ?3 AND user_id = ?4",
+  )
+    .bind(cur.id, now(), book.id, user.id)
+    .run();
+  const row = await ownedItem(c, book.id, cur.id);
+  return c.json({ item: await rowToItem(c.env.BOOKS, row), hasScene });
+});
+
+/**
+ * Compile and persist a CanvasSpec produced by an external host LLM (e.g. DSH `ctx.llm`)
+ * into D1/R2 without charging cloud LLM Credits.
+ */
+canvas.post("/:bookId/canvas/:id/import", async (c) => {
+  const book = await ownedBook(c, c.req.param("bookId"));
+  const user = c.get("user");
+  const cur = await ownedItem(c, book.id, c.req.param("id"));
+  await enforceRateLimit(c.env.DB, `canvas:import:${user.id}`, 60, 60);
+  const b = await parseBody(c, importSchema);
+
+  if (b.status === "failed") {
+    const hasScene = Boolean(cur.scene_json || cur.scene_r2_key);
+    await c.env.DB.prepare(
+      "UPDATE canvas_items SET status = ?2, error = ?3, updated_at = ?4 WHERE id = ?1 AND book_id = ?5 AND user_id = ?6",
+    )
+      .bind(cur.id, hasScene ? "ready" : "failed", hasScene ? null : b.error.slice(0, 300), now(), book.id, user.id)
+      .run();
+    const row = await ownedItem(c, book.id, cur.id);
+    return c.json({ status: hasScene ? "ready" : "failed", item: await rowToItem(c.env.BOOKS, row) });
+  }
+
+  // Deduplicate citations by n and verify any cross-book references belong to this user.
+  const otherIds = [...new Set(
+    b.citations
+      .map((ct) => ct.bookId?.trim())
+      .filter((id): id is string => Boolean(id && id !== book.id)),
+  )];
+  const ownedOtherIds = new Set<string>([book.id]);
+  for (const otherId of otherIds) {
+    const ok = await c.env.DB.prepare(
+      "SELECT id FROM books WHERE id = ?1 AND user_id = ?2 AND status != 'deleting'",
+    )
+      .bind(otherId, user.id)
+      .first();
+    if (ok) ownedOtherIds.add(otherId);
+  }
+
+  const seenN = new Set<number>();
+  const cleanCitations: CanvasCitation[] = [];
+  for (const ct of [...b.citations].sort((a, d) => a.n - d.n)) {
+    if (seenN.has(ct.n)) continue;
+    if (ct.kind === "web") {
+      if (!ct.url) continue;
+      seenN.add(ct.n);
+      cleanCitations.push({
+        n: ct.n,
+        kind: "web",
+        url: ct.url,
+        ...(ct.title ? { title: ct.title } : {}),
+        ...(ct.snippet ? { snippet: ct.snippet.slice(0, 320) } : {}),
+      });
+      continue;
+    }
+    const targetBookId = ct.bookId?.trim() || book.id;
+    if (!ownedOtherIds.has(targetBookId)) continue;
+    seenN.add(ct.n);
+    cleanCitations.push({
+      n: ct.n,
+      kind: "book",
+      bookId: targetBookId,
+      ...(ct.bookTitle ? { bookTitle: ct.bookTitle } : {}),
+      ...(ct.chapterIndex !== undefined ? { chapterIndex: ct.chapterIndex } : {}),
+      ...(ct.chapterTitle !== undefined ? { chapterTitle: ct.chapterTitle } : {}),
+      ...(ct.chapterHref !== undefined ? { chapterHref: ct.chapterHref } : {}),
+      ...(ct.charStart !== undefined ? { charStart: ct.charStart } : {}),
+      ...(ct.charEnd !== undefined ? { charEnd: ct.charEnd } : {}),
+      ...(ct.snippet ? { snippet: ct.snippet.slice(0, 320) } : {}),
+    });
+  }
+
+  const validated = sanitizeCanvasSpec(b.spec, new Set(cleanCitations.map((ct) => ct.n)));
+  if (!validated.ok) {
+    throw new HttpError(400, "invalid_canvas_spec", validated.error);
+  }
+
+  const { spec } = validated;
+  const compiled = spec.kind === "scene"
+    ? compileCustomSceneWithDiagnostics(spec, cur.id)
+    : { scene: compileCanvasSpec(spec, cur.id), warnings: [] as string[] };
+
+  await persistCanvasScene(c.env, {
+    userId: user.id,
+    bookId: book.id,
+    itemId: cur.id,
+    title: spec.title,
+    cardKind: spec.kind,
+    spec,
+    scene: compiled.scene,
+    citations: cleanCitations,
+    userEdited: false,
+  });
+
+  const row = await ownedItem(c, book.id, cur.id);
+  return c.json({
+    status: "ready",
+    item: await rowToItem(c.env.BOOKS, row),
+    spec,
+    scene: compiled.scene,
+    citations: cleanCitations,
+    warnings: compiled.warnings,
+  });
 });

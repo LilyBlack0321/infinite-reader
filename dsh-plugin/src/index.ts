@@ -19,7 +19,7 @@ export const Config = Schema.object({
   requestTimeoutMs: Schema.number().min(1000).max(300_000).default(30_000).description('Upstream request timeout (ms).'),
   cacheEnabled: Schema.boolean().default(true).description('Persist app shell, assets, books, and notes on disk for offline reading.'),
   maxCacheMb: Schema.number().min(64).max(10_240).default(1024).description('Maximum local disk cache size (MiB).'),
-  localAiMode: Schema.union(['dsh', 'cloud']).default('dsh').description('Use DSH ctx.llm for mindmaps, text-atlas place extraction, and chapter slides when available, or always use Cloudflare.'),
+  localAiMode: Schema.union(['dsh', 'cloud']).default('dsh').description('Use DSH ctx.llm for Excalidraw desk canvas cards, mindmaps, text-atlas place extraction, and chapter slides when available, or always use Cloudflare.'),
 })
 
 export function apply(ctx: Context, rawConfig: Partial<PluginConfig> = {}): void {

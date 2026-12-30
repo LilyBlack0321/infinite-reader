@@ -14,12 +14,12 @@ import {
   type PersistentDiskCache,
 } from './diskCache.ts'
 import { HandoverUnavailableError, type SessionHandoverManager } from './sessionHandover.ts'
-import { matchLocalAiRoute, type LocalAiRunner } from './localAi.ts'
+import { matchLocalAiRoute, matchLocalCanvasRunRoute, type LocalAiRunner } from './localAi.ts'
 
 const MAX_CONTROL_BODY_BYTES = 16 * 1024
-const MAX_LOCAL_AI_BODY_BYTES = 64 * 1024
+const MAX_LOCAL_AI_BODY_BYTES = 128 * 1024
 const SSE_KEEPALIVE_MS = 25_000
-const ASSET_ROOTS = ['assets/', 'atlas/', 'pdfjs/', 'fonts/', 'samples/', 'pwa/'] as const
+const ASSET_ROOTS = ['assets/', 'atlas/', 'pdfjs/', 'excalidraw-assets/', 'fonts/', 'samples/', 'pwa/'] as const
 const EXACT_ASSETS = new Set(['favicon.svg', 'manifest.webmanifest'])
 const FORWARD_REQUEST_HEADERS = [
   'accept',
@@ -78,7 +78,7 @@ export function resolveAssetTarget(subpath: string): string | null {
 export function rewriteAppShellHtml(
   html: string,
   prefix = PROXY_PREFIX,
-  options?: { askHandover?: boolean },
+  options?: { askHandover?: boolean; localAi?: boolean },
 ): string {
   const cfg = JSON.stringify({
     appBase: `${prefix}/app`,
@@ -86,11 +86,12 @@ export function rewriteAppShellHtml(
     assetBase: `${prefix}/assets`,
     embed: 'dsh-same-origin',
     ...(options?.askHandover ? { askHandover: true } : {}),
+    ...(options?.localAi ? { localAi: true } : {}),
   }).replace(/</g, '\\u003c')
   const script = `<script>window.__IR_APP_CONFIG__=${cfg};</script>`
   let out = html.replace(/<link\b[^>]*rel\s*=\s*["']manifest["'][^>]*>\s*/gi, '')
   out = out.replace(
-    /((?:href|src)\s*=\s*["'])\/(assets|pwa|atlas|pdfjs|fonts|samples)\//gi,
+    /((?:href|src)\s*=\s*["'])\/(assets|pwa|atlas|pdfjs|excalidraw-assets|fonts|samples)\//gi,
     `$1${prefix}/assets/$2/`,
   )
   out = out.replace(
@@ -491,6 +492,7 @@ export function registerWebProxy(
             if (upstream.ok) {
               const html = rewriteAppShellHtml(await upstream.text(), PROXY_PREFIX, {
                 askHandover: Boolean(handover?.isAvailable()),
+                localAi: Boolean(localAi?.isEnabled()),
               })
               await cache?.writeShell(client.config.baseUrl, html).catch(() => undefined)
               res.writeHead(200, {
@@ -598,6 +600,59 @@ export function registerWebProxy(
           }
           const targetUrl = `${client.config.baseUrl}/api/${relApi}${parsed.search}`
           const apiKey = `${relApi}${parsed.search}`
+          const canvasRun = method === 'POST' && localAi?.isEnabled() ? matchLocalCanvasRunRoute(relApi) : null
+          if (canvasRun && localAi) {
+            const rawBody = await readJsonBody(req, MAX_LOCAL_AI_BODY_BYTES)
+            const selection = await localAi.resolveModel(abort.signal)
+            if (selection) {
+              res.writeHead(200, {
+                'content-type': 'text/event-stream; charset=utf-8',
+                'cache-control': 'no-store, no-transform',
+                'x-content-type-options': 'nosniff',
+                'x-ir-llm': 'dsh',
+              })
+              const keepalive = setInterval(() => {
+                if (!res.writableEnded) res.write(': keepalive\n\n')
+              }, SSE_KEEPALIVE_MS)
+              keepalive.unref?.()
+              try {
+                await localAi.streamCanvasRun({
+                  bookId: canvasRun.bookId,
+                  itemId: canvasRun.itemId,
+                  body: rawBody,
+                  selection,
+                  emit: (event, data) => {
+                    if (!res.writableEnded) {
+                      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
+                    }
+                  },
+                  signal: abort.signal,
+                })
+              } finally {
+                clearInterval(keepalive)
+                if (!res.writableEnded) res.end()
+              }
+              return
+            }
+            // No DSH model configured: fall through to Cloudflare upstream with the parsed body.
+            const fallbackRes = await fetchImpl(targetUrl, {
+              method: 'POST',
+              headers: forwardHeadersFromReq(req, grant.token),
+              body: JSON.stringify(rawBody),
+              redirect: 'error',
+              signal: abort.signal,
+            })
+            if (fallbackRes.status === 401) {
+              await client.revokeGrantIfMatching(grant.token)
+            }
+            const outHeaders = collectResponseHeaders(fallbackRes.headers)
+            outHeaders['x-content-type-options'] = 'nosniff'
+            if (!outHeaders['cache-control']) outHeaders['cache-control'] = 'no-store'
+            res.writeHead(fallbackRes.status, outHeaders)
+            if (!fallbackRes.body) { res.end(); return }
+            await pipeNodeReadable(Readable.fromWeb(fallbackRes.body as Parameters<typeof Readable.fromWeb>[0]), res)
+            return
+          }
           if (method === 'POST' && localAi?.isEnabled() && matchLocalAiRoute(relApi)) {
             const rawBody = await readJsonBody(req, MAX_LOCAL_AI_BODY_BYTES)
             const handled = await localAi.handlePost(relApi, rawBody, abort.signal)

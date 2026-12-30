@@ -4,6 +4,7 @@ export interface IrAppConfig {
   readonly assetBase?: string
   readonly embed?: 'dsh' | 'dsh-same-origin'
   readonly askHandover?: boolean
+  readonly localAi?: boolean
 }
 
 export interface DshAskHandoverPayload {
@@ -91,6 +92,11 @@ export function requestDshHostLogin(): boolean {
   const targetOrigin = isDshSameOriginEmbedded() ? window.location.origin : '*'
   window.parent.postMessage({ source: 'infinite-reader', type: 'request-login' }, targetOrigin)
   return true
+}
+
+/** True when the hosting DSH panel routes structured AI tasks (mindmaps, atlas, slides, canvas) through DSH `ctx.llm`. */
+export function isDshLocalAiEnabled(): boolean {
+  return isDshSameOriginEmbedded() && getIrAppConfig().localAi === true
 }
 
 /** True when the hosting DSH panel can hand Infinite Agent Q&A directly into a native DSH Session. */

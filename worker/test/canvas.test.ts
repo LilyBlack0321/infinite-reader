@@ -414,6 +414,68 @@ describe("Canvas API and Agent", () => {
     expect(denied.status).toBe(402);
   });
 
+  it("supports DSH prepare/import without charging cloud LLM credits, validates specs & citations, and preserves ready cards on failed import", async () => {
+    const { te, client, bookId } = await setupReaderAgent();
+    const enforced = new Client({ ...te, env: { ...te.env, BILLING_MODE: "enforce" } as Env });
+    enforced.cookie = client.cookie;
+
+    const { item } = await (await enforced.fetch(`/api/books/${bookId}/canvas`, {
+      method: "POST",
+      json: { anchor: baseAnchor, title: "DSH 卡片", cardKind: "table", status: "running" },
+    })).json<{ item: { id: string } }>();
+
+    // Prepare succeeds with 0 credits under enforce mode
+    const prepRes = await enforced.fetch(`/api/books/${bookId}/canvas/${item.id}/prepare`, { method: "POST", json: {} });
+    expect(prepRes.status).toBe(200);
+    expect(await prepRes.json()).toMatchObject({ hasScene: false, item: { id: item.id, status: "running" } });
+
+    // Invalid spec returns 400 invalid_canvas_spec for DSH [SPEC REPAIR] retry
+    const badImport = await enforced.fetch(`/api/books/${bookId}/canvas/${item.id}/import`, {
+      method: "POST",
+      json: { status: "ready", spec: { kind: "table", title: "坏表", columns: ["仅一列"], rows: [] } },
+    });
+    expect(badImport.status).toBe(400);
+
+    // Valid import sanitizes inline [n], filters unowned bookId citations, compiles scene, and returns L3 warnings
+    const goodImport = await enforced.fetch(`/api/books/${bookId}/canvas/${item.id}/import`, {
+      method: "POST",
+      json: {
+        status: "ready",
+        model: "dsh:deepseek/deepseek-chat",
+        citations: [
+          { n: 1, kind: "book", bookId, chapterIndex: 2, chapterTitle: "第三章", chapterHref: "OEBPS/ch3.xhtml", charStart: 0, charEnd: 30, snippet: "霞浦航空队训练原文" },
+          { n: 2, kind: "book", bookId: "unowned-foreign-book", chapterIndex: 0, charStart: 0, charEnd: 10, snippet: "越权引用" },
+        ],
+        spec: {
+          kind: "scene",
+          title: "DSH 自由图解 [1]",
+          primitives: [
+            { type: "rect", id: "a", x: 0, y: 0, w: 140, h: 60, label: "阶段一 [1] [2]", citationIds: [1, 2, 99] },
+            { type: "rect", id: "b", x: 15, y: 10, w: 140, h: 60, label: "阶段二" },
+          ],
+        },
+      },
+    });
+    expect(goodImport.status).toBe(200);
+    const imported = await goodImport.json<{ status: string; spec: any; scene: any; citations: any[]; warnings: string[] }>();
+    expect(imported.status).toBe("ready");
+    expect(imported.citations).toHaveLength(1);
+    expect(imported.citations[0]).toMatchObject({ n: 1, bookId, chapterHref: "OEBPS/ch3.xhtml" });
+    expect(imported.spec.title).toBe("DSH 自由图解");
+    expect(imported.spec.primitives[0].label).toBe("阶段一");
+    expect(imported.spec.primitives[0].citationIds).toEqual([1]);
+    expect(imported.warnings.some((w) => w.startsWith("shape_overlap:"))).toBe(true);
+    expect(imported.scene.elements.length).toBeGreaterThan(3);
+
+    // Failed import on an already-ready card preserves the existing ready card
+    const failOnReady = await enforced.fetch(`/api/books/${bookId}/canvas/${item.id}/import`, {
+      method: "POST",
+      json: { status: "failed", error: "DSH LLM interrupted" },
+    });
+    expect(failOnReady.status).toBe(200);
+    expect((await failOnReady.json<{ status: string }>()).status).toBe("ready");
+  });
+
   it("cleans up canvas R2 assets when deleting a book", async () => {
     const { te, client, scope, bookId } = await setupReaderAgent();
     const { item } = await (await client.fetch(`/api/books/${bookId}/canvas`, {

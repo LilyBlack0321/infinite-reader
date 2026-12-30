@@ -18,6 +18,7 @@ import { mergeTextLocators, TEXT_ATLAS_MAX_CHARS, type TextAtlasLocator, type Te
 import { canvasItemToMarkdown, canvasKindLabel, isMermaidFallbackScene, type CanvasAnchor, type CanvasCardKind, type CanvasCitation, type CanvasItem, type CanvasSceneData, type CanvasSide } from '../../../shared/canvas'
 import { canvasApi, type CanvasRunEvent } from '../api/canvas'
 import { readCachedCanvasItems, writeCachedCanvasItems } from '../api/canvasCache'
+import { isDshLocalAiEnabled } from '../embed'
 import { bakeCanvasCardTexture, compileMermaidSceneInBrowser } from '../engine/excalidrawLoader'
 import { webSourceUrl } from '../../../shared/citations'
 import { copyTextToClipboard } from '../book/passageAnchor'
@@ -288,7 +289,7 @@ export default function ReaderWorkspace() {
     const target = commandTarget
     if (!target || !current || target.owner !== owner) return
     const st = useReader.getState()
-    if (st.billing?.mode === 'enforce' && !st.billing.canUseAi) {
+    if (!isDshLocalAiEnabled() && st.billing?.mode === 'enforce' && !st.billing.canUseAi) {
       setCommandTarget(null)
       st.openBilling({ tab: st.billing.plan === 'pro' ? 'topup' : 'plans', notice: t('Canvas Agent requires a Pro subscription or Credits.') })
       return

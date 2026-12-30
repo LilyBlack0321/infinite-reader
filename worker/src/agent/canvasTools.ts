@@ -81,6 +81,389 @@ function filterCitations(ids: number[] | undefined, validIds: Set<number>): numb
   return [...new Set(ids.filter((n) => Number.isInteger(n) && validIds.has(n)))].sort((a, b) => a - b).slice(0, 12);
 }
 
+function asArray(v: unknown): unknown[] {
+  return Array.isArray(v) ? v : [];
+}
+
+function asObj(v: unknown): Record<string, unknown> | null {
+  return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+}
+
+function asNumArray(v: unknown): number[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  return v.filter((x): x is number => typeof x === "number" && Number.isFinite(x));
+}
+
+/**
+ * Validate and sanitize any raw CanvasSpec candidate (from either Worker tool-calls or
+ * DSH local-LLM JSON imports), stripping inline [n] markers and unverified citations.
+ */
+export function sanitizeCanvasSpec(
+  raw: unknown,
+  validIds: Set<number>,
+): { ok: true; spec: CanvasSpec } | { ok: false; error: string } {
+  const obj = asObj(raw);
+  if (!obj) return { ok: false, error: "Canvas spec must be a JSON object." };
+  const rawKind = String(obj.kind ?? "").trim();
+  const kind = rawKind === "note" ? "freeform" : rawKind;
+  const rawTitle = String(obj.title ?? "");
+  const title = clipText(rawTitle, 120) || clip(rawTitle, 120);
+  if (!title) return { ok: false, error: "Canvas spec requires a non-empty title." };
+  const footer = clipText(obj.footer, 160) || undefined;
+
+  if (kind === "table") {
+    const cols = asArray(obj.columns).map((c) => clipText(c, 60)).filter(Boolean).slice(0, 8);
+    if (cols.length < 2) return { ok: false, error: "Provide at least 2 non-empty column headers." };
+    const cleanRows = asArray(obj.rows)
+      .filter(Array.isArray)
+      .slice(0, 40)
+      .map((row) => cols.map((_, idx) => clipText((row as unknown[])[idx], 300)));
+    if (!cleanRows.length) return { ok: false, error: "Provide at least 1 row." };
+    const rawCites = Array.isArray(obj.rowCitations) ? obj.rowCitations : undefined;
+    const cleanCites = rawCites?.slice(0, cleanRows.length).map((ids) => filterCitations(asNumArray(ids), validIds));
+    return {
+      ok: true,
+      spec: {
+        kind: "table",
+        title,
+        columns: cols,
+        rows: cleanRows,
+        ...(cleanCites?.some((c) => c.length) ? { rowCitations: cleanCites } : {}),
+        footer,
+      },
+    };
+  }
+
+  if (kind === "timeline") {
+    const cleanEvents = asArray(obj.events)
+      .map(asObj)
+      .filter((ev): ev is Record<string, unknown> => ev !== null)
+      .slice(0, 32)
+      .map((ev) => {
+        const cites = filterCitations(asNumArray(ev.citationIds), validIds);
+        const detail = clipText(ev.detail, 260);
+        return {
+          time: clipText(ev.time, 60),
+          label: clipText(ev.label, 140),
+          ...(detail ? { detail } : {}),
+          ...(cites.length ? { citationIds: cites } : {}),
+        };
+      })
+      .filter((ev) => ev.time && ev.label);
+    if (!cleanEvents.length) return { ok: false, error: "Provide at least 1 timeline event." };
+    return { ok: true, spec: { kind: "timeline", title, events: cleanEvents, footer } };
+  }
+
+  if (kind === "diagram") {
+    const cleanNodes = asArray(obj.nodes)
+      .map(asObj)
+      .filter((n): n is Record<string, unknown> => n !== null)
+      .slice(0, 20)
+      .map((n) => {
+        const cites = filterCitations(asNumArray(n.citationIds), validIds);
+        const group = clipText(n.group, 40);
+        return {
+          id: clip(n.id, 40),
+          label: clipText(n.label, 100),
+          ...(group ? { group } : {}),
+          ...(cites.length ? { citationIds: cites } : {}),
+        };
+      })
+      .filter((n) => n.id && n.label);
+    if (cleanNodes.length < 2) return { ok: false, error: "Provide at least 2 valid diagram nodes." };
+    const nodeIds = new Set(cleanNodes.map((n) => n.id));
+    const cleanEdges = asArray(obj.edges)
+      .map(asObj)
+      .filter((e): e is Record<string, unknown> => e !== null)
+      .slice(0, 40)
+      .map((e) => {
+        const label = clipText(e.label, 40);
+        return {
+          from: clip(e.from, 40),
+          to: clip(e.to, 40),
+          ...(label ? { label } : {}),
+        };
+      })
+      .filter((e) => nodeIds.has(e.from) && nodeIds.has(e.to) && e.from !== e.to);
+    return {
+      ok: true,
+      spec: {
+        kind: "diagram",
+        title,
+        direction: obj.direction === "LR" ? "LR" : "TB",
+        nodes: cleanNodes,
+        edges: cleanEdges,
+        footer,
+      },
+    };
+  }
+
+  if (kind === "freeform") {
+    const cleanBlocks = asArray(obj.blocks)
+      .map(asObj)
+      .filter((b): b is Record<string, unknown> => b !== null)
+      .slice(0, 20)
+      .map((b) => {
+        const heading = clipText(b.heading, 80);
+        const cites = filterCitations(asNumArray(b.citationIds), validIds);
+        return {
+          ...(heading ? { heading } : {}),
+          body: clipText(b.body, 500),
+          ...(cites.length ? { citationIds: cites } : {}),
+        };
+      })
+      .filter((b) => b.body);
+    if (!cleanBlocks.length) return { ok: false, error: "Provide at least 1 content block." };
+    return { ok: true, spec: { kind: "freeform", title, blocks: cleanBlocks, footer } };
+  }
+
+  if (kind === "matrix") {
+    const cleanQuads = asArray(obj.quadrants)
+      .map(asObj)
+      .filter((q): q is Record<string, unknown> => q !== null)
+      .slice(0, 4)
+      .map((q) => {
+        const cites = filterCitations(asNumArray(q.citationIds), validIds);
+        const tone = safeTone(q.tone);
+        return {
+          label: clipText(q.label, 60),
+          items: asArray(q.items).slice(0, 8).map((it) => clipText(it, 140)).filter(Boolean),
+          ...(tone ? { tone } : {}),
+          ...(cites.length ? { citationIds: cites } : {}),
+        };
+      })
+      .filter((q) => q.label);
+    if (cleanQuads.length < 2) return { ok: false, error: "Provide at least 2 quadrants." };
+    const xArr = asArray(obj.xAxis);
+    const yArr = asArray(obj.yAxis);
+    const cleanX = xArr.length === 2 ? ([clipText(xArr[0], 40), clipText(xArr[1], 40)] as [string, string]) : undefined;
+    const cleanY = yArr.length === 2 ? ([clipText(yArr[0], 40), clipText(yArr[1], 40)] as [string, string]) : undefined;
+    return {
+      ok: true,
+      spec: {
+        kind: "matrix",
+        title,
+        ...(cleanX && (cleanX[0] || cleanX[1]) ? { xAxis: cleanX } : {}),
+        ...(cleanY && (cleanY[0] || cleanY[1]) ? { yAxis: cleanY } : {}),
+        quadrants: cleanQuads,
+        footer,
+      },
+    };
+  }
+
+  if (kind === "cycle") {
+    const cleanSteps = asArray(obj.steps)
+      .map(asObj)
+      .filter((st): st is Record<string, unknown> => st !== null)
+      .slice(0, 8)
+      .map((st) => {
+        const cites = filterCitations(asNumArray(st.citationIds), validIds);
+        const detail = clipText(st.detail, 140);
+        return {
+          label: clipText(st.label, 80),
+          ...(detail ? { detail } : {}),
+          ...(cites.length ? { citationIds: cites } : {}),
+        };
+      })
+      .filter((st) => st.label);
+    if (cleanSteps.length < 3) return { ok: false, error: "Provide at least 3 cycle steps." };
+    return { ok: true, spec: { kind: "cycle", title, steps: cleanSteps, footer } };
+  }
+
+  if (kind === "bar_chart") {
+    const cleanBars = asArray(obj.bars)
+      .map(asObj)
+      .filter((b): b is Record<string, unknown> => b !== null && typeof b.value === "number" && Number.isFinite(b.value))
+      .slice(0, 18)
+      .map((b) => {
+        const cites = filterCitations(asNumArray(b.citationIds), validIds);
+        const note = clipText(b.note, 140);
+        const tone = safeTone(b.tone);
+        return {
+          label: clipText(b.label, 80),
+          value: Number(b.value),
+          ...(note ? { note } : {}),
+          ...(tone ? { tone } : {}),
+          ...(cites.length ? { citationIds: cites } : {}),
+        };
+      })
+      .filter((b) => b.label);
+    if (cleanBars.length < 2) return { ok: false, error: "Provide at least 2 valid numeric bars." };
+    const unit = clipText(obj.unit, 24);
+    return {
+      ok: true,
+      spec: {
+        kind: "bar_chart",
+        title,
+        ...(unit ? { unit } : {}),
+        bars: cleanBars,
+        footer,
+      },
+    };
+  }
+
+  if (kind === "venn") {
+    const cleanSets = asArray(obj.sets)
+      .map(asObj)
+      .filter((s): s is Record<string, unknown> => s !== null)
+      .slice(0, 3)
+      .map((s) => {
+        const cites = filterCitations(asNumArray(s.citationIds), validIds);
+        const items = asArray(s.items).slice(0, 5).map((it) => clipText(it, 80)).filter(Boolean);
+        const tone = safeTone(s.tone);
+        return {
+          label: clipText(s.label, 60),
+          ...(items.length ? { items } : {}),
+          ...(tone ? { tone } : {}),
+          ...(cites.length ? { citationIds: cites } : {}),
+        };
+      })
+      .filter((s) => s.label);
+    if (cleanSets.length < 2) return { ok: false, error: "Provide 2 or 3 Venn sets." };
+    const overlap = clipText(obj.overlap, 120);
+    return {
+      ok: true,
+      spec: {
+        kind: "venn",
+        title,
+        sets: cleanSets,
+        ...(overlap ? { overlap } : {}),
+        footer,
+      },
+    };
+  }
+
+  if (kind === "mermaid") {
+    const cleaned = stripMermaidFence(String(obj.source ?? "")).slice(0, 12000);
+    if (cleaned.length < 6) return { ok: false, error: "Provide valid Mermaid diagram syntax." };
+    return { ok: true, spec: { kind: "mermaid", title, source: cleaned, footer } };
+  }
+
+  if (kind === "scene") {
+    const cleanPrimitives: CanvasPrimitive[] = [];
+    const validFill = (v: unknown): "solid" | "hachure" | "cross-hatch" | undefined =>
+      v === "solid" || v === "hachure" || v === "cross-hatch" ? v : undefined;
+    const validStroke = (v: unknown): "solid" | "dashed" | "dotted" | undefined =>
+      v === "solid" || v === "dashed" || v === "dotted" ? v : undefined;
+    const validAlign = (v: unknown): "left" | "center" | "right" | undefined =>
+      v === "left" || v === "center" || v === "right" ? v : undefined;
+    const clampNum = (v: unknown, min: number, max: number): number | undefined =>
+      typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : undefined;
+
+    for (const rawP of asArray(obj.primitives).slice(0, 160)) {
+      const p = asObj(rawP);
+      if (!p) continue;
+      const pType = String(p.type ?? "");
+      const cites = filterCitations(asNumArray(p.citationIds), validIds);
+      const id = p.id ? clip(p.id, 40) : undefined;
+      const tone = safeTone(p.tone);
+      const fillStyle = validFill(p.fillStyle);
+      const strokeStyle = validStroke(p.strokeStyle);
+      const align = validAlign(p.align);
+      const strokeWidth = clampNum(p.strokeWidth, 0.5, 8);
+      const roughness = clampNum(p.roughness, 0, 3);
+      const opacity = clampNum(p.opacity, 10, 100);
+      const fontSize = clampNum(p.fontSize, 10, 34);
+
+      if (pType === "rect" || pType === "ellipse" || pType === "diamond") {
+        cleanPrimitives.push({
+          type: pType,
+          ...(id ? { id } : {}),
+          x: typeof p.x === "number" && Number.isFinite(p.x) ? p.x : 0,
+          y: typeof p.y === "number" && Number.isFinite(p.y) ? p.y : 0,
+          w: typeof p.w === "number" && Number.isFinite(p.w) ? p.w : 140,
+          h: typeof p.h === "number" && Number.isFinite(p.h) ? p.h : 64,
+          ...(p.label ? { label: clipText(p.label, 160) } : {}),
+          ...(p.sublabel ? { sublabel: clipText(p.sublabel, 200) } : {}),
+          ...(tone ? { tone } : {}),
+          ...(p.fill ? { fill: clip(p.fill, 20) } : {}),
+          ...(p.stroke ? { stroke: clip(p.stroke, 20) } : {}),
+          ...(strokeWidth !== undefined ? { strokeWidth } : {}),
+          ...(fillStyle ? { fillStyle } : {}),
+          ...(strokeStyle ? { strokeStyle } : {}),
+          ...(typeof p.round === "boolean" ? { round: p.round } : {}),
+          ...(roughness !== undefined ? { roughness } : {}),
+          ...(opacity !== undefined ? { opacity } : {}),
+          ...(fontSize !== undefined ? { fontSize } : {}),
+          ...(align ? { align } : {}),
+          ...(cites.length ? { citationIds: cites } : {}),
+        });
+      } else if (pType === "text") {
+        const txt = clipText(p.text ?? p.label, 400);
+        if (!txt) continue;
+        cleanPrimitives.push({
+          type: "text",
+          ...(id ? { id } : {}),
+          x: typeof p.x === "number" && Number.isFinite(p.x) ? p.x : 0,
+          y: typeof p.y === "number" && Number.isFinite(p.y) ? p.y : 0,
+          ...(typeof p.w === "number" && Number.isFinite(p.w) ? { w: p.w } : {}),
+          text: txt,
+          ...(fontSize !== undefined ? { fontSize } : {}),
+          ...(tone ? { tone } : {}),
+          ...(p.color ? { color: clip(p.color, 20) } : {}),
+          ...(align ? { align } : {}),
+          ...(cites.length ? { citationIds: cites } : {}),
+        });
+      } else if (pType === "line" || pType === "arrow") {
+        const pts = cleanPointList(p.points, 64);
+        cleanPrimitives.push({
+          type: pType,
+          ...(id ? { id } : {}),
+          ...(p.from ? { from: clip(p.from, 40) } : {}),
+          ...(p.to ? { to: clip(p.to, 40) } : {}),
+          ...(typeof p.x1 === "number" && Number.isFinite(p.x1) ? { x1: p.x1 } : {}),
+          ...(typeof p.y1 === "number" && Number.isFinite(p.y1) ? { y1: p.y1 } : {}),
+          ...(typeof p.x2 === "number" && Number.isFinite(p.x2) ? { x2: p.x2 } : {}),
+          ...(typeof p.y2 === "number" && Number.isFinite(p.y2) ? { y2: p.y2 } : {}),
+          ...(pts.length >= 2 ? { points: pts } : {}),
+          ...(p.label ? { label: clipText(p.label, 160) } : {}),
+          ...(tone ? { tone } : {}),
+          ...(p.stroke ? { stroke: clip(p.stroke, 20) } : {}),
+          ...(strokeWidth !== undefined ? { strokeWidth } : {}),
+          ...(strokeStyle ? { strokeStyle } : {}),
+          ...(typeof p.startArrow === "boolean" ? { startArrow: p.startArrow } : {}),
+          ...(typeof p.endArrow === "boolean" ? { endArrow: p.endArrow } : {}),
+          ...(roughness !== undefined ? { roughness } : {}),
+          ...(opacity !== undefined ? { opacity } : {}),
+        });
+      } else if (pType === "path") {
+        const pts = cleanPointList(p.points, 120);
+        cleanPrimitives.push({
+          type: "path",
+          ...(id ? { id } : {}),
+          points: pts,
+          ...(typeof p.closed === "boolean" ? { closed: p.closed } : {}),
+          ...(p.label ? { label: clipText(p.label, 160) } : {}),
+          ...(tone ? { tone } : {}),
+          ...(p.fill ? { fill: clip(p.fill, 20) } : {}),
+          ...(p.stroke ? { stroke: clip(p.stroke, 20) } : {}),
+          ...(strokeWidth !== undefined ? { strokeWidth } : {}),
+          ...(strokeStyle ? { strokeStyle } : {}),
+          ...(roughness !== undefined ? { roughness } : {}),
+          ...(opacity !== undefined ? { opacity } : {}),
+        });
+      }
+    }
+    if (!cleanPrimitives.length) return { ok: false, error: "Provide at least 1 valid primitive." };
+    const subtitle = clipText(obj.subtitle, 160);
+    return {
+      ok: true,
+      spec: {
+        kind: "scene",
+        title,
+        ...(subtitle ? { subtitle } : {}),
+        primitives: cleanPrimitives,
+        footer,
+      },
+    };
+  }
+
+  return {
+    ok: false,
+    error: "Unsupported canvas spec kind. Expected one of: table, timeline, diagram, freeform, matrix, cycle, bar_chart, venn, mermaid, scene.",
+  };
+}
+
 export function canvasTools(host: CanvasToolsHost): Extension {
   const commit = async (op: Operation, spec: CanvasSpec) => {
     const seed = op.request.canvasItemId ?? op.id;
