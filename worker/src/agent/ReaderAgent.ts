@@ -8,6 +8,7 @@ import { readerModels, type ModelPurpose } from "./model";
 import { BASE_READING_TOOL_NAMES, readingTools } from "./tools";
 import { CANVAS_TOOL_NAMES, canvasTools } from "./canvasTools";
 import { findSelectionNotes } from "./notes";
+import { COLD_CACHE_IDLE_MS } from "./transcriptSlim";
 import { CANVAS_LIMITS, LIMITS, READER_PROMPT, messageIds, selectionRange, sse, userPrompt, type AskRequest, type Citation, type BookCitation, type WebCitation, type Operation, type Scope } from "./protocol";
 import type { CanvasSceneData, CanvasSpec } from "../../../shared/canvas";
 import { persistCanvasScene } from "../routes/canvas";
@@ -275,11 +276,14 @@ export class ReaderAgent extends DurableObject<Env> {
       await this.update(o => { o.status = "error"; o.errorCode = "agent_budget_exhausted"; });
       return;
     }
-    const [hasPriorTurns, prevCtx, selectionNotes] = await Promise.all([
+    const [hasPriorTurns, prevCtx, lastModelCallAt, selectionNotes] = await Promise.all([
       this.ctx.storage.get<boolean>("has_prior_turns"),
       isCanvas ? Promise.resolve(undefined) : this.ctx.storage.get<{ hash: string; streak: number }>("last_prompt_ctx"),
+      isCanvas ? Promise.resolve(undefined) : this.ctx.storage.get<number>("last_model_call_at"),
       op.request.selection ? findSelectionNotes(this.env, op.userId, op.bookId, op.request.selection).catch(() => []) : Promise.resolve([]),
     ]);
+    const isColdIdle = typeof lastModelCallAt === "number" && lastModelCallAt > 0 && op.startedAt - lastModelCallAt >= COLD_CACHE_IDLE_MS;
+    const isLegacyUnanchored = Boolean(hasPriorTurns && lastModelCallAt == null);
     const authorizedTools = isCanvas
       ? [...BASE_READING_TOOL_NAMES, ...CANVAS_TOOL_NAMES]
       : op.webSearchAllowed
@@ -298,7 +302,8 @@ export class ReaderAgent extends DurableObject<Env> {
           selectionNotes,
         ]))
       : null;
-    const deduplicateSelectionContext = Boolean(fingerprint && prevCtx && prevCtx.hash === fingerprint && prevCtx.streak < 3);
+    // After a >= 25m idle gap or on a legacy unanchored thread, re-emit full current selection context so prior turns can be slimmed cleanly.
+    const deduplicateSelectionContext = Boolean(!isColdIdle && !isLegacyUnanchored && fingerprint && prevCtx && prevCtx.hash === fingerprint && prevCtx.streak < 3);
     const prompt = userPrompt(op.request, {
       webSearchPermission: op.webSearchAllowed ? "enabled" : "disabled",
       currentTurnTools: hasPriorTurns ? authorizedTools : undefined,

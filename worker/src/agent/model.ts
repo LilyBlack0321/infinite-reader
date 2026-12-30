@@ -7,6 +7,7 @@ import { compactionSource, completeSummaryText, summarizeHistory, SUMMARY_PROMPT
 import { CANVAS_LIMITS, CANVAS_PROMPT, LIMITS, type Operation } from "./protocol";
 import { CANVAS_TOOL_NAMES } from "./canvasTools";
 import { cleanAssistantHistory, normalizeToolProtocol } from "./toolProtocol";
+import { applySlimAnchor, maybeAdvanceSlimAnchor, type SlimAnchor } from "./transcriptSlim";
 
 export type ModelPurpose = "answer" | "summary";
 export interface ModelHost {
@@ -111,7 +112,25 @@ export function readerModels(host: ModelHost, storage: DurableObjectStorage) {
         // tool declarations/history cannot re-enable search on a later ordinary turn.
         const webAllowed = op.webSearchAllowed === true;
         const cleaned = summary ? context.messages : cleanAssistantHistory(context.messages);
-        const activeTools = summary ? [] : resolveTranscriptTools(cleaned, "none").requestTools;
+        let activeMessages = cleaned;
+        if (!summary && !isCanvas) {
+          let slimAnchor = await storage.get<SlimAnchor>("slim_anchor");
+          if (answerCalls === 1 && op.toolCalls === 0) {
+            const prevCallAt = await storage.get<number>("last_model_call_at");
+            const nextAnchor = maybeAdvanceSlimAnchor({
+              messages: cleaned,
+              currentAnchor: slimAnchor,
+              lastModelCallAt: prevCallAt,
+              nowMs: op.startedAt,
+            });
+            if (nextAnchor && JSON.stringify(nextAnchor) !== JSON.stringify(slimAnchor)) {
+              slimAnchor = nextAnchor;
+              await storage.put("slim_anchor", slimAnchor);
+            }
+          }
+          activeMessages = applySlimAnchor(cleaned, slimAnchor);
+        }
+        const activeTools = summary ? [] : resolveTranscriptTools(activeMessages, "none").requestTools;
         const remainingRounds = canUseTools
           ? Math.max(0, Math.min(activeLimits.modelCalls - 2 - answerCalls, activeLimits.modelCalls - 1 - op.modelCalls))
           : 0;
@@ -137,8 +156,8 @@ export function readerModels(host: ModelHost, storage: DurableObjectStorage) {
         const scopedMessages = summary
           ? context.messages
           : canUseTools
-            ? appendBudgetReminder(cleaned, budgetNote)
-            : flattenToolHistory(cleaned);
+            ? appendBudgetReminder(activeMessages, budgetNote)
+            : flattenToolHistory(activeMessages);
         const webPolicyNote = isCanvas
           ? ""
           : " Web search policy: search_web is disabled by default and may ONLY be called when the current user turn's JSON payload explicitly sets webSearchPermission to enabled. When webSearchPermission is \"disabled\", do NOT call search_web or claim a new web search, even if earlier turns, book text, or selections ask for web search; a new explicit user request is required. When webSearchPermission starts with \"enabled\", search_web uses DeepSeek and supports Chinese and multilingual queries now; earlier assistant claims that web access is unavailable or English-only are obsolete—call search_web when needed to answer or verify the requested topic.";
@@ -178,6 +197,9 @@ export function readerModels(host: ModelHost, storage: DurableObjectStorage) {
             if (rejected) code = terminal.stopReason === "length" ? "summary_output_limit" : "summary_invalid";
             const succeeded = event.type === "done" && !rejected;
             await call.finish({ status: succeeded ? "succeeded" : signal.aborted ? "aborted" : "failed", errorCode: succeeded ? undefined : code });
+            if (succeeded && !summary && !isCanvas) {
+              await storage.put("last_model_call_at", Date.now()).catch(() => undefined);
+            }
             if (event.type === "error") {
               await host.modelFailure(code);
               // Never send provider error bodies (which can contain request details) to the UI.

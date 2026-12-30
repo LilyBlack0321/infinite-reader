@@ -1,13 +1,13 @@
 import { env } from "cloudflare:workers";
 import { abortAllDurableObjects, createExecutionContext, runInDurableObject } from "cloudflare:test";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { app } from "../src/index";
 import { type Operation } from "../src/agent/protocol";
 import { mockFetch, parseSse, resetDb, sseStream, setupReaderAgent as setup, toolStream } from "./helpers";
 
 beforeEach(resetDb);
 let restore: (() => void) | undefined;
-afterEach(() => { restore?.(); restore = undefined; });
+afterEach(() => { restore?.(); restore = undefined; vi.restoreAllMocks(); });
 
 async function longDiscussion() {
   const reader = await setup();
@@ -600,5 +600,131 @@ describe("Pi reader harness", () => {
     expect(u3.surroundingText).toBeUndefined();
     expect(u3.webSearchPermission).toBe("disabled");
     expect(requests[4].messages.at(-1).content.length).toBeLessThan(requests[0].messages.at(-1).content.length / 3);
+  });
+
+  it("slims historical tool dumps after >=25m idle cold resume (and on legacy bloated threads), then locks the slimmed prefix for hot follow-ups", async () => {
+    const { client, bookId, stub } = await setup();
+    let clock = 1_798_600_000_000;
+    vi.spyOn(Date, "now").mockImplementation(() => clock);
+
+    const requests: any[] = [];
+    restore = mockFetch({
+      "https://llm.test/v1/tools/search": () => Response.json({
+        results: Array.from({ length: 5 }, (_, i) => ({
+          url: `https://example.com/ref-${i}`,
+          title: `王维辋川考据资料 ${i}`,
+          summary: "辋川庄文献考证详述。".repeat(110),
+        })),
+      }),
+      "https://llm.test/chat/completions": async (req) => {
+        const body = await req.json() as any;
+        requests.push(body);
+        const step = requests.length;
+        // Turn 1 (t=0): web search + book passage -> ~7,000+ chars of raw tool output + 2,800 chars surroundingText
+        if (step === 1) return toolStream("search_web", { query: "王维 辋川 文献" }, "cold-w1");
+        if (step === 2) return sseStream(["第一轮：综合辋川考据回答 [1][2]。"]);
+        // Turn 2 (t=+1m, hot!): another web search -> must NOT slim Turn 1 (hot KV cache!)
+        if (step === 3) return toolStream("search_web", { query: "裴迪 山中 书信" }, "cold-w2");
+        if (step === 4) return sseStream(["第二轮：热缓存下补充裴迪考据 [6]。"]);
+        // Turn 3 (t=+73m, 72m idle cold resume!): executes a search_book tool call then answers ->
+        // MUST slim Turns 1 & 2, keep Call 1 -> Call 2 prefix byte-identical, and keep Turn 3's tool result un-slimmed!
+        if (step === 5) return toolStream("search_book", { query: "volcanoes" }, "cold-t3-s1");
+        if (step === 6) return sseStream(["第三轮：隔了72分钟后冷启动并检索回答 [11]。"]);
+        // Turn 4 (t=+74m, 1m later hot follow-up!): direct answer -> MUST keep Turn 3's slimmed prefix 100% byte-identical!
+        return sseStream(["第四轮：新会话内热缓存追问回答。"]);
+      },
+    }).restore;
+
+    const bigContext = {
+      before: "前文长段历史背景铺垫与诗句笺注。".repeat(90),
+      after: "后文长段山水意象与考据延伸。".repeat(90),
+      chapterTitle: "第一章",
+    };
+    const sel = {
+      text: "“漠漠水田飞白鹭，阴阴夏木啭黄鹂”的积雨辋川。",
+      chapterTitle: "第一章",
+      anchor: { chapter: 1, start: 20, end: 60 },
+    };
+
+    // Turn 1 at t = 0
+    expect(parseSse(await (await client.fetch("/api/ask", {
+      method: "POST",
+      json: { bookId, question: "请联网搜索王维辋川文献", selection: sel, context: bigContext, operationId: "slim-t1" },
+    })).text()).at(-1)?.event).toBe("done");
+
+    // Turn 2 at t = +60s (hot session: Turn 1's raw 5,500-char web tool output MUST stay 100% untouched for KV cache hit!)
+    clock += 60_000;
+    expect(parseSse(await (await client.fetch("/api/ask", {
+      method: "POST",
+      json: { bookId, question: "请联网搜索裴迪相关书信", selection: sel, context: bigContext, operationId: "slim-t2" },
+    })).text()).at(-1)?.event).toBe("done");
+
+    const turn1EndLen = requests[1].messages.length;
+    expect(requests[2].messages.slice(0, turn1EndLen)).toEqual(requests[1].messages);
+    const hotHistoryBytes = JSON.stringify(requests[3].messages.slice(1)).length;
+    expect(hotHistoryBytes).toBeGreaterThan(12_000);
+
+    // Turn 3 at t = +73m (72 minutes idle, mirroring 22:05 -> 23:17 in production!):
+    // Cold resume slims Turns 1 & 2 raw tool dumps + old surroundingText, while preserving all questions, answers & citation numbers.
+    clock += 72 * 60_000;
+    expect(parseSse(await (await client.fetch("/api/ask", {
+      method: "POST",
+      json: { bookId, question: "这句话什么意思？", selection: sel, context: bigContext, operationId: "slim-t3" },
+    })).text()).at(-1)?.event).toBe("done");
+
+    const turn3Call1Msgs = requests[4].messages;
+    const turn3Call2Msgs = requests[5].messages;
+    const coldHistoryBytes = JSON.stringify(turn3Call1Msgs.slice(1, -1)).length;
+    // Historical turns (Turns 1 & 2) shrink by >75% (from ~17KB to ~3KB) while messages[0] and Turn 3 stay full.
+    expect(coldHistoryBytes).toBeLessThan(hotHistoryBytes * 0.25);
+
+    const slimmedToolMsgs = turn3Call1Msgs.filter((m: any) => m.role === "tool");
+    expect(slimmedToolMsgs).toHaveLength(2);
+    for (const tm of slimmedToolMsgs) {
+      const parsed = JSON.parse(tm.content);
+      expect(parsed.compactedFromEarlierTurn).toBe(true);
+      expect(parsed.sources[0]).toMatchObject({ source: expect.any(Number), url: expect.stringContaining("https://example.com/") });
+    }
+    // Past user questions & past assistant answers remain verbatim
+    expect(JSON.stringify(turn3Call1Msgs)).toContain("第一轮：综合辋川考据回答 [1][2]。");
+    expect(JSON.stringify(turn3Call1Msgs)).toContain("第二轮：热缓存下补充裴迪考据 [6]。");
+    // And Turn 3 re-emitted full current selection + surroundingText fresh after the 72m idle gap
+    const turn3User = JSON.parse(turn3Call1Msgs.at(-1).content);
+    expect(turn3User.sameSelectionAsPreviousTurn).toBeUndefined();
+    expect(turn3User.surroundingText.before.length).toBeGreaterThan(500);
+
+    // Intra-turn stability on cold-resumed Turn 3: Call 1 -> Call 2 keeps prefix byte-identical & current tool output un-slimmed.
+    expect(turn3Call2Msgs.slice(0, turn3Call1Msgs.length)).toEqual(turn3Call1Msgs);
+    const turn3ToolOutput = JSON.parse(turn3Call2Msgs.at(-1).content);
+    expect(turn3ToolOutput.compactedFromEarlierTurn).toBeUndefined();
+    expect(turn3ToolOutput.passages[0].text).toContain("volcanoes");
+
+    // Turn 4 at t = +74m (1 minute after cold resume -> HOT session!):
+    // Checkpoint MUST stay locked so Turn 4's prefix slice is 100% deep-equal to Turn 3 Call 2!
+    clock += 60_000;
+    expect(parseSse(await (await client.fetch("/api/ask", {
+      method: "POST",
+      json: { bookId, question: "再展开讲两句", selection: sel, context: bigContext, operationId: "slim-t4" },
+    })).text()).at(-1)?.event).toBe("done");
+
+    const turn3EndLen = turn3Call2Msgs.length;
+    expect(requests[6].messages.slice(0, turn3EndLen)).toEqual(turn3Call2Msgs);
+    expect(JSON.parse(requests[6].messages.at(-1).content).sameSelectionAsPreviousTurn).toBe(true);
+
+    // Also verify one-time legacy bloated thread migration (when last_model_call_at & slim_anchor are absent on a pre-deploy DO):
+    // Even if the user asks on the same selection again, isLegacyUnanchored refreshes full context and slims prior turns cleanly.
+    await runInDurableObject(stub, async (_instance, state) => {
+      await state.storage.delete(["slim_anchor", "last_model_call_at"]);
+    });
+    requests.length = 0;
+    expect(parseSse(await (await client.fetch("/api/ask", {
+      method: "POST",
+      json: { bookId, question: "存量旧会话首问测试", selection: sel, context: bigContext, operationId: "legacy-migrate" },
+    })).text()).at(-1)?.event).toBe("done");
+    const migratedTools = requests[0].messages.filter((m: any) => m.role === "tool");
+    expect(migratedTools.every((m: any) => JSON.parse(m.content).compactedFromEarlierTurn === true)).toBe(true);
+    const migratedUser = JSON.parse(requests[0].messages.at(-1).content);
+    expect(migratedUser.sameSelectionAsPreviousTurn).toBeUndefined();
+    expect(migratedUser.surroundingText.before.length).toBeGreaterThan(500);
   });
 });
