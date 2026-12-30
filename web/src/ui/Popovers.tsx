@@ -10,6 +10,7 @@ import { t, localeUrl } from '../i18n'
 import { NOTE_FONTS, noteFontIdOf, noteFontFamily } from '../book/noteFontCatalog'
 import { ensureInlineNoteFont } from '../book/fonts'
 import { copyTextToClipboard, formatPassageAnchorMarkdown } from '../book/passageAnchor'
+import { isEnglishSelection } from '../book/dictionary.ts'
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -157,11 +158,12 @@ function KindToggle({ value, onPick }: { value: MarkKind; onPick: (k: MarkKind) 
   )
 }
 
-export function SelectionPopover({ onTextMap, onCanvasCommand }: { onTextMap: (text: string, locator?: Locator) => void; onCanvasCommand?: () => void }) {
+export function SelectionPopover({ onTextMap, onCanvasCommand, onTranslate }: { onTextMap: (text: string, locator?: Locator) => void; onCanvasCommand?: () => void; onTranslate?: () => void }) {
   const { popover, mark, lastKind, lastColor, annotations, startAsk, say, toggleJudou, current } = useReader()
   if (!popover || popover.kind !== 'selection') return null
   const range = popover.locator
   const target = range && resolveJudou(current?.parsed.chapters[range.chapter], range, annotations)
+  const canTranslate = !!onTranslate && isEnglishSelection(popover.text)
   return (
     <Floating rect={popover.rect}>
       <div className="pop-row pop-row-main">
@@ -193,6 +195,11 @@ export function SelectionPopover({ onTextMap, onCanvasCommand }: { onTextMap: (t
           )}
         </div>
         <div className="pop-group pop-group-utils">
+          {canTranslate && (
+            <button type="button" className="translatebtn" data-translate-btn title={t('翻译 / 查词')} aria-label={t('翻译 / 查词')} onClick={() => onTranslate?.()}>
+              <Icon.translate size={15} /> <span>{t('译')}</span>
+            </button>
+          )}
           <button className="ib" title={t('生成阅读地图')} aria-label={t('生成阅读地图')} onClick={() => onTextMap(popover.text ?? '', popover.locator)}><Icon.globe size={16} /></button>
           <span className="sep pop-sep-utils" />
           <button
@@ -212,7 +219,7 @@ export function SelectionPopover({ onTextMap, onCanvasCommand }: { onTextMap: (t
   )
 }
 
-export function MarkPopover({ onTextMap, onCanvasCommand }: { onTextMap: (text: string, locator?: Locator) => void; onCanvasCommand?: (id: string) => void }) {
+export function MarkPopover({ onTextMap, onCanvasCommand, onTranslate }: { onTextMap: (text: string, locator?: Locator) => void; onCanvasCommand?: (id: string) => void; onTranslate?: (id: string) => void }) {
   const { popover, annotations, restyle, removeMark, addNoteToMark, setPopover, startAsk, current, session, scene, say } = useReader()
   const [map, setMap] = useState<{ bookId: string; target: string; title: string } | null>(null)
   const [preparing, setPreparing] = useState(false)
@@ -292,6 +299,11 @@ export function MarkPopover({ onTextMap, onCanvasCommand }: { onTextMap: (text: 
           )}
         </div>
         <div className="pop-group pop-group-utils">
+          {onTranslate && isEnglishSelection(a.quote) && (
+            <button type="button" className="translatebtn" data-translate-btn title={t('翻译 / 查词')} aria-label={t('翻译 / 查词')} onClick={() => onTranslate(a.id)}>
+              <Icon.translate size={15} /> <span>{t('译')}</span>
+            </button>
+          )}
           <button className="ib" title={t('生成阅读地图')} aria-label={t('生成阅读地图')} onClick={() => onTextMap(a.quote, a.locator)}><Icon.globe size={16} /></button>
           <button type="button" className={'ib mark-mindmap' + (ready ? ' is-ready' : '')} data-mark-mindmap
             title={preparing ? t("正在保存划线…") : mapLabel} aria-label={mapLabel} disabled={preparing} aria-busy={preparing}

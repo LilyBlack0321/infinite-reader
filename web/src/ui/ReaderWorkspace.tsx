@@ -6,6 +6,10 @@ import { LibraryDrawer, TocDrawer } from './Drawers'
 import { MarkPopover, NoteEditor, SelectionPopover } from './Popovers'
 import { AskPanel } from './AskPanel'
 import { CanvasCommandPopover } from './CanvasCommandPopover'
+import { TranslatePopover, type TranslateTarget } from './TranslatePopover'
+import { DEFAULT_NOTE_TEXT_COLOR, type Annotation, type Locator } from '../book/annotations'
+import { DEFAULT_NOTE_FONT } from '../book/noteFontCatalog'
+import { storage } from '../storage'
 import { useScreenWakeLock } from './useScreenWakeLock'
 import { useReadingStatsTracker } from '../readingStats/runtime'
 import { flushStorage, isLocalBookId } from '../storage'
@@ -86,6 +90,7 @@ export default function ReaderWorkspace() {
   const [canvasState, setCanvasState] = useState<{ owner: string; items: CanvasItem[] }>({ owner: '', items: [] })
   const [canvasLabels, setCanvasLabels] = useState<Record<string, string>>({})
   const [commandTarget, setCommandTarget] = useState<CommandTarget | null>(null)
+  const [translateTarget, setTranslateTarget] = useState<(TranslateTarget & { owner: string; locator?: Locator }) | null>(null)
   const [editingCanvasId, setEditingCanvasId] = useState<string | null>(null)
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false)
   const canvasAborts = useRef<Map<string, AbortController>>(new Map())
@@ -553,6 +558,94 @@ export default function ReaderWorkspace() {
     setTextMap({ owner, text: text.trim(), locator })
     useReader.getState().setPopover(null)
   }
+
+  const chapterSnippet = (loc?: Locator) => {
+    if (!current || !loc) return undefined
+    const ch = current.parsed.chapters[loc.chapter]
+    if (!ch) return undefined
+    const full = ch.blocks.map((b) => b.text).join('\n')
+    const start = Math.max(0, loc.start - 260)
+    const end = Math.min(full.length, loc.end + 260)
+    return full.slice(start, end).trim().slice(0, 1200) || undefined
+  }
+
+  const openTranslateForSelection = () => {
+    const st = useReader.getState()
+    const pop = st.popover
+    if (!current || !pop || pop.kind !== 'selection' || !pop.text?.trim()) return
+    setTranslateTarget({
+      owner,
+      rect: { left: pop.rect.left, top: pop.rect.top, width: pop.rect.width, height: pop.rect.height },
+      text: pop.text.trim(),
+      locator: pop.locator,
+      context: chapterSnippet(pop.locator),
+      bookTitle: current.meta.title,
+    })
+    st.setPopover(null)
+  }
+
+  const openTranslateForMark = (markId: string) => {
+    const st = useReader.getState()
+    const ann = st.annotations.find((x) => x.id === markId)
+    if (!current || !ann) return
+    const rect = st.popover?.rect ?? { left: window.innerWidth / 2, top: window.innerHeight / 2, width: 1, height: 1 }
+    setTranslateTarget({
+      owner,
+      rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+      text: ann.quote.trim(),
+      locator: ann.locator,
+      annotationId: ann.id,
+      context: chapterSnippet(ann.locator),
+      bookTitle: current.meta.title,
+    })
+    st.setPopover(null)
+  }
+
+  const saveTranslationAsNote = async (noteText: string) => {
+    if (!current || !translateTarget || translateTarget.owner !== owner) return
+    const st = useReader.getState()
+    const now = Date.now()
+    if (translateTarget.annotationId) {
+      const existing = st.annotations.find((x) => x.id === translateTarget.annotationId)
+      if (!existing) return
+      const prev = existing.note?.text?.trim() ?? ''
+      const nextText = prev ? `${prev}\n\n${noteText}` : noteText
+      const updated: Annotation = {
+        ...existing,
+        note: existing.note
+          ? { ...existing.note, text: nextText }
+          : { text: nextText, textColor: DEFAULT_NOTE_TEXT_COLOR, font: DEFAULT_NOTE_FONT, x: 0, y: 0, rot: 0 },
+        updatedAt: now,
+      }
+      const annotations = st.annotations.map((x) => (x.id === updated.id ? updated : x))
+      useReader.setState({ annotations })
+      scene?.setAnnotations(annotations)
+      await storage.putAnnotation(updated)
+      st.say(t('已存为笔记'))
+      return
+    }
+    if (!translateTarget.locator) return
+    const id = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `tr_${now}_${Math.random().toString(36).slice(2, 8)}`
+    const created: Annotation = {
+      id,
+      bookId: current.meta.id,
+      locator: translateTarget.locator,
+      quote: translateTarget.text,
+      kind: st.lastKind,
+      color: st.lastColor,
+      note: { text: noteText, textColor: DEFAULT_NOTE_TEXT_COLOR, font: DEFAULT_NOTE_FONT, x: 0, y: 0, rot: 0 },
+      createdAt: now,
+      updatedAt: now,
+    }
+    const annotations = [...st.annotations, created]
+    useReader.setState({ annotations })
+    scene?.clearSelection()
+    scene?.setAnnotations(annotations)
+    await storage.putAnnotation(created)
+    st.say(t('已划线并存为笔记'))
+  }
   const editingCanvasItem = editingCanvasId ? canvasItems.find((x) => x.id === editingCanvasId) ?? null : null
   const activeCommandExisting = commandTarget?.existingItemId ? canvasItems.find((x) => x.id === commandTarget.existingItemId) : undefined
 
@@ -575,8 +668,16 @@ export default function ReaderWorkspace() {
         }}
       />
     )}
-    <SelectionPopover onTextMap={openTextMap} onCanvasCommand={() => void openCanvasForSelection()} />
-    <MarkPopover key={owner} onTextMap={openTextMap} onCanvasCommand={openCanvasForMark} />
+    <SelectionPopover onTextMap={openTextMap} onCanvasCommand={() => void openCanvasForSelection()} onTranslate={openTranslateForSelection} />
+    <MarkPopover key={owner} onTextMap={openTextMap} onCanvasCommand={openCanvasForMark} onTranslate={openTranslateForMark} />
+    {translateTarget?.owner === owner && (
+      <TranslatePopover
+        key={`${owner}:${translateTarget.annotationId ?? ''}:${translateTarget.text}`}
+        target={translateTarget}
+        onSaveNote={saveTranslationAsNote}
+        onClose={() => setTranslateTarget(null)}
+      />
+    )}
     {commandTarget?.owner === owner && (
       <CanvasCommandPopover
         rect={commandTarget.rect}

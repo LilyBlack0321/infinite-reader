@@ -80,6 +80,7 @@ const FEATURE_NAMES: Record<string, string> = {
   atlas_primary: '地图识别',
   atlas_fallback: '地图识别 · 备用模型',
   text_atlas: '阅读地图',
+  translate: '英文翻译',
   mindmap: '章节思维导图',
   highlight_mindmap: '划线思维导图',
   canvas_agent: '画布 Agent',

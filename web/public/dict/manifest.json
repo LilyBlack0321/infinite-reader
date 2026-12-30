@@ -1,0 +1,24 @@
+{
+  "packId": "ecdict-v1",
+  "source": "skywind3000/ECDICT",
+  "license": "MIT",
+  "sourceSha256": "d1ecbdf9ee2b920afb6f430ca6b6bb9f559588cf0dff86e04bd255f9390843cc",
+  "shardCount": 128,
+  "entries": 150032,
+  "sourceRows": 770611,
+  "rawBytes": 25892827,
+  "gzipBytes": 11935640,
+  "hash": "fnv1a-32",
+  "schema": [
+    "phonetic",
+    "translation",
+    "definition",
+    "collins",
+    "oxford",
+    "tag",
+    "bnc",
+    "frq",
+    "exchange",
+    "word"
+  ]
+}

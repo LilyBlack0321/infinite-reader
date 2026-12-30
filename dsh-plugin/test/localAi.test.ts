@@ -7,7 +7,7 @@ import { Context } from '@deepseek-ai/cordis'
 import LlmRuntime, { LlmAdapter, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, LlmResolvedModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { InfiniteReaderApiError, type InfiniteReaderClient } from '../src/host/client.ts'
-import { LocalAiRunner, extractJsonObjectText, matchLocalAiRoute, matchLocalCanvasRunRoute, stripJsonFence } from '../src/host/localAi.ts'
+import { LocalAiRunner, extractJsonObjectText, matchLocalAiRoute, matchLocalCanvasRunRoute, matchLocalTranslateRoute, stripJsonFence } from '../src/host/localAi.ts'
 import { registerWebProxy, resolveAssetTarget, rewriteAppShellHtml } from '../src/host/proxy.ts'
 import { DEFAULT_BASE_URL } from '../src/types.ts'
 
@@ -73,7 +73,11 @@ test('matchLocalAiRoute, matchLocalCanvasRunRoute, and JSON helpers handle suppo
   assert.deepEqual(matchLocalAiRoute('books/b1/text-atlas/'), { kind: 'text-atlas', bookId: 'b1' })
   assert.deepEqual(matchLocalAiRoute('books/b1/slides'), { kind: 'slides', bookId: 'b1' })
   assert.deepEqual(matchLocalCanvasRunRoute('books/b1/canvas/c1/run'), { bookId: 'b1', itemId: 'c1' })
+  assert.equal(matchLocalTranslateRoute('translate'), true)
+  assert.equal(matchLocalTranslateRoute('translate/'), true)
+  assert.equal(matchLocalTranslateRoute('books/b1/translate'), false)
   assert.equal(matchLocalCanvasRunRoute('books/b1/canvas/c1/import'), null)
+  assert.equal(resolveAssetTarget('/assets/dict/ecdict-v1/0a.json'), '/dict/ecdict-v1/0a.json')
   assert.equal(matchLocalAiRoute('books/b1/podcast'), null)
   assert.equal(matchLocalAiRoute('books/b1/mindmap/import'), null)
   assert.equal(stripJsonFence('```json\n{"a":1}\n```'), '{"a":1}')

@@ -50,7 +50,8 @@ function isStaticAsset(pathname) {
     pathname.startsWith('/samples/') ||
     pathname.startsWith('/fonts/') ||
     pathname.startsWith('/pdfjs/') ||
-    pathname.startsWith('/excalidraw-assets/')
+    pathname.startsWith('/excalidraw-assets/') ||
+    pathname.startsWith('/dict/')
   );
 }
 

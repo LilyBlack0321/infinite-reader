@@ -7023,5 +7023,113 @@
   "画布有未保存的修改，确定放弃修改并留在当前书页吗？": [
     "画布有未保存的修改，确定放弃修改并留在当前书页吗？",
     "You have unsaved canvas changes. Discard them and stay on this page?"
+  ],
+  "翻译 / 查词": [
+    "翻译 / 查词",
+    "Translate / Dictionary"
+  ],
+  "译": [
+    "译",
+    "Trans"
+  ],
+  "正在查词…": [
+    "正在查词…",
+    "Looking up…"
+  ],
+  "朗读发音": [
+    "朗读发音",
+    "Pronounce"
+  ],
+  "原形": [
+    "原形",
+    "Lemma"
+  ],
+  "英汉释义": [
+    "英汉释义",
+    "Definitions"
+  ],
+  "简明英英": [
+    "简明英英",
+    "English"
+  ],
+  "结合语境精解": [
+    "结合语境精解",
+    "Explain in context"
+  ],
+  "正在结合语境翻译…": [
+    "正在结合语境翻译…",
+    "Translating with context…"
+  ],
+  "语境翻译": [
+    "语境翻译",
+    "Contextual translation"
+  ],
+  "关键表达": [
+    "关键表达",
+    "Key expressions"
+  ],
+  "语境说明": [
+    "语境说明",
+    "Context note"
+  ],
+  "重新翻译": [
+    "重新翻译",
+    "Retranslate"
+  ],
+  "存为笔记": [
+    "存为笔记",
+    "Save note"
+  ],
+  "已存为笔记": [
+    "已存为笔记",
+    "Saved to note"
+  ],
+  "已划线并存为笔记": [
+    "已划线并存为笔记",
+    "Highlighted and saved to note"
+  ],
+  "未在内置词典中找到该词条，正在尝试语境翻译…": [
+    "未在内置词典中找到该词条，正在尝试语境翻译…",
+    "Not found in built-in dictionary; trying contextual translation…"
+  ],
+  "登录后可使用 AI 语境翻译；选中单词可直接使用内置词典。": [
+    "登录后可使用 AI 语境翻译；选中单词可直接使用内置词典。",
+    "Sign in to use AI contextual translation. Single words work offline with the built-in dictionary."
+  ],
+  "内置词典 · ECDICT": [
+    "内置词典 · ECDICT",
+    "Built-in · ECDICT"
+  ],
+  "已缓存": [
+    "已缓存",
+    "Cached"
+  ],
+  "DSH 本地模型": [
+    "DSH 本地模型",
+    "DSH model"
+  ],
+  "拆词释义": [
+    "拆词释义",
+    "Word parts"
+  ],
+  "翻译失败，请稍后重试": [
+    "翻译失败，请稍后重试",
+    "Translation failed. Please try again."
+  ],
+  "词典加载失败，请检查网络后重试": [
+    "词典加载失败，请检查网络后重试",
+    "Could not load dictionary shard. Please check your connection."
+  ],
+  "柯林斯": [
+    "柯林斯",
+    "Collins"
+  ],
+  "词频": [
+    "词频",
+    "Freq"
+  ],
+  "英文翻译": [
+    "英文翻译",
+    "English translation"
   ]
 }

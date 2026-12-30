@@ -23,6 +23,7 @@ import { agentTools } from "./routes/agentTools";
 import { auth } from "./routes/auth";
 import { books } from "./routes/books";
 import { marks } from "./routes/marks";
+import { translate as translateRoute } from "./routes/translate";
 import { canvas } from "./routes/canvas";
 import { readingStats } from "./routes/readingStats";
 import { mindmaps } from './routes/mindmaps';
@@ -106,6 +107,7 @@ app.route("/api/books", slides);
 app.route("/api/books", ocr);
 app.route("/api/reading-stats", readingStats);
 app.route("/api/ask", ask);
+app.route("/api/translate", translateRoute);
 app.route("/api/agent-tools", agentTools);
 
 app.all("/api/*", (c) => c.json({ error: { code: "not_found", message: translate("No such endpoint", requestLocale(c.req.raw)) } }, 404));

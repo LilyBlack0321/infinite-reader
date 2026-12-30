@@ -14,13 +14,13 @@ import {
   type PersistentDiskCache,
 } from './diskCache.ts'
 import { HandoverUnavailableError, type SessionHandoverManager } from './sessionHandover.ts'
-import { matchLocalAiRoute, matchLocalCanvasRunRoute, type LocalAiRunner } from './localAi.ts'
+import { matchLocalAiRoute, matchLocalCanvasRunRoute, matchLocalTranslateRoute, type LocalAiRunner } from './localAi.ts'
 import { getCurrentPluginVersion, type PluginUpdateChecker } from './updateCheck.ts'
 
 const MAX_CONTROL_BODY_BYTES = 16 * 1024
 const MAX_LOCAL_AI_BODY_BYTES = 128 * 1024
 const SSE_KEEPALIVE_MS = 25_000
-const ASSET_ROOTS = ['assets/', 'atlas/', 'pdfjs/', 'excalidraw-assets/', 'fonts/', 'samples/', 'pwa/'] as const
+const ASSET_ROOTS = ['assets/', 'atlas/', 'dict/', 'pdfjs/', 'excalidraw-assets/', 'fonts/', 'samples/', 'pwa/'] as const
 const EXACT_ASSETS = new Set(['favicon.svg', 'manifest.webmanifest'])
 const FORWARD_REQUEST_HEADERS = [
   'accept',
@@ -92,7 +92,7 @@ export function rewriteAppShellHtml(
   const script = `<script>window.__IR_APP_CONFIG__=${cfg};</script>`
   let out = html.replace(/<link\b[^>]*rel\s*=\s*["']manifest["'][^>]*>\s*/gi, '')
   out = out.replace(
-    /((?:href|src)\s*=\s*["'])\/(assets|pwa|atlas|pdfjs|excalidraw-assets|fonts|samples)\//gi,
+    /((?:href|src)\s*=\s*["'])\/(assets|pwa|atlas|dict|pdfjs|excalidraw-assets|fonts|samples)\//gi,
     `$1${prefix}/assets/$2/`,
   )
   out = out.replace(
@@ -676,7 +676,7 @@ export function registerWebProxy(
             await pipeNodeReadable(Readable.fromWeb(fallbackRes.body as Parameters<typeof Readable.fromWeb>[0]), res)
             return
           }
-          if (method === 'POST' && localAi?.isEnabled() && matchLocalAiRoute(relApi)) {
+          if (method === 'POST' && localAi?.isEnabled() && (matchLocalAiRoute(relApi) || matchLocalTranslateRoute(relApi))) {
             const rawBody = await readJsonBody(req, MAX_LOCAL_AI_BODY_BYTES)
             const handled = await localAi.handlePost(relApi, rawBody, abort.signal)
             if (handled.handled) {

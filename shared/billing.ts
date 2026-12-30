@@ -17,6 +17,7 @@ export type BillableFeature =
   | 'atlas_primary'
   | 'atlas_fallback'
   | 'text_atlas'
+  | 'translate'
   | 'mindmap'
   | 'highlight_mindmap'
   | 'canvas_agent'
@@ -101,6 +102,7 @@ export const FEATURE_ADMISSION_CREDITS: Readonly<Record<BillableFeature, number>
   atlas_primary: 3,
   atlas_fallback: 3,
   text_atlas: 1,
+  translate: 1,
   mindmap: 15,
   highlight_mindmap: 3,
   canvas_agent: 15,

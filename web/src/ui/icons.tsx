@@ -27,6 +27,23 @@ export const Icon = {
   globe: (p: { size?: number }) => (
     <I {...p}><circle cx="12" cy="12" r="9" /><ellipse cx="12" cy="12" rx="4" ry="9" /><path d="M3 12h18" /></I>
   ),
+  translate: (p: { size?: number }) => (
+    <I {...p}>
+      <path d="m5 8 6 6" />
+      <path d="m4 14 6-6 2-3" />
+      <path d="M2 5h12" />
+      <path d="M7 2h1" />
+      <path d="m22 22-5-10-5 10" />
+      <path d="M14 18h6" />
+    </I>
+  ),
+  volume: (p: { size?: number }) => (
+    <I {...p}>
+      <path d="M11 5 6 9H3v6h3l5 4V5Z" />
+      <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+      <path d="M18.5 5.5a9 9 0 0 1 0 13" />
+    </I>
+  ),
   palette: (p: { size?: number }) => (
     <I {...p}>
       <path d="M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 1.4-3.4 1.6 1.6 0 0 1 1.1-2.7H17a4 4 0 0 0 4-4C21 6.5 17 3 12 3Z" />
