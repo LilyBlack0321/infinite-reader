@@ -2,6 +2,7 @@ import { detectBookFormat } from '../../../shared/pdfProfile.ts'
 import type { PdfPresentation, ReadingMode } from '../../../shared/pdfProfile.ts'
 import { t } from '../i18n/runtime.ts'
 import { loadPrefs } from '../settings'
+import type { QuoteFontId, ReaderFontId } from './fontCatalog'
 import { ensureBookFonts, ensureReaderFont, readerFontFamily, quoteFontFamily } from './fonts'
 import '@fontsource-variable/eb-garamond'
 import '@fontsource-variable/eb-garamond/wght-italic.css'
@@ -31,10 +32,10 @@ export async function ensureFonts() {
 // than to lay out. Use short idle slices while the TXT dialog is visible.
 // Only warm the normal width cache; actual pagination always uses the
 // confirmed text, cover metadata, preferences and saved reading position.
-export async function warmTxtPreview(sample: string, signal: AbortSignal) {
+export async function warmTxtPreview(sample: string, signal: AbortSignal, readerFont = loadPrefs().readerFont) {
   // A quick confirmation may have already closed the preview while the
   // loader was being imported. Share those pending font requests with open.
-  const { readerFont, desktopText } = loadPrefs()
+  const { desktopText } = loadPrefs()
   await Promise.all([ensureFonts(), ensureReaderFont(readerFont, sample, { allowOfflineFallback: true })])
   if (signal.aborted || typeof requestIdleCallback !== 'function') return
   const config = { ...DEFAULT_LAYOUT, ...desktopText, family: readerFontFamily(readerFont) }
@@ -64,6 +65,8 @@ export interface Prepared {
 }
 
 export interface PrepareBookOptions {
+  readerFont?: ReaderFontId
+  quoteFont?: QuoteFontId
   localNovel?: ParsedBook
   filename?: string
   password?: string
@@ -184,7 +187,9 @@ export async function prepareBook(
   onProgress?.(0.02, opts.localNovel ? t('读取本地小说…') : t("Opening EPUB"))
   await ensureFonts()
   const parsed = opts.localNovel ?? await parseEpub(data)
-  const { readerFont: fontId, quoteFont } = loadPrefs()
+  const prefs = loadPrefs()
+  const fontId = opts.readerFont ?? prefs.readerFont
+  const quoteFont = opts.quoteFont ?? prefs.quoteFont
   onProgress?.(0.15, t("Loading typeface"))
   const fonts = await ensureBookFonts(fontId, parsed.chapters.map((ch) => ch.blocks.map((b) => b.text).join('')).join('') + parsed.meta.title + parsed.meta.author, [], { id: quoteFont, book: parsed }, { allowOfflineFallback: true })
   cfg = { ...cfg, family: readerFontFamily(fontId), quoteFamily: quoteFontFamily(quoteFont) }

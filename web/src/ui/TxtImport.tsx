@@ -51,7 +51,7 @@ export default function TxtImport({ file }: { file: File }) {
     // Warm only the opening chapters, never scan the whole file for fonts.
     const { title, author } = txtName(file.name, t('Untitled'))
     const sample = parsed.parts.slice(0, 3).map(p => p.title + p.body).join('').slice(0, 12000)
-    void import('../book/loader').then(m => m.warmTxtPreview(sample + title + author, stop.signal)).catch(() => {})
+    void import('../book/loader').then(m => m.warmTxtPreview(sample + title + author, stop.signal, useReader.getState().readerFont)).catch(() => {})
     return () => stop.abort()
   }, [parsed, file.name, saving])
   const valid = parsed?.parts?.length

@@ -1,9 +1,12 @@
 import type { LayoutConfig, Paginated } from './layout'
+import { DEFAULT_BODY_WEIGHT } from './fontCatalog.ts'
 import type { DesktopView } from './types'
 
-export function textLayoutKey({ fontSize, lineHeight, paragraphGap, pageH }: LayoutConfig) {
+export function textLayoutKey({ fontSize, fontWeight = DEFAULT_BODY_WEIGHT, quoteFamily, quoteWeight = DEFAULT_BODY_WEIGHT, lineHeight, paragraphGap, pageH }: LayoutConfig) {
   const key = [fontSize, lineHeight, paragraphGap ?? 0].join('/')
-  return pageH === 920 ? key : key + '/' + pageH
+  const size = pageH === 920 ? key : key + '/' + pageH
+  const body = fontWeight === DEFAULT_BODY_WEIGHT ? size : size + '/w' + fontWeight
+  return quoteFamily && quoteWeight !== DEFAULT_BODY_WEIGHT ? body + '/q' + quoteWeight : body
 }
 
 export interface ReadingPosition { leaf: number; chapter: number; start: number; title?: boolean }

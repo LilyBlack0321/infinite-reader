@@ -74,13 +74,14 @@ test('quote family is independent, inherits when unset, and invalidates cached l
   const { book, quote } = fixture()
   const text = quote.text
   quote.runs = [{ text: text.slice(0, 10) }, { text: text.slice(10, 20), mono: true }, { text: text.slice(20) }]
-  const config = { ...cfg, family: 'Body Serif', quoteFamily: 'Quote Kai' }
+  const config = { ...cfg, family: 'Body Serif', quoteFamily: 'Quote Kai', fontWeight: 320, quoteWeight: 680 }
   const before = JSON.stringify(book)
   const styled = await paginate(book, config)
   for (const word of styled.pages.flatMap(p => p.lines.flatMap(l => l.words))) {
     if (word.s >= quote.start && word.s < quote.start + quote.text.length) {
       const prose = word.s < quote.start + 10 || word.s >= quote.start + 20
       assert.ok(word.font.includes(prose ? 'Quote Kai' : 'monospace'))
+      assert.ok(word.font.startsWith(prose ? 'italic 680 ' : '440 '))
       assert.equal(word.font.startsWith('italic '), prose, 'quoted prose defaults to italic; explicit code stays upright')
     } else {
       assert.ok(word.font.includes('Body Serif'), 'ordinary prose, verse and epigraphs retain body family')
@@ -89,13 +90,13 @@ test('quote family is independent, inherits when unset, and invalidates cached l
   }
   const inherited = await paginate(book, { ...config, quoteFamily: undefined }, undefined, [], styled)
   assert.ok(inherited.pages.flatMap(p => p.lines.flatMap(l => l.words)).every(w => !w.font.includes('Quote Kai')))
-  assert.ok(inherited.pages.flatMap(p => p.lines.flatMap(l => l.words)).filter(w => w.s >= quote.start && w.s < quote.start + 10).every(w => w.font.startsWith('italic ')), 'following the body font retains quote italics')
+  assert.ok(inherited.pages.flatMap(p => p.lines.flatMap(l => l.words)).filter(w => w.s >= quote.start && w.s < quote.start + 10).every(w => w.font.startsWith('italic 320 ')), 'following the body font retains quote italics and inherits weight')
   const note = { id: 'note', bookId: 'fixture', locator: { chapter: 0, start: quote.start, end: quote.start + 5 }, quote: '',
     kind: 'highlight' as const, color: 'blue' as const, createdAt: 1, updatedAt: 1,
     note: { text: '这段是笔记而不是引文。', font: 'inherit' as const, x: 0, y: 0, rot: 0 } }
   const withNote = await paginate(book, config, undefined, [note], styled)
   const noteWords = withNote.pages.flatMap(p => (p.notes ?? []).flatMap(n => n.lines.flatMap(l => l.words)))
-  assert.ok(noteWords.length > 0 && noteWords.every(w => w.font.includes('Body Serif')))
+  assert.ok(noteWords.length > 0 && noteWords.every(w => w.font.includes('Body Serif') && !w.font.includes('680 ')))
   assert.equal(JSON.stringify(book), before)
 })
 

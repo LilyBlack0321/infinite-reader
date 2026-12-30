@@ -1,5 +1,7 @@
 import { useId, useState } from 'react'
 import type { ReaderScene } from '../engine/scene'
+import { isLocalFont, localFamily, type ReaderFontId } from '../book/fontCatalog'
+import { useReader } from '../store/useReader'
 import { t } from '../i18n'
 import { DEFAULT_WHEEL_MODE, DESKTOP_TEXT, PHONE_TEXT, textLimits, type TextLayout, type WheelMode } from '../settings'
 import { Icon } from './icons'
@@ -9,6 +11,9 @@ export function TypesettingOptions({ scene }: { scene: ReaderScene }) {
   const id = useId()
   const [, refresh] = useState(0)
   const values = scene.textLayout
+  const font = useReader(s => s.readerFont)
+  const quote = useReader(s => s.quoteFont)
+  const separate = quote !== 'inherit' && !scene.pagination?.chapterWindow
   const defaults = scene.phone ? PHONE_TEXT : DESKTOP_TEXT
   const limits = textLimits(scene.phone)
   const update = (layout: TextLayout) => {
@@ -18,7 +23,7 @@ export function TypesettingOptions({ scene }: { scene: ReaderScene }) {
   const row = (key: keyof TextLayout, label: string) => {
     const value = values[key]
     const { min, max, step } = limits[key]
-    const change = (n: number) => update({ ...values, [key]: n })
+    const change = (n: number) => update({ ...scene.textLayout, [key]: n })
     const formatted = key === 'lineHeight' ? value.toFixed(1) + '×' : String(value)
     return <div className={'type-row' + (scene.phone && key === 'fontSize' ? ' phone-type-size' : '')} data-type={key}>
       <label htmlFor={id + key}>{label}</label>
@@ -31,15 +36,31 @@ export function TypesettingOptions({ scene }: { scene: ReaderScene }) {
         disabled={value >= max} onClick={() => change(value + step)}><Icon.plus size={15} /></button>
     </div>
   }
+  const weight = (key: 'fontWeight' | 'quoteWeight', label: string, face: ReaderFontId) => {
+    const fixed = isLocalFont(face)
+      ? Array.from(document.fonts).some(f => f.family === localFamily(face) && f.weight === '400')
+      : face === 'wenkai' || face === 'xiaowei'
+    if (!fixed) return row(key, label)
+    return <div className="type-row type-weight" data-type={key} role="group" aria-label={label}>
+      <span>{label}</span>
+      <button type="button" aria-pressed={values[key] < 600}
+        onClick={() => update({ ...scene.textLayout, [key]: defaults[key] })}>{t('Regular')}</button>
+      <button type="button" aria-pressed={values[key] >= 600}
+        onClick={() => update({ ...scene.textLayout, [key]: 660 })}>{t('Bold')}</button>
+    </div>
+  }
   return <section className="appearance-section type-options">
     <div className="type-heading">
-      <h2>{t('Body text')}</h2>
+      <h2>{t('阅读排版')}</h2>
       {!scene.pagination?.fixedLayout && <button type="button" disabled={values.fontSize === defaults.fontSize &&
-        values.lineHeight === defaults.lineHeight && values.paragraphGap === defaults.paragraphGap}
-        onClick={() => update(defaults)}>{t('Reset typography')}</button>}
+        (!separate || values.quoteWeight === defaults.quoteWeight) &&
+        values.fontWeight === defaults.fontWeight && values.lineHeight === defaults.lineHeight && values.paragraphGap === defaults.paragraphGap}
+        onClick={() => update(separate ? defaults : { ...defaults, quoteWeight: values.quoteWeight })}>{t('Reset typography')}</button>}
     </div>
-    {scene.pagination?.fixedLayout ? <p>{t('Switch to reflow to adjust text size and spacing.')}</p> : <>
+    {scene.pagination?.fixedLayout ? <p>{t('Switch to reflow to adjust typography.')}</p> : <>
       {row('fontSize', t('Text size'))}
+      {weight('fontWeight', separate ? t('正文字重') : t('Font weight'), font)}
+      {separate && weight('quoteWeight', t('引用字重'), quote)}
       {row('lineHeight', t('Line spacing'))}
       {row('paragraphGap', t('Paragraph spacing'))}
     </>}

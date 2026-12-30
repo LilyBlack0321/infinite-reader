@@ -5,7 +5,7 @@ import { inlineImageFootnotes } from './imageFootnotes.ts'
 import { readImageDimensions } from './imageDimensions.ts'
 import { getLocale, t } from '../i18n/runtime.ts'
 import { noteFontFamily } from './noteFontCatalog.ts'
-import type { FontAsset } from './fontCatalog'
+import { DEFAULT_BODY_WEIGHT, type FontAsset } from './fontCatalog.ts'
 import type { Align, Block, BlockKind, Footnote, ParsedBook } from './types'
 import { isSourceQuote } from './typography.ts'
 import { blocksFor, type Novel } from './novel.ts'
@@ -22,12 +22,14 @@ export interface LayoutConfig {
   marginInner: number
   marginOuter: number
   fontSize: number
+  fontWeight?: number
   lineHeight: number
   /** Extra space in layout pixels after regular body paragraphs. */
   paragraphGap?: number
   family: string
   /** Absent means source quotations inherit the body font. */
   quoteFamily?: string
+  quoteWeight?: number
 }
 
 export const CJK_FAMILIES =
@@ -42,6 +44,7 @@ export const DEFAULT_LAYOUT: LayoutConfig = {
   marginInner: 80,
   marginOuter: 58,
   fontSize: 22,
+  fontWeight: DEFAULT_BODY_WEIGHT,
   lineHeight: 1.5,
   family: SERIF_STACK,
 }
@@ -304,9 +307,12 @@ export function measure(font: string, text: string) {
   return w
 }
 
-export function fontString(cfg: LayoutConfig, size: number, run: { bold?: boolean; italic?: boolean; mono?: boolean; weight?: number; family?: string }) {
-  const weight = run.weight ?? (run.bold ? 650 : 440)
-  const fam = run.mono ? 'ui-monospace, "SF Mono", Menlo, monospace' : (run.family ?? cfg.family)
+export function fontString(cfg: LayoutConfig, size: number, run: { bold?: boolean; italic?: boolean; mono?: boolean; weight?: number; quote?: boolean }) {
+  // An explicitly selected quote face can match the body but use a different weight.
+  const quote = run.quote ? cfg.quoteFamily : undefined
+  const body = run.mono ? DEFAULT_BODY_WEIGHT : (quote ? cfg.quoteWeight : cfg.fontWeight) ?? DEFAULT_BODY_WEIGHT
+  const weight = run.bold ? Math.min(900, Math.max(run.weight ?? 650, body + 180)) : run.weight ?? body
+  const fam = run.mono ? 'ui-monospace, "SF Mono", Menlo, monospace' : quote ?? cfg.family
   return `${run.italic ? 'italic ' : ''}${weight} ${size}px ${fam}`
 }
 
@@ -426,7 +432,6 @@ function tokenize(
   imageSizes?: ReadonlyMap<string, { w: number; h: number }>,
 ): Token[] {
   const quote = isSourceQuote(b) && b.kind !== 'pre'
-  if (cfg.quoteFamily && quote) cfg = { ...cfg, family: cfg.quoteFamily }
   const tokens: Token[] = []
   let offset = b.start
   const baseItalic = st.italic
@@ -453,8 +458,7 @@ function tokenize(
       const im = run.inlineImage
       const iq = im.inlineQuote
       const imSize = !quote && iq ? st.size * (iq.scale ?? 0.88) : st.size
-      const family = !run.mono && !quote && iq?.quoteFont && cfg.quoteFamily ? cfg.quoteFamily : cfg.family
-      const font = fontString(cfg, imSize, { bold: run.bold, italic: run.italic || baseItalic || (quote && !run.mono), mono: run.mono, weight: run.bold ? 660 : st.weight, family })
+      const font = fontString(cfg, imSize, { bold: run.bold, italic: run.italic || baseItalic || (quote && !run.mono), mono: run.mono, weight: run.bold ? 660 : st.weight, quote: quote || iq?.quoteFont })
       if (im.spaceBefore) {
         const prev = tokens[tokens.length - 1]
         if (prev && prev.text !== '\n' && !prev.space) {
@@ -498,8 +502,7 @@ function tokenize(
     const baseRunSize = !quote && iq ? st.size * (iq.scale ?? 0.88) : st.size
     const size = run.sup ? baseRunSize * 0.62 : baseRunSize
     const smallcaps = run.smallcaps
-    const family = !run.mono && !quote && iq?.quoteFont && cfg.quoteFamily ? cfg.quoteFamily : cfg.family
-    const font = fontString(cfg, size, { bold: run.bold, italic: run.italic || baseItalic || (quote && !run.mono), mono: run.mono, weight: run.bold ? 660 : st.weight, family })
+    const font = fontString(cfg, size, { bold: run.bold, italic: run.italic || baseItalic || (quote && !run.mono), mono: run.mono, weight: run.bold ? 660 : st.weight, quote: quote || iq?.quoteFont })
     const inlineQuote = iq ? (iq.color ? { color: iq.color } : {}) : undefined
     const text = run.text
     const f = smallcaps ? font.replace(/(\d+(\.\d+)?)px/, (_, n) => `${(parseFloat(n) * 0.82).toFixed(2)}px`) : font
@@ -766,6 +769,8 @@ export async function paginate(
   previous?: Paginated,
   beforeChapter?: () => Promise<void>,
 ): Promise<Paginated> {
+  // Quote-only preferences must not invalidate a plain TXT page index.
+  if (book.textWindow) cfg = { ...cfg, quoteFamily: undefined, quoteWeight: undefined }
   const contentW = cfg.pageW - cfg.marginInner - cfg.marginOuter
   const contentH = cfg.pageH - cfg.marginTop - cfg.marginBottom
   const pages: Page[] = []
@@ -845,7 +850,7 @@ export async function paginate(
   const contentStart = pages.length
 
   const placeNote = (a: Annotation) => {
-    const noteConfig = { ...cfg, family: noteFontFamily(a.note!.font, cfg.family) }
+    const noteConfig = { ...cfg, family: noteFontFamily(a.note!.font, cfg.family), fontWeight: DEFAULT_BODY_WEIGHT }
     const inset = cfg.fontSize * 0.65
     const width = contentW - inset * 2
     const padding = cfg.fontSize * 0.65

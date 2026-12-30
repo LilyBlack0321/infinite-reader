@@ -13,6 +13,9 @@
   background: color-mix(in srgb, currentColor 7%, transparent);
 }
 .type-row button:hover:not(:disabled) { background: color-mix(in srgb, currentColor 14%, transparent); }
+.type-options .type-row.type-weight { grid-template-columns: 1fr 30% 30%; }
+.type-weight button:last-child { font-weight: 700; }
+.type-weight button[aria-pressed="true"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent); }
 .wheel-row [role="group"] {
   display: flex; padding: 3px; border-radius: 10px; border: 1px solid var(--hair);
   background: rgba(160, 155, 135, .12);

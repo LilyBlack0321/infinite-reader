@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { DEFAULT_LAYOUT, paginate } from './layout.ts'
+import { DEFAULT_LAYOUT, fontString, paginate } from './layout.ts'
 import { isPhoneDevice, phoneLayout } from './phoneLayout.ts'
-import { restoreReadingPosition } from './readingPosition.ts'
+import { restoreReadingPosition, textLayoutKey } from './readingPosition.ts'
 import { reflowTarget } from '../engine/reflowTarget.ts'
 import type { ParsedBook } from './types.ts'
 
@@ -48,6 +48,29 @@ test('reflow applies body size, line spacing and paragraph gaps without changing
   assert.equal(a.h, 27 * 1.8 * 1.16)
   assert.equal(b.y, a.y + a.h + 12)
   assert.equal(b.words[0].s, text.length + 1)
+})
+
+test('body weight invalidates pagination, preserving legacy defaults, quotes and code', async () => {
+  const cfg = { ...DEFAULT_LAYOUT, quoteFamily: 'Test quote' }
+  const heavier = { ...cfg, fontWeight: 700 }
+  assert.equal(textLayoutKey(cfg), '22/1.5/0')
+  assert.notEqual(textLayoutKey({ ...cfg, quoteWeight: 520 }), textLayoutKey(cfg))
+  assert.notEqual(textLayoutKey(heavier), textLayoutKey(cfg))
+  assert.equal(fontString(heavier, 22, { mono: true }), fontString(cfg, 22, { mono: true }))
+  assert.match(fontString(heavier, 22, { bold: true }), /^880 /)
+  const book: ParsedBook = {
+    meta: { title: 'Test', author: '', language: 'en' }, toc: [], getImage: async () => null,
+    chapters: [{ index: 0, title: 'Test', href: 't', textLength: 11, blocks: [
+      { kind: 'p', text: 'Body', start: 0, runs: [{ text: 'Body' }] },
+      { kind: 'quote', text: 'Quoted', start: 5, runs: [{ text: 'Quoted' }] },
+    ] }],
+  }
+  const initial = await paginate(book, cfg)
+  const updated = await paginate(book, heavier, undefined, [], initial)
+  const [body, quote] = updated.pages.flatMap(p => p.lines.flatMap(l => l.words))
+  assert.match(body.font, /^700 /)
+  assert.match(quote.font, /440 .*Test quote/)
+  assert.equal(quote.s, 5)
 })
 
 test('single-page pagination has no blank spread padding, loses no source words and preserves passage anchors', async () => {

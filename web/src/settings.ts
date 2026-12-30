@@ -1,4 +1,4 @@
-import { DEFAULT_READER_FONT, DEFAULT_QUOTE_FONT, readerFontIdOf, quoteFontIdOf, type ReaderFontId, type QuoteFontId } from './book/fontCatalog.ts'
+import { DEFAULT_BODY_WEIGHT, DEFAULT_READER_FONT, DEFAULT_QUOTE_FONT, readerFontIdOf, quoteFontIdOf, type ReaderFontId, type QuoteFontId } from './book/fontCatalog.ts'
 export const DESK_IDS = ['walnut', 'ash', 'ink', 'baize', 'stone'] as const
 export type DeskId = (typeof DESK_IDS)[number]
 
@@ -139,14 +139,19 @@ export const DEFAULT_WHEEL_MODE: WheelMode = typeof navigator !== 'undefined' &&
 
 export interface TextLayout {
   fontSize: number
+  fontWeight: number
+  quoteWeight: number
   lineHeight: number
   paragraphGap: number
 }
-export const DESKTOP_TEXT: TextLayout = { fontSize: 22, lineHeight: 1.5, paragraphGap: 0 }
-export const PHONE_TEXT: TextLayout = { fontSize: 20, lineHeight: 1.8, paragraphGap: 0 }
+export const DESKTOP_TEXT: TextLayout = { fontSize: 22, fontWeight: DEFAULT_BODY_WEIGHT, quoteWeight: DEFAULT_BODY_WEIGHT, lineHeight: 1.5, paragraphGap: 0 }
+export const PHONE_TEXT: TextLayout = { ...DESKTOP_TEXT, fontSize: 20, lineHeight: 1.8 }
 export function textLimits(phone: boolean) {
+  const weight = { min: 300, max: 800, step: 20 }
   return {
     fontSize: { min: phone ? 16 : 14, max: phone ? 28 : 40, step: 1 },
+    fontWeight: weight,
+    quoteWeight: weight,
     lineHeight: { min: 1.2, max: 2.4, step: 0.1 },
     paragraphGap: { min: 0, max: 32, step: 1 },
   }
@@ -160,7 +165,10 @@ export function textLayoutOf(value: Partial<TextLayout> | undefined, phone: bool
     if (typeof n !== 'number' || !Number.isFinite(n)) return defaults[key]
     return Math.max(min, Math.min(max, Number((Math.round(n / step) * step).toFixed(1))))
   }
-  return { fontSize: read('fontSize'), lineHeight: read('lineHeight'), paragraphGap: read('paragraphGap') }
+  return {
+    fontSize: read('fontSize'), fontWeight: read('fontWeight'), quoteWeight: read('quoteWeight'),
+    lineHeight: read('lineHeight'), paragraphGap: read('paragraphGap'),
+  }
 }
 
 export interface Prefs {
