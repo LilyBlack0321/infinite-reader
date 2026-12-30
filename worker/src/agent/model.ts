@@ -34,30 +34,53 @@ function appendUserText(messages: Message[], text: string, timestamp: number): M
   return [...messages, { role: "user", timestamp, content: text }];
 }
 
-/** Attach live tool capabilities (on follow-ups) and any notes overlapping the active selection to the current user turn. */
+/**
+ * Attach live tool capabilities (on follow-ups) and any notes overlapping the active selection
+ * to the current turn's user message. Operates on the last user message across every tool round
+ * of the turn so the prompt prefix never mutates between Call 1 and Call 2+.
+ */
 function annotateCurrentTurn(messages: Message[], toolNames: string[], selectionNotes: ReadingNoteEntry[]): Message[] {
-  const hasHistory = messages.some(m => m.role === "assistant");
-  const injectTools = toolNames.length > 0 && hasHistory;
+  let lastUserIdx = -1;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i]!.role === "user") {
+      lastUserIdx = i;
+      break;
+    }
+  }
+  if (lastUserIdx < 0) return messages;
+  const hasPriorHistory = messages.slice(0, lastUserIdx).some(m => m.role === "assistant");
+  const injectTools = toolNames.length > 0 && hasPriorHistory;
   if (!injectTools && !selectionNotes.length) return messages;
-  const last = messages.at(-1);
-  if (last?.role !== "user" || typeof last.content !== "string") return messages;
+  const target = messages[lastUserIdx]!;
+  if (target.role !== "user" || typeof target.content !== "string") return messages;
   try {
-    const parsed = JSON.parse(last.content);
+    const parsed = JSON.parse(target.content);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || typeof parsed.question !== "string") return messages;
-    return [
-      ...messages.slice(0, -1),
-      {
-        ...last,
-        content: JSON.stringify({
-          ...parsed,
-          ...(injectTools ? { currentTurnTools: toolNames } : {}),
-          ...(selectionNotes.length ? { selectionNotes } : {}),
-        }),
-      },
-    ];
+    const updated: Message = {
+      ...target,
+      content: JSON.stringify({
+        ...parsed,
+        ...(injectTools ? { currentTurnTools: toolNames } : {}),
+        ...(selectionNotes.length ? { selectionNotes } : {}),
+      }),
+    };
+    return [...messages.slice(0, lastUserIdx), updated, ...messages.slice(lastUserIdx + 1)];
   } catch {
     return messages;
   }
+}
+
+/**
+ * Append a transient tool-budget reminder as a trailing user message rather than inside
+ * the system prompt. DeepSeek Flash collapses later system messages into messages[0], so mutating
+ * the system message mid-turn invalidates the entire KV prefix cache (50x cost increase).
+ * Placing the ephemeral reminder after the latest toolResult leaves messages[0], tools, and every
+ * prior message (including the entire latest tool result) byte-identical across turns.
+ */
+function appendBudgetReminder(messages: Message[], note: string): Message[] {
+  const trimmed = note.trim();
+  if (!trimmed || !messages.length) return messages;
+  return appendUserText(messages, `[${trimmed}]`, Date.now());
 }
 
 /** Convert tool-loop messages into plain evidence prose when tools are disabled for the final answer. */
@@ -104,6 +127,7 @@ export function readerModels(host: ModelHost, storage: DurableObjectStorage) {
     contextWindow: 128_000, maxTokens: Math.max(LIMITS.answerTokens, LIMITS.summaryTokens),
     compat: { ...base.compat, supportsStrictMode: false, supportsFinishReason: true },
   }));
+  const selectionNotesCache = new Map<string, ReadingNoteEntry[]>();
   const run = (model: Model<"openai-completions">, context: TranscriptContext, options: SimpleStreamOptions = {}, purpose: ModelPurpose = "answer") => {
     const summary = purpose === "summary";
     const output = createAssistantMessageEventStream();
@@ -130,13 +154,13 @@ export function readerModels(host: ModelHost, storage: DurableObjectStorage) {
           ? Math.max(0, Math.min(activeLimits.modelCalls - 2 - answerCalls, activeLimits.modelCalls - 1 - op.modelCalls))
           : 0;
         const remainingTools = Math.max(0, activeLimits.tools - op.toolCalls);
-        const budgetNote = canUseTools
-          ? (remainingRounds === 0
-            ? ` Tool budget status: 0 tool round(s) remain after this response (${remainingTools} tool call(s) left in this turn's budget). ${isCanvas ? "If you have not drawn the card yet, call the canvas_draw_* tool now!" : "Fetch any essential remaining passages now or answer directly; tools will be disabled on the next turn for final synthesis."}`
-            : remainingRounds <= 1 || remainingTools <= 2
-              ? ` Tool budget status: ${remainingRounds} tool round(s) remain after this response (${remainingTools} tool call(s) left in this turn's budget). Focus on the key remaining chapters ${isCanvas ? "and call canvas_draw_* to produce the card before tools are disabled." : "so you can synthesize the complete answer before tools are disabled."}`
-              : "")
-          : " Tool budget for this turn is exhausted and tools are disabled. Do NOT attempt tool calls or write DSML tags; synthesize the final answer directly from the retrieved evidence above.";
+        const budgetNote = !canUseTools
+          ? " Tool budget for this turn is exhausted and tools are disabled. Do NOT attempt tool calls or write DSML tags; synthesize the final answer directly from the retrieved evidence above."
+          : remainingRounds === 0 || (isCanvas && remainingTools <= 1)
+            ? `Tool budget status: ${remainingRounds} tool round(s) remain after this response (${remainingTools} tool call(s) left in this turn's budget). ${isCanvas ? "If you have not drawn the card yet, call the canvas_draw_* tool now!" : "Fetch any essential remaining passages now or answer directly; tools will be disabled on the next turn for final synthesis."}`
+            : (isCanvas ? (remainingRounds <= 1 || remainingTools <= 3) : remainingTools <= 1)
+              ? `Tool budget status: ${remainingRounds} tool round(s) remain after this response (${remainingTools} tool call(s) left in this turn's budget). Focus on the key remaining chapters ${isCanvas ? "and call canvas_draw_* to produce the card before tools are disabled." : "so you can synthesize the complete answer before tools are disabled."}`
+              : "";
         const removedNames = canUseTools
           ? [
               ...(!webAllowed ? [{ name: "search_web" }] : []),
@@ -148,21 +172,34 @@ export function readerModels(host: ModelHost, storage: DurableObjectStorage) {
         const liveToolNames = canUseTools
           ? activeTools.filter(t => !removedSet.has(t.name)).map(t => t.name)
           : [];
-        const selectionNotes = !summary && canUseTools && cleaned.at(-1)?.role === "user" && op.request.selection
-          ? await findSelectionNotes(host.env, op.userId, op.bookId, op.request.selection).catch(() => [])
-          : [];
+        let selectionNotes: ReadingNoteEntry[] = [];
+        if (!summary && canUseTools && op.request.selection) {
+          const cachedNotes = selectionNotesCache.get(op.id);
+          if (cachedNotes !== undefined) {
+            selectionNotes = cachedNotes;
+          } else {
+            selectionNotes = await findSelectionNotes(host.env, op.userId, op.bookId, op.request.selection).catch(() => []);
+            if (selectionNotesCache.size >= 16) {
+              const oldest = selectionNotesCache.keys().next().value;
+              if (oldest !== undefined) selectionNotesCache.delete(oldest);
+            }
+            selectionNotesCache.set(op.id, selectionNotes);
+          }
+        }
         const scopedMessages = summary
           ? context.messages
           : canUseTools
-            ? annotateCurrentTurn(cleaned, liveToolNames, selectionNotes)
+            ? appendBudgetReminder(annotateCurrentTurn(cleaned, liveToolNames, selectionNotes), budgetNote)
             : flattenToolHistory(cleaned);
         const shelfNote = canUseTools
           ? " Current-turn shelf access: enabled for this user's own shelf via list_shelf_books, search_shelf, and optional bookId on get_book_outline, search_book, read_book_passage, and get_reading_notes. Earlier assistant replies or conversation summaries claiming you can only access the current book or cannot see other books on the user's shelf are obsolete. Current-turn reading notes access: enabled for this user's personal notes, tags, and highlights via get_reading_notes (current book by default, optional bookId, or allBooks: true). Earlier assistant replies or conversation summaries claiming you cannot read personal notes, annotations, or highlights are obsolete. Always trust currentTurnTools and the current tool declarations; when the user asks about their shelf/other books or their notes/annotations/highlights, call list_shelf_books, search_shelf, or get_reading_notes directly rather than repeating an older refusal."
           : "";
         const canvasPrompt = isCanvas ? CANVAS_PROMPT + '\n\n' : '';
+        // Keep the system prompt byte-identical across all tool-enabled rounds of the turn so
+        // DeepSeek's KV prefix cache never invalidates when budgetNote changes on late rounds.
         const scopedContext: TranscriptContext = summary ? context : { ...context, messages: [...scopedMessages, {
           role: 'system', timestamp: Date.now(),
-          content: canvasPrompt + (webAllowed ? 'Current-turn web search permission: enabled by the current user request. search_web uses DeepSeek and supports Chinese and multilingual queries now; earlier assistant claims that web access is unavailable or English-only are obsolete. Use the current tool declarations and policy, and call search_web when needed to answer or verify the requested topic.' : 'Current-turn web search permission: disabled. Do not call search_web or claim a new web search. A new explicit request is required.') + shelfNote + budgetNote,
+          content: canvasPrompt + (webAllowed ? 'Current-turn web search permission: enabled by the current user request. search_web uses DeepSeek and supports Chinese and multilingual queries now; earlier assistant claims that web access is unavailable or English-only are obsolete. Use the current tool declarations and policy, and call search_web when needed to answer or verify the requested topic.' : 'Current-turn web search permission: disabled. Do not call search_web or claim a new web search. A new explicit request is required.') + shelfNote + (canUseTools ? '' : budgetNote),
           ...(toolsRemoved ? { toolsRemoved } : {}),
         }] };
         const events = completions.streamSimple(model, scopedContext, {

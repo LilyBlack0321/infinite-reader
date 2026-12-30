@@ -250,7 +250,7 @@ describe("user-scoped shelf vector indexing and cross-book agent tools", () => {
       Object.assign((instance as unknown as { env: Env }).env, te.env);
     });
 
-    const seenRequests: Array<{ system: string; lastUser: Record<string, unknown>; toolNames: string[] }> = [];
+    const seenRequests: Array<{ system: string; messages: Array<{ role: string; content: string }>; toolNames: string[] }> = [];
     let callNum = 0;
     restore = mockFetch({
       "https://llm.test/chat/completions": async (req) => {
@@ -260,11 +260,12 @@ describe("user-scoped shelf vector indexing and cross-book agent tools", () => {
         };
         seenRequests.push({
           system: body.messages[0]?.content ?? "",
-          lastUser: JSON.parse(body.messages.at(-1)!.content),
+          messages: body.messages,
           toolNames: (body.tools ?? []).map((t) => t.function.name),
         });
         callNum++;
         if (callNum === 1) return sseStream(["看不到，我没有你的书架清单。"]);
+        if (callNum === 2) return toolStream("list_shelf_books", {}, "follow-list");
         return sseStream(["我现在可以通过 list_shelf_books 查看你的书架。"]);
       },
     }).restore;
@@ -281,11 +282,18 @@ describe("user-scoped shelf vector indexing and cross-book agent tools", () => {
     });
     expect(parseSse(await second.text()).at(-1)?.event).toBe("done");
 
-    expect(seenRequests).toHaveLength(2);
-    expect(seenRequests[0]!.lastUser.currentTurnTools).toBeUndefined();
+    expect(seenRequests).toHaveLength(3);
+    const turn1User = JSON.parse(seenRequests[0]!.messages[1]!.content);
+    expect(turn1User.currentTurnTools).toBeUndefined();
     expect(seenRequests[1]!.system).toContain("Current-turn shelf access: enabled");
     expect(seenRequests[1]!.system).toContain("are obsolete");
     expect(seenRequests[1]!.toolNames).toEqual(["list_shelf_books", "search_shelf", "get_reading_notes", "get_book_outline", "search_book", "read_book_passage"]);
-    expect(seenRequests[1]!.lastUser.currentTurnTools).toEqual(["list_shelf_books", "search_shelf", "get_reading_notes", "get_book_outline", "search_book", "read_book_passage"]);
+    const turn2UserCall1 = JSON.parse(seenRequests[1]!.messages[3]!.content);
+    expect(turn2UserCall1.currentTurnTools).toEqual(["list_shelf_books", "search_shelf", "get_reading_notes", "get_book_outline", "search_book", "read_book_passage"]);
+
+    // Turn 2 Call 2 (after list_shelf_books tool result) must keep messages[0], Turn 1 user message, and Turn 2 user message (with currentTurnTools) byte-identical.
+    expect(seenRequests[2]!.system).toBe(seenRequests[1]!.system);
+    expect(seenRequests[2]!.messages[1]!.content).toBe(seenRequests[1]!.messages[1]!.content);
+    expect(seenRequests[2]!.messages[3]!.content).toBe(seenRequests[1]!.messages[3]!.content);
   });
 });

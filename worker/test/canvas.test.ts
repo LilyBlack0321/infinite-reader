@@ -476,6 +476,111 @@ describe("Canvas API and Agent", () => {
     expect((await failOnReady.json<{ status: string }>()).status).toBe("ready");
   });
 
+  it("preserves byte-identical system prompt, tools, and prefix across multi-round canvas budget warnings", async () => {
+    const { client, bookId } = await setupReaderAgent();
+    const { item } = await (await client.fetch(`/api/books/${bookId}/canvas`, {
+      method: "POST",
+      json: { anchor: baseAnchor, title: "待生成", cardKind: "table", status: "running" },
+    })).json<{ item: { id: string } }>();
+
+    const requests: any[] = [];
+    restore = mockFetch({
+      "https://llm.test/chat/completions": async (req) => {
+        const body = await req.json() as any;
+        requests.push(body);
+        const step = requests.length;
+        // Emit 6 tool calls across steps 1..3 (remainingTools = 4 -> no reminder on step 4),
+        // then 2 tool calls on step 4 (remainingTools = 2 -> soft reminder on step 5),
+        // then 1 tool call on step 5 (remainingTools = 1, remainingRounds = 0 -> urgent canvas_draw_* reminder on step 6).
+        if (step === 1) return toolStream("get_book_outline", {}, "cv-r1");
+        if (step === 2) {
+          return new Response(new TextEncoder().encode(
+            `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [
+              { index: 0, id: "cv-r2a", type: "function", function: { name: "read_book_passage", arguments: JSON.stringify({ chapter: 0, start: 0 }) } },
+              { index: 1, id: "cv-r2b", type: "function", function: { name: "read_book_passage", arguments: JSON.stringify({ chapter: 1, start: 0 }) } },
+              { index: 2, id: "cv-r2c", type: "function", function: { name: "search_book", arguments: JSON.stringify({ query: "volcanoes" }) } },
+            ] }, finish_reason: null }] })}\n\n` +
+            `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: "tool_calls" }], usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 } })}\n\n` +
+            `data: [DONE]\n\n`,
+          ), { status: 200, headers: { "content-type": "text/event-stream" } });
+        }
+        if (step === 3) {
+          return new Response(new TextEncoder().encode(
+            `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [
+              { index: 0, id: "cv-r3a", type: "function", function: { name: "search_book", arguments: JSON.stringify({ query: "islands" }) } },
+              { index: 1, id: "cv-r3b", type: "function", function: { name: "search_book", arguments: JSON.stringify({ query: "ocean" }) } },
+            ] }, finish_reason: null }] })}\n\n` +
+            `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: "tool_calls" }], usage: { prompt_tokens: 120, completion_tokens: 20, total_tokens: 140 } })}\n\n` +
+            `data: [DONE]\n\n`,
+          ), { status: 200, headers: { "content-type": "text/event-stream" } });
+        }
+        if (step === 4) {
+          return new Response(new TextEncoder().encode(
+            `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [
+              { index: 0, id: "cv-r4a", type: "function", function: { name: "read_book_passage", arguments: JSON.stringify({ chapter: 0, start: 0 }) } },
+              { index: 1, id: "cv-r4b", type: "function", function: { name: "read_book_passage", arguments: JSON.stringify({ chapter: 1, start: 0 }) } },
+            ] }, finish_reason: null }] })}\n\n` +
+            `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: "tool_calls" }], usage: { prompt_tokens: 140, completion_tokens: 20, total_tokens: 160 } })}\n\n` +
+            `data: [DONE]\n\n`,
+          ), { status: 200, headers: { "content-type": "text/event-stream" } });
+        }
+        if (step === 5) return toolStream("read_book_passage", { chapter: 0, start: 0 }, "cv-r5");
+        if (step === 6) {
+          return toolStream("canvas_draw_table", {
+            title: "前缀缓存稳定测试表",
+            columns: ["项目", "说明"],
+            rows: [["结果", "全程命中前缀缓存"]],
+            rowCitations: [[1]],
+          }, "cv-draw");
+        }
+        return sseStream(["已在书桌右侧绘制完成。"]);
+      },
+    }).restore;
+
+    const runRes = await client.fetch(`/api/books/${bookId}/canvas/${item.id}/run`, {
+      method: "POST",
+      json: {
+        operationId: "canvas-prefix-cache-test",
+        instruction: "请结合全书整理表格",
+        preferredKind: "table",
+      },
+    });
+    const events = parseSse(await runRes.text());
+    expect(events.at(-1)?.event).toBe("done");
+    expect(events.some((e) => e.event === "canvas_card")).toBe(true);
+    expect(requests).toHaveLength(7);
+
+    // Every tool-enabled step (1..6, including remainingTools=2 on step 5 and remainingRounds=0 / remainingTools=1 on step 6)
+    // must send byte-identical messages[0], tools, and prefix messages so DeepSeek's KV prefix cache never busts.
+    const baseSystem = requests[0].messages[0].content;
+    const baseTools = JSON.stringify(requests[0].tools);
+    const baseUser = requests[0].messages[1].content;
+    for (let i = 1; i < 6; i++) {
+      expect(requests[i].messages[0].content, `step ${i + 1} system prompt mutated`).toBe(baseSystem);
+      expect(JSON.stringify(requests[i].tools), `step ${i + 1} tools mutated`).toBe(baseTools);
+      expect(requests[i].messages[1].content, `step ${i + 1} user prompt mutated`).toBe(baseUser);
+    }
+
+    // Steps 1..4 have > 3 tools and > 1 rounds remaining => no trailing budget reminder.
+    expect(requests[3].messages.at(-1).role).toBe("tool");
+    expect(requests[3].messages.at(-1).content).not.toContain("Tool budget status");
+
+    // Step 5 (remainingTools = 2) and Step 6 (remainingRounds = 0, remainingTools = 1) place the reminder strictly at the tail
+    // as an ephemeral user message, leaving all preceding messages (including the prior tool results) byte-identical.
+    expect(requests[4].messages.at(-1)).toMatchObject({ role: "user" });
+    expect(requests[4].messages.at(-1).content).toContain("2 tool call(s) left");
+    const step5PrefixLen = requests[4].messages.length - 1;
+    expect(requests[5].messages.slice(0, step5PrefixLen)).toEqual(requests[4].messages.slice(0, step5PrefixLen));
+
+    expect(requests[5].messages.at(-1)).toMatchObject({ role: "user" });
+    expect(requests[5].messages.at(-1).content).toContain("0 tool round(s)");
+    expect(requests[5].messages.at(-1).content).toContain("call the canvas_draw_* tool now!");
+
+    // Step 7 reaches the hard tool cap (10/10) and cleanly enters tool-free synthesis.
+    expect(requests[6].tools).toBeUndefined();
+    expect(requests[6].messages.at(-1).content).toContain("[Final Answer Instruction]");
+  });
+
   it("cleans up canvas R2 assets when deleting a book", async () => {
     const { te, client, scope, bookId } = await setupReaderAgent();
     const { item } = await (await client.fetch(`/api/books/${bookId}/canvas`, {

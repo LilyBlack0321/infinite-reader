@@ -156,9 +156,15 @@ describe('external search through the real harness', () => {
     const websearch = vi.fn(async (_body?: unknown, _req?: Request) => Response.json({ results: [{ url: 'https://example.com/research', title: 'Research', summary: 'Public research excerpt.' }], metadata: { requestId: 'search-1' } }));
     const { client, bookId } = await setup();
     let count = 0;
+    const seenSystems: string[] = [];
+    const seenToolJson: string[] = [];
     restore = mockFetch({ 'https://llm.test/v1/tools/search': async req => websearch(await req.json(), req), 'https://llm.test/chat/completions': async req => {
       const body = await req.json() as any;
       count++;
+      if (count <= 3) {
+        seenSystems.push(body.messages[0]?.content ?? '');
+        seenToolJson.push(JSON.stringify(body.tools ?? []));
+      }
       expect(body.tools.map((t: any) => t.function.name).includes('search_web')).toBe(count <= 3);
       if (count === 1) return toolStream('read_book_passage', { chapter: 1 });
       if (count === 2) return toolStream('search_web', { query: 'volcano research' }, 'web-1');
@@ -172,6 +178,11 @@ describe('external search through the real harness', () => {
     const response = await client.fetch('/api/ask', { method: 'POST', json: input });
     const events = parseSse(await response.text());
     expect(events.at(-1)?.event).toBe('done');
+    expect(seenSystems).toHaveLength(3);
+    expect(seenSystems[1]).toBe(seenSystems[0]);
+    expect(seenSystems[2]).toBe(seenSystems[0]);
+    expect(seenToolJson[1]).toBe(seenToolJson[0]);
+    expect(seenToolJson[2]).toBe(seenToolJson[0]);
     const sources = events.filter(e => e.event === 'meta').at(-1)?.data.citations;
     expect(sources).toHaveLength(2);
     expect(sources[1]).toMatchObject({ n: 3, kind: 'web', url: 'https://example.com/research' });

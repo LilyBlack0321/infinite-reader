@@ -144,7 +144,11 @@ describe("Pi reader harness", () => {
     expect(JSON.stringify(requests[4].messages)).toContain("Combined history");
     expect(JSON.stringify(requests[4].messages)).toContain("Recent answer.");
     expect(requests[4].tool_choice).not.toBe("none");
-    expect(JSON.parse(requests[5].messages.at(-1).content).chapters).toHaveLength(2);
+    expect(requests[5].messages[0].content).toBe(requests[4].messages[0].content);
+    const outlineToolMsg = requests[5].messages.filter((m: any) => m.role === "tool").at(-1);
+    expect(JSON.parse(outlineToolMsg.content).chapters).toHaveLength(2);
+    expect(requests[5].messages.at(-1)).toMatchObject({ role: "user" });
+    expect(requests[5].messages.at(-1).content).toContain("0 tool round(s)");
     const history = await (await client.fetch(`/api/books/${bookId}/chat`)).json() as any;
     expect(history.messages.at(-1).content).toBe("Final answer");
     const usage = await env.DB.prepare("SELECT feature, status, finish_reason, error_code, output_tokens FROM ai_usage WHERE operation_id = 'with-compaction' ORDER BY started_at, rowid").all<any>();
@@ -427,10 +431,18 @@ describe("Pi reader harness", () => {
     expect(events.filter(e => e.event === "answer").at(-1)?.data.text).toBe("Combined answer across all four rounds [1][2].");
     expect(requests).toHaveLength(5);
 
-    // Call 4 must still keep tools enabled and warn that it is the final tool round.
+    // Calls 1..4 must keep messages[0] (system prompt) and tools byte-identical for DeepSeek KV prefix caching.
+    expect(requests[1].messages[0].content).toBe(requests[0].messages[0].content);
+    expect(requests[2].messages[0].content).toBe(requests[0].messages[0].content);
+    expect(requests[3].messages[0].content).toBe(requests[0].messages[0].content);
+    expect(JSON.stringify(requests[3].tools)).toBe(JSON.stringify(requests[0].tools));
+
+    // Call 4 must still keep tools enabled and deliver the final-round warning as a trailing user note without mutating system/tool messages.
     expect(requests[3].tools.map((t: any) => t.function.name)).toContain("read_book_passage");
     expect(requests[3].tool_choice).not.toBe("none");
-    expect(requests[3].messages[0].content).toContain("0 tool round(s)");
+    expect(requests[3].messages[0].content).not.toContain("0 tool round(s)");
+    expect(requests[3].messages.at(-1)).toMatchObject({ role: "user" });
+    expect(requests[3].messages.at(-1).content).toContain("0 tool round(s)");
 
     // Call 5 enters clean tool-free final synthesis: no tools, no tool_choice, no tool_calls/tool role history, trailing instruction present.
     expect(requests[4].tools).toBeUndefined();

@@ -318,12 +318,14 @@ describe("user-scoped reading notes agent tool (get_reading_notes)", () => {
     });
 
     let firstTurnUser: any;
+    const seenUserTurn1: string[] = [];
     const seenTools: any[] = [];
     let turn = 0;
     restore = mockFetch({
       "https://llm.test/chat/completions": async (req) => {
         const body = (await req.json()) as { messages: Array<{ role: string; content: string }> };
         if (turn === 0) firstTurnUser = JSON.parse(body.messages.at(-1)!.content);
+        if (body.messages[1]?.role === "user") seenUserTurn1.push(body.messages[1].content);
         for (const msg of body.messages) {
           if (msg.role === "tool") {
             const parsed = JSON.parse(msg.content);
@@ -352,7 +354,10 @@ describe("user-scoped reading notes agent tool (get_reading_notes)", () => {
     });
     expect(parseSse(await response.text()).at(-1)).toMatchObject({ event: "done", data: { status: "done" } });
 
-    // Live selectionNotes immediately carries the matching inline note even before tool calls
+    // Live selectionNotes immediately carries the matching inline note and stays byte-identical across all tool rounds (prefix cache stability)
+    expect(seenUserTurn1).toHaveLength(3);
+    expect(seenUserTurn1[1]).toBe(seenUserTurn1[0]);
+    expect(seenUserTurn1[2]).toBe(seenUserTurn1[0]);
     expect(firstTurnUser.selectionNotes).toHaveLength(1);
     expect(firstTurnUser.selectionNotes[0]).toMatchObject({
       hasNote: true,
