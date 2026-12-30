@@ -618,8 +618,9 @@ export default function ReaderWorkspace() {
         updatedAt: now,
       }
       const annotations = st.annotations.map((x) => (x.id === updated.id ? updated : x))
-      useReader.setState({ annotations })
+      useReader.setState({ annotations, popover: null })
       scene?.setAnnotations(annotations)
+      void st.reflowNotes(updated.id)
       await storage.putAnnotation(updated)
       st.say(t('已存为笔记'))
       return
@@ -640,9 +641,10 @@ export default function ReaderWorkspace() {
       updatedAt: now,
     }
     const annotations = [...st.annotations, created]
-    useReader.setState({ annotations })
+    useReader.setState({ annotations, popover: null })
     scene?.clearSelection()
     scene?.setAnnotations(annotations)
+    void st.reflowNotes(created.id)
     await storage.putAnnotation(created)
     st.say(t('已划线并存为笔记'))
   }
