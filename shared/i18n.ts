@@ -6,21 +6,30 @@ export const LOCALE_COOKIE = 'ir_locale'
 export function normalizeLocale(value: string | null | undefined): Locale {
   return /^zh(?:-|$)/i.test(value ?? '') ? 'zh-CN' : 'en'
 }
-const entries = messages as unknown as Record<string, [string, string]>
+type Catalog = Record<string, [string, string]>
+const entries: Catalog = Object.create(null)
 const reverse = new Map<string, [string, string]>()
-for (const pair of Object.values(entries)) for (const value of pair) if (!reverse.has(value)) reverse.set(value, pair)
 const templates: { pattern: RegExp; indexes: number[]; pair: [string, string] }[] = []
-for (const [key, pair] of Object.entries(entries)) {
-  for (const value of new Set([key, ...pair])) {
-    if (!/\{\d+\}/.test(value)) continue
-    const indexes: number[] = []
-    const pattern = value.split(/(\{\d+\})/).map(part => {
-      if (/^\{\d+\}$/.test(part)) { indexes.push(Number(part.slice(1, -1))); return '([\\s\\S]*?)' }
-      return part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    }).join('')
-    templates.push({ pattern: new RegExp('^' + pattern + '$'), indexes, pair })
+
+/** Register bundled UI strings when their feature loads. */
+export function registerMessages(catalog: Catalog) {
+  for (const [key, pair] of Object.entries(catalog)) {
+    if (Object.hasOwn(entries, key)) continue
+    entries[key] = pair
+    for (const value of pair) if (!reverse.has(value)) reverse.set(value, pair)
+    for (const value of new Set([key, ...pair])) {
+      if (!/\{\d+\}/.test(value)) continue
+      const indexes: number[] = []
+      const pattern = value.split(/(\{\d+\})/).map(part => {
+        if (/^\{\d+\}$/.test(part)) { indexes.push(Number(part.slice(1, -1))); return '([\\s\\S]*?)' }
+        return part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      }).join('')
+      templates.push({ pattern: new RegExp('^' + pattern + '$'), indexes, pair })
+    }
   }
 }
+registerMessages(messages as unknown as Catalog)
+
 function format(value: string, args: readonly unknown[]) {
   return value.replace(/\{(\d+)\}/g, (match, n: string) => Number(n) < args.length ? String(args[Number(n)] ?? '') : match)
 }

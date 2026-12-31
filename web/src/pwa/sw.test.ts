@@ -24,8 +24,9 @@ test('selectPrecacheUrls includes core reader shell and excludes heavy online-on
         'assets/eb-garamond-latin-wght-normal-222.woff2',
         'assets/eb-garamond-cyrillic-wght-normal-333.woff2',
       ],
-      dynamicImports: ['src/ui/ReaderWorkspace.tsx', 'src/book/loader.ts'],
+      dynamicImports: ['src/ui/ReaderWorkspace.tsx', 'src/book/loader.ts', 'src/legado/Runtime.tsx'],
     },
+    'src/legado/Runtime.tsx': { file: 'assets/Runtime-NNN.js', css: ['assets/Runtime-NNN.css'] },
     'src/ui/ReaderWorkspace.tsx': {
       file: 'assets/ReaderWorkspace-EEE.js',
       css: ['assets/ReaderWorkspace-EEE.css'],
@@ -64,6 +65,7 @@ test('selectPrecacheUrls includes core reader shell and excludes heavy online-on
 
   // Heavy optional / online-only chunks and CJK/non-core font subsets must NOT be precached at install time.
   assert.ok(!urls.some((u) => u.includes('Landing')))
+  assert.ok(!urls.some((u) => u.includes('Runtime-NNN')))
   assert.ok(!urls.some((u) => u.includes('AtlasMap')))
   assert.ok(!urls.some((u) => u.includes('AnswerText')))
   assert.ok(!urls.some((u) => u.includes('KaTeX')))

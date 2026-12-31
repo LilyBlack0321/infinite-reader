@@ -1,0 +1,39 @@
+.legado-resume.shelf-up {
+  position:fixed; z-index:24; left:56px; top:10px; width:auto; padding:0 15px; font-size:13px;
+}
+.legado-dialog.txt-dialog { width:min(550px,calc(100% - 28px)); color-scheme:light; overscroll-behavior:contain }
+.legado-steps { margin:0; padding:0; list-style:none; counter-reset:step }
+.legado-steps li { padding:0 0 14px 36px; position:relative; counter-increment:step }
+.legado-steps li::before {
+  content:counter(step); position:absolute; left:0; top:-1px; background:#e3ece2; color:var(--green);
+  width:25px; height:25px; border-radius:50%; display:grid; place-items:center; font-weight:650; font-size:13px;
+}
+.legado-dialog .legado-steps .legado-row { align-items:center; margin:7px 0 }
+.legado-steps strong { display:block; margin:0 0 4px }
+.legado-steps a { display:inline-block; color:var(--green); text-underline-offset:3px; margin:4px 0; font-weight:600 }
+.legado-steps code { user-select:all; font:13px/1.6 'Inter Variable',system-ui,sans-serif; flex:1 0 auto; max-width:100% }
+.legado-dialog .legado-steps select { width:auto; padding:6px 9px; font-size:13px }
+.legado-dialog .legado-steps button { padding:7px 11px }
+.legado-connected {
+  display:flex; gap:8px; align-items:center; justify-content:space-between; background:#eaf0e6;
+  border-radius:12px; padding:12px 14px; color:var(--green); margin:0 0 14px;
+}
+.legado-dialog .legado-connected button { background:#faf9f3 }
+.legado-dialog fieldset { border:0; margin:0; padding:0; min-width:0 }
+.legado-dialog hr { width:100%; margin:5px 0; border:0; border-top:1px solid var(--rule) }
+.legado-dialog .legado-row { display:flex; align-items:end; gap:9px; flex-wrap:wrap }
+.legado-row > label, .legado-row > input, .legado-row > progress { flex:1; min-width:120px }
+.legado-dialog .legado-check { display:flex; align-items:center; gap:8px; cursor:pointer }
+.legado-check input[type=checkbox] { width:16px; height:16px; margin:0; accent-color:var(--green) }
+.legado-dialog select { text-overflow:ellipsis }
+.legado-dialog button:disabled { opacity:.55; cursor:default }
+.legado-dialog .txt-card strong { display:block; font-size:14px; margin-bottom:4px }
+.legado-dialog .txt-card p { white-space:normal; line-height:1.55 }
+.legado-dialog .txt-card mark { color:var(--green); background:#d5e6ca }
+.legado-dialog [role=status]:not(:empty), .legado-dialog progress { margin-top:14px }
+.legado-dialog progress { accent-color:var(--green); align-self:center }
+@media (max-width:460px) {
+  .legado-dialog .txt-inner { padding:17px }
+  .legado-steps code { order:1; width:100% }
+  .legado-connected { flex-wrap:wrap }
+}
