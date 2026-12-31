@@ -188,3 +188,15 @@ Contributions are warmly welcomed! Please read [`CONTRIBUTING.md`](./CONTRIBUTIN
 ## License
 
 Original source code and documentation are licensed under the [Apache License 2.0](./LICENSE). Third-party libraries, fonts, and map data retain their respective terms and attributions — see [`NOTICE`](./NOTICE).
+
+---
+
+## Star History
+
+<a href="https://www.star-history.com/#dracohu2025-cloud/infinite-reader&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=dracohu2025-cloud/infinite-reader&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=dracohu2025-cloud/infinite-reader&type=Date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=dracohu2025-cloud/infinite-reader&type=Date" />
+  </picture>
+</a>

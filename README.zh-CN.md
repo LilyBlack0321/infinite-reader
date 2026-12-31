@@ -188,3 +188,15 @@ npm --prefix worker test
 ## 许可
 
 项目的原创源码与文档采用 [Apache-2.0](./LICENSE) 协议。第三方组件、字体与地图数据遵循各自许可，相关署名见 [`NOTICE`](./NOTICE)。
+
+---
+
+## Star History
+
+<a href="https://www.star-history.com/#dracohu2025-cloud/infinite-reader&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=dracohu2025-cloud/infinite-reader&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=dracohu2025-cloud/infinite-reader&type=Date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=dracohu2025-cloud/infinite-reader&type=Date" />
+  </picture>
+</a>
