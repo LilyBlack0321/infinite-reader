@@ -113,7 +113,7 @@ export function readerModels(host: ModelHost, storage: DurableObjectStorage) {
         const webAllowed = op.webSearchAllowed === true;
         const cleaned = summary ? context.messages : cleanAssistantHistory(context.messages);
         let activeMessages = cleaned;
-        if (!summary && !isCanvas) {
+        if (!summary) {
           let slimAnchor = await storage.get<SlimAnchor>("slim_anchor");
           if (answerCalls === 1 && op.toolCalls === 0) {
             const prevCallAt = await storage.get<number>("last_model_call_at");
@@ -197,7 +197,7 @@ export function readerModels(host: ModelHost, storage: DurableObjectStorage) {
             if (rejected) code = terminal.stopReason === "length" ? "summary_output_limit" : "summary_invalid";
             const succeeded = event.type === "done" && !rejected;
             await call.finish({ status: succeeded ? "succeeded" : signal.aborted ? "aborted" : "failed", errorCode: succeeded ? undefined : code });
-            if (succeeded && !summary && !isCanvas) {
+            if (succeeded && !summary) {
               await storage.put("last_model_call_at", Date.now()).catch(() => undefined);
             }
             if (event.type === "error") {

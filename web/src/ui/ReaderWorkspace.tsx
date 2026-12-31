@@ -349,8 +349,8 @@ export default function ReaderWorkspace() {
           anchor: target.anchor as unknown as Record<string, unknown>,
         },
         context: chapterText ? {
-          before: chapterText.slice(Math.max(0, target.anchor.start - 1000), target.anchor.start),
-          after: chapterText.slice(target.anchor.end, target.anchor.end + 1000),
+          before: chapterText.slice(Math.max(0, target.anchor.start - 450), target.anchor.start),
+          after: chapterText.slice(target.anchor.end, target.anchor.end + 450),
           chapterTitle: chapter?.title ?? undefined,
         } : undefined,
         readingPosition,

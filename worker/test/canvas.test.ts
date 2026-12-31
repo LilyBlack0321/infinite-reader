@@ -1,12 +1,12 @@
 import { env } from "cloudflare:workers";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_CANVAS_SCENE_BYTES, compileCanvasSpec } from "../../shared/canvas";
 import { Client, makeEnv, mockFetch, parseSse, resetDb, setupReaderAgent, sseStream, toolStream } from "./helpers";
 import { canvasR2Key } from "../src/routes/canvas";
 
 beforeEach(resetDb);
 let restore: (() => void) | undefined;
-afterEach(() => { restore?.(); restore = undefined; });
+afterEach(() => { restore?.(); restore = undefined; vi.restoreAllMocks(); });
 
 const baseAnchor = { chapter: 0, start: 10, end: 40, quote: "1875 年日本吞并千岛群岛" };
 
@@ -594,5 +594,94 @@ describe("Canvas API and Agent", () => {
     expect(await te.env.BOOKS.get(key)).toBeNull();
     const rows = await env.DB.prepare("SELECT COUNT(*) AS n FROM canvas_items WHERE book_id = ?").bind(bookId).first<{ n: number }>();
     expect(rows?.n).toBe(0);
+  });
+
+  it("uses compact JSON Schema enums, defaults canvas search_book topK to 4 (honoring overrides), and slims stale retrieval dumps on >=25m cold card re-runs", async () => {
+    const { te, client, bookId } = await setupReaderAgent();
+    te.vectorize.queries.length = 0;
+    let clock = 1_798_800_000_000;
+    vi.spyOn(Date, "now").mockImplementation(() => clock);
+
+    const { item } = await (await client.fetch(`/api/books/${bookId}/canvas`, {
+      method: "POST",
+      json: { anchor: baseAnchor, title: "待生成", cardKind: "table", status: "running" },
+    })).json<{ item: { id: string } }>();
+
+    const requests: any[] = [];
+    restore = mockFetch({
+      "https://llm.test/chat/completions": async (req) => {
+        const body = await req.json() as any;
+        requests.push(body);
+        const step = requests.length;
+        // Run 1 (t = 0): default search_book (topK -> 4) + explicit search_book (topK -> 7) + draw table + summary
+        if (step === 1) return toolStream("search_book", { query: "volcanoes" }, "cv-opt-s1");
+        if (step === 2) return toolStream("search_book", { query: "whales", topK: 7 }, "cv-opt-s2");
+        if (step === 3) {
+          return toolStream("canvas_draw_table", {
+            title: "海洋与火山对比",
+            columns: ["主题", "要点"],
+            rows: [["火山", "形成海岛"], ["鲸鱼", "远洋迁徙"]],
+            rowCitations: [[1], [2]],
+          }, "cv-opt-draw1");
+        }
+        if (step === 4) return sseStream(["已完成首次制表。"]);
+        // Run 2 (t = +60s, hot edit): keeps Run 1 prefix 100% byte-identical!
+        if (step === 5) {
+          return toolStream("canvas_draw_table", {
+            title: "海洋与火山对比（精修版）",
+            columns: ["主题", "核心要点"],
+            rows: [["火山", "地质运动造岛"], ["鲸鱼", "跨洋季节迁徙"]],
+            rowCitations: [[1], [2]],
+          }, "cv-opt-draw2");
+        }
+        if (step === 6) return sseStream(["已完成热缓存微调。"]);
+        // Run 3 (t = +45m, cold re-run!): prior raw search_book chunks compact into [n] stubs!
+        if (step === 7) {
+          return toolStream("canvas_draw_note", {
+            title: "海洋与火山要点卡",
+            blocks: [{ heading: "结论", body: "地质与生态呼应", citationIds: [1, 2] }],
+          }, "cv-opt-draw3");
+        }
+        return sseStream(["已切换为冷启动要点卡。"]);
+      },
+    }).restore;
+
+    const bigCtx = { before: "前文背景铺垫。".repeat(80), after: "后文延伸论述。".repeat(80), chapterTitle: "Chapter 1" };
+
+    // Run 1 at t = 0
+    const r1 = await client.fetch(`/api/books/${bookId}/canvas/${item.id}/run`, {
+      method: "POST",
+      json: { operationId: "cv-opt-1", instruction: "对比火山与鲸鱼", preferredKind: "table", context: bigCtx },
+    });
+    expect(parseSse(await r1.text()).at(-1)?.event).toBe("done");
+    expect(te.vectorize.queries.map((q) => q.topK)).toEqual([4, 7]);
+
+    // Verify compact JSON Schema enums (no bloated anyOf literal arrays in canvas_draw_* schemas)
+    const serializedTools = JSON.stringify(requests[0].tools);
+    expect(serializedTools).not.toContain("\"anyOf\"");
+    expect(serializedTools).toContain("\"enum\":[\"rect\",\"ellipse\",\"diamond\",\"text\",\"line\",\"arrow\",\"path\"]");
+    expect(serializedTools.length).toBeLessThan(12_500);
+
+    // Run 2 at t = +60s (hot edit -> KV prefix cache 100% preserved)
+    clock += 60_000;
+    const r2 = await client.fetch(`/api/books/${bookId}/canvas/${item.id}/run`, {
+      method: "POST",
+      json: { operationId: "cv-opt-2", instruction: "把表头改得更精炼", preferredKind: "table", context: bigCtx },
+    });
+    expect(parseSse(await r2.text()).at(-1)?.event).toBe("done");
+    const run1EndLen = requests[3].messages.length;
+    expect(requests[4].messages.slice(0, run1EndLen)).toEqual(requests[3].messages);
+
+    // Run 3 at t = +45m (cold re-run -> prior search_book raw chunks are compacted!)
+    clock += 45 * 60_000;
+    const r3 = await client.fetch(`/api/books/${bookId}/canvas/${item.id}/run`, {
+      method: "POST",
+      json: { operationId: "cv-opt-3", instruction: "改成要点卡", preferredKind: "freeform", context: bigCtx },
+    });
+    expect(parseSse(await r3.text()).at(-1)?.event).toBe("done");
+    const run3SearchTools = (requests[6].messages as any[]).filter(
+      (m) => m.role === "tool" && m.content.includes("compactedFromEarlierTurn"),
+    );
+    expect(run3SearchTools).toHaveLength(2);
   });
 });

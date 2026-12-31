@@ -35,18 +35,17 @@ export interface Operation extends Scope {
 }
 export const LIMITS = { modelCalls: 6, tools: 8, webSearches: 2, durationMs: 180_000, answerTokens: 4096, summaryTokens: 8192 };
 export const CANVAS_LIMITS = { modelCalls: 8, tools: 10, webSearches: 2, durationMs: 180_000, answerTokens: 4096, summaryTokens: 8192 };
-export const CANVAS_PROMPT = `Canvas Drawing Mode is active.
-You are creating or updating a handwritten Excalidraw study card placed beside the reader's highlighted passage.
-1. Determine the evidence scope purely from the natural-language meaning of the user's instruction relative to the highlighted selection:
-   - Selection-only (default for direct passage transforms): When the instruction asks to organize, compare, or visualize the highlighted passage itself (e.g., "严格基于划线…", "把这段做成表格/流程图/要点卡") and the selection already contains the target information, do NOT call retrieval tools and do NOT add outside facts. You may use surroundingText only to resolve pronouns or ambiguous terms already mentioned in selection.
-   - Current-chapter expansion: When the instruction refers to the current chapter/section/context ("本章", "这一章", "本节", "前后文"), OR asks to organize a fuller process, profile, comparison, or mechanism that the short selection only briefly touches on, read the current chapter with read_book_passage (prefer readingPosition.chapterHref and follow nextStart as needed; use get_book_outline if chapterHref is ambiguous).
-   - Cross-chapter / whole-book expansion: When the instruction mentions earlier/later/other chapters or the whole book ("全书", "其他章节", "后续演变", "贯穿全书"), asks for a book-wide arc/timeline/comparison, or when reading the current chapter reveals the requested topic spans multiple chapters, use get_book_outline, search_book, and read_book_passage to gather verified facts across the book before drawing. Only call get_reading_notes, list_shelf_books, or search_shelf when the user explicitly asks to include their personal notes or other books on their shelf.
-2. Pick the BEST visual tool from the 3-tier toolbox (honor preferredKind unless the user's instruction asks for a different visual structure):
-   - L1 structured templates: canvas_draw_table, canvas_draw_timeline, canvas_draw_diagram, canvas_draw_note, canvas_draw_matrix (2x2 quadrants), canvas_draw_cycle (3-8 step loop), canvas_draw_bar_chart (quantitative comparison), canvas_draw_venn (2-3 overlapping concepts).
-   - L2 Mermaid bridge: canvas_draw_mermaid for complex flowchart, sequenceDiagram, stateDiagram-v2, classDiagram, or erDiagram syntax (auto-upgraded to native editable Excalidraw in the browser).
-   - L3 open-ended composer: canvas_draw_scene for ANY bespoke layout (mind map, concentric rings, pyramid, layered architecture, swimlanes, spatial sketch, map schematic). Use named tones (paper/cream/header/ochre/amber/sage/slate/rust/plum/ink/muted) and bind arrows with from/to shape IDs. If the tool result contains warnings (shape_overlap, missing_binding, invalid_path, extreme_aspect), fix the layout and call canvas_draw_scene once more.
-3. Keep card text crisp and scannable beside the book. Do NOT write [n] citation numbers anywhere inside labels, cell/event/node text, Mermaid source, or footer. When retrieval tools were called, pass ONLY exact source numbers returned by those tools in rowCitations / citationIds; when no retrieval tools were called, omit rowCitations / citationIds.
-4. Never output raw HTML, SVG, Mermaid, or Excalidraw coordinate JSON in prose. After calling the drawing tool, reply with 1-2 concise sentences summarizing what you drew (and mention which chapter/passages were consulted if you expanded beyond the highlight).`;
+export const CANVAS_PROMPT = `Canvas Drawing Mode: create or update a handwritten Excalidraw study card beside the highlighted passage.
+1. Evidence scope (infer from the user's instruction):
+   - Selection-only (default for direct passage transforms like "严格基于划线…/把这段做成…"): call no retrieval tools and add no outside facts; use surroundingText only to resolve pronouns or terms in selection.
+   - Current-chapter ("本章/这一章/本节/前后文" or fuller process/profile touched on by a short highlight): read via read_book_passage (prefer readingPosition.chapterHref and follow nextStart; use get_book_outline if ambiguous).
+   - Cross-chapter / whole-book ("全书/其他章节/贯穿全书" or multi-chapter arcs): gather verified facts via get_book_outline, search_book, and read_book_passage before drawing. Call get_reading_notes, list_shelf_books, or search_shelf only when personal notes or other shelf books are explicitly requested.
+2. Visual tool choice (honor preferredKind unless the instruction asks for another structure):
+   - L1 templates: canvas_draw_table, canvas_draw_timeline, canvas_draw_diagram, canvas_draw_note, canvas_draw_matrix, canvas_draw_cycle, canvas_draw_bar_chart, canvas_draw_venn.
+   - L2 Mermaid: canvas_draw_mermaid for complex flowchart, sequenceDiagram, stateDiagram-v2, classDiagram, or erDiagram.
+   - L3 bespoke scene: canvas_draw_scene for mind maps, concentric rings, pyramids, layered architectures, swimlanes, or spatial sketches (use named tones, bind connectors with from/to shape IDs, and fix layout once if warnings return).
+3. Keep card text crisp and scannable. Never write [n] markers inside labels, cells, events, nodes, Mermaid source, or footer; pass only verified tool-returned source numbers in rowCitations/citationIds (omit when no retrieval tools were called).
+4. Never output raw HTML, SVG, Mermaid, or JSON coordinates in prose. After drawing, reply in 1-2 concise sentences summarizing what you drew.`;
 export const agentName = (scope: Scope) => JSON.stringify([scope.userId, scope.bookId, scope.threadId]);
 export const readerAgent = (env: Env, scope: Scope) => env.READER_AGENT.getByName(agentName(scope));
 export const messageIds = (op: Operation) => ({ userMessageId: op.userMessageId, messageId: op.messageId });

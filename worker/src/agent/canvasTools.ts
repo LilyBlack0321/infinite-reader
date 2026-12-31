@@ -47,10 +47,14 @@ function clipText(value: unknown, max: number): string {
 }
 
 const toneNames = Object.keys(CANVAS_TONES) as CanvasTone[];
-const toneSchema = Type.Optional(Type.Union(toneNames.map((t) => Type.Literal(t))));
-const strokeStyleSchema = Type.Optional(Type.Union([Type.Literal("solid"), Type.Literal("dashed"), Type.Literal("dotted")]));
-const fillStyleSchema = Type.Optional(Type.Union([Type.Literal("solid"), Type.Literal("hachure"), Type.Literal("cross-hatch")]));
-const alignSchema = Type.Optional(Type.Union([Type.Literal("left"), Type.Literal("center"), Type.Literal("right")]));
+const toneSchema = Type.Optional(Type.Unsafe<CanvasTone>(Type.String({ enum: toneNames })));
+const strokeStyleSchema = Type.Optional(Type.Unsafe<"solid" | "dashed" | "dotted">(Type.String({ enum: ["solid", "dashed", "dotted"] })));
+const fillStyleSchema = Type.Optional(Type.Unsafe<"solid" | "hachure" | "cross-hatch">(Type.String({ enum: ["solid", "hachure", "cross-hatch"] })));
+const alignSchema = Type.Optional(Type.Unsafe<"left" | "center" | "right">(Type.String({ enum: ["left", "center", "right"] })));
+const directionSchema = Type.Optional(Type.Unsafe<"TB" | "LR">(Type.String({ enum: ["TB", "LR"] })));
+const primitiveTypeSchema = Type.Unsafe<"rect" | "ellipse" | "diamond" | "text" | "line" | "arrow" | "path">(
+  Type.String({ enum: ["rect", "ellipse", "diamond", "text", "line", "arrow", "path"] }),
+);
 const pointTupleSchema = Type.Array(Type.Number(), { minItems: 2, maxItems: 2 });
 
 function safeTone(value: unknown): CanvasTone | undefined {
@@ -500,8 +504,7 @@ export function canvasTools(host: CanvasToolsHost): Extension {
     tools: [
       defineTool({
         name: "canvas_draw_table",
-        description:
-          "Compile and draw a structured handwritten table onto the Excalidraw paper card beside the reader's highlight. Do NOT type [n] citation tags inside cell text; pass verified retrieved source numbers in rowCitations only when book retrieval tools were used.",
+        description: "Draw a structured comparison/summary table card (2-8 columns, up to 40 rows; optional per-row rowCitations).",
         parameters: Type.Object({
           title: Type.String({ minLength: 1, maxLength: 120 }),
           columns: Type.Array(Type.String({ minLength: 1, maxLength: 60 }), { minItems: 2, maxItems: 8 }),
@@ -543,8 +546,7 @@ export function canvasTools(host: CanvasToolsHost): Extension {
       }),
       defineTool({
         name: "canvas_draw_timeline",
-        description:
-          "Compile and draw a vertical handwritten timeline onto the Excalidraw paper card. Do NOT type [n] citation tags inside event text; pass verified retrieved source numbers in citationIds only.",
+        description: "Draw a chronological timeline card (ordered events with time, label, optional detail and citationIds).",
         parameters: Type.Object({
           title: Type.String({ minLength: 1, maxLength: 120 }),
           events: Type.Array(
@@ -586,11 +588,10 @@ export function canvasTools(host: CanvasToolsHost): Extension {
       }),
       defineTool({
         name: "canvas_draw_diagram",
-        description:
-          "Compile and draw a directed concept/relationship/flow diagram onto the Excalidraw paper card. Do NOT type [n] citation tags inside node text; pass verified source numbers in citationIds only.",
+        description: "Draw a directed concept/flow diagram card (direction TB or LR, 2-20 nodes, up to 40 edges).",
         parameters: Type.Object({
           title: Type.String({ minLength: 1, maxLength: 120 }),
-          direction: Type.Optional(Type.Union([Type.Literal("TB"), Type.Literal("LR")])),
+          direction: directionSchema,
           nodes: Type.Array(
             Type.Object({
               id: Type.String({ minLength: 1, maxLength: 40 }),
@@ -646,8 +647,7 @@ export function canvasTools(host: CanvasToolsHost): Extension {
       }),
       defineTool({
         name: "canvas_draw_note",
-        description:
-          "Compile and draw a structured study card with titled sections onto the Excalidraw paper card. Do NOT type [n] citation tags inside body text; pass verified source numbers in citationIds only.",
+        description: "Draw a structured multi-section study note card (1-20 blocks with optional heading and body).",
         parameters: Type.Object({
           title: Type.String({ minLength: 1, maxLength: 120 }),
           blocks: Type.Array(
@@ -687,8 +687,7 @@ export function canvasTools(host: CanvasToolsHost): Extension {
       }),
       defineTool({
         name: "canvas_draw_matrix",
-        description:
-          "Compile and draw a 2x2 quadrant matrix (quadrants order: [top-left, top-right, bottom-left, bottom-right]) onto the handwritten Excalidraw card. Do NOT type [n] citation tags inside labels/items; pass verified source numbers in citationIds only.",
+        description: "Draw a 2x2 quadrant matrix card (quadrants ordered [top-left, top-right, bottom-left, bottom-right]; optional [min,max] xAxis/yAxis).",
         parameters: Type.Object({
           title: Type.String({ minLength: 1, maxLength: 120 }),
           xAxis: Type.Optional(Type.Array(Type.String({ maxLength: 40 }), { minItems: 2, maxItems: 2 })),
@@ -736,8 +735,7 @@ export function canvasTools(host: CanvasToolsHost): Extension {
       }),
       defineTool({
         name: "canvas_draw_cycle",
-        description:
-          "Compile and draw a radial flywheel / feedback loop diagram (3-8 ordered steps connected clockwise by border-snapped arrows). Do NOT type [n] citation tags inside step text; pass verified source numbers in citationIds only.",
+        description: "Draw a clockwise circular loop/flywheel card (3-8 ordered steps).",
         parameters: Type.Object({
           title: Type.String({ minLength: 1, maxLength: 120 }),
           steps: Type.Array(
@@ -778,8 +776,7 @@ export function canvasTools(host: CanvasToolsHost): Extension {
       }),
       defineTool({
         name: "canvas_draw_bar_chart",
-        description:
-          "Compile and draw a horizontal bar chart comparing quantitative values from the text. Do NOT invent numbers or type [n] citation tags inside labels/notes.",
+        description: "Draw a horizontal bar chart comparing explicit numeric values from the text (never invent numbers).",
         parameters: Type.Object({
           title: Type.String({ minLength: 1, maxLength: 120 }),
           unit: Type.Optional(Type.String({ maxLength: 24 })),
@@ -829,8 +826,7 @@ export function canvasTools(host: CanvasToolsHost): Extension {
       }),
       defineTool({
         name: "canvas_draw_venn",
-        description:
-          "Compile and draw a 2- or 3-circle Venn diagram comparing overlapping concepts, groups, or forces. Do NOT type [n] citation tags inside labels/items.",
+        description: "Draw a 2- or 3-set Venn diagram card with optional shared overlap summary.",
         parameters: Type.Object({
           title: Type.String({ minLength: 1, maxLength: 120 }),
           sets: Type.Array(
@@ -875,8 +871,7 @@ export function canvasTools(host: CanvasToolsHost): Extension {
       }),
       defineTool({
         name: "canvas_draw_mermaid",
-        description:
-          "Render any Mermaid diagram (flowchart, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram) which the browser automatically upgrades into native editable handwritten Excalidraw shapes. Pass valid Mermaid syntax without markdown fences or [n] citation tags.",
+        description: "Draw a Mermaid diagram (flowchart, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram; raw syntax without markdown fences).",
         parameters: Type.Object({
           title: Type.String({ minLength: 1, maxLength: 120 }),
           source: Type.String({ minLength: 6, maxLength: 12000 }),
@@ -902,21 +897,13 @@ export function canvasTools(host: CanvasToolsHost): Extension {
       defineTool({
         name: "canvas_draw_scene",
         description:
-          "Open-ended primitive composer for ANY bespoke visual layout (mind maps, concentric rings, layered architecture, battle formations, pyramids, swimlanes, sketches, annotations). Supports rect/ellipse/diamond/text/line/arrow/path with named warm tones (paper, cream, header, ochre, amber, sage, slate, rust, plum, ink, muted). Arrows/lines accept `from` and `to` shape IDs for automatic border-snapping. Returns spatial `warnings` (shape_overlap, missing_binding, invalid_path, extreme_aspect); if warnings appear, fix coordinates and call canvas_draw_scene once more.",
+          "Compose a bespoke freeform visual layout using rect/ellipse/diamond/text/line/arrow/path primitives; bind connectors via from/to shape IDs and fix coordinates once if warnings return.",
         parameters: Type.Object({
           title: Type.String({ minLength: 1, maxLength: 120 }),
           subtitle: Type.Optional(Type.String({ maxLength: 160 })),
           primitives: Type.Array(
             Type.Object({
-              type: Type.Union([
-                Type.Literal("rect"),
-                Type.Literal("ellipse"),
-                Type.Literal("diamond"),
-                Type.Literal("text"),
-                Type.Literal("line"),
-                Type.Literal("arrow"),
-                Type.Literal("path"),
-              ]),
+              type: primitiveTypeSchema,
               id: Type.Optional(Type.String({ maxLength: 40 })),
               x: Type.Optional(Type.Number()),
               y: Type.Optional(Type.Number()),

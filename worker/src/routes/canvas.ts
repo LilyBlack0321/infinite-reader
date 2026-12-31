@@ -90,7 +90,7 @@ const runSchema = z.object({
   preferredKind: cardKindSchema.optional(),
   expandWithBook: z.boolean().optional(),
   model: z.string().max(100).optional(),
-  topK: z.number().int().min(1).max(12).default(8),
+  topK: z.number().int().min(1).max(12).default(4),
   selection: z
     .object({
       text: z.string().max(20000).optional(),
