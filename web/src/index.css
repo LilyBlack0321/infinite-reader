@@ -157,8 +157,13 @@ textarea, input { user-select: text; -webkit-user-select: text; }
 @keyframes slide-l { from { transform: translateX(-24px); opacity: 0; } }
 .drawer header { display: flex; align-items: center; padding: 16px 14px 8px 20px; gap: 8px; }
 .drawer header h2 { flex: 1; margin: 0; font-family: 'EB Garamond Variable', serif; font-weight: 500; font-size: 22px; line-height: 1.15; }
-.drawer.drawer-tabbed header { padding: 12px 12px 8px; }
+.drawer.drawer-tabbed header { padding: 12px 10px 8px 12px; gap: 6px; }
 .drawer-tabbed header .tabs { flex: 1; min-width: 0; margin: 0; }
+.drawer-tabbed header .tabs button {
+  flex: 1 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  padding: 0 7px; font-size: 12.5px; white-space: nowrap;
+}
+.drawer-tabbed header .tabs .n { margin-left: 0; font-size: 11px; opacity: 0.68; }
 .drawer-tabbed header > .ib { flex: none; }
 .drawer .body { flex: 1; overflow: auto; padding: 4px 12px 16px; scrollbar-width: thin; scrollbar-color: rgba(255, 236, 205, 0.2) transparent; }
 .lib-actions { display: flex; gap: 8px; flex-wrap: wrap; padding: 6px 8px 0; }
