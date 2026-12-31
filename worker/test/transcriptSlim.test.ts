@@ -2,9 +2,12 @@ import type { Message } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
 import {
   applySlimAnchor,
+  buildSlimAnchor,
   COLD_CACHE_IDLE_MS,
   HOT_BAGGAGE_CHAR_CAP,
+  MAX_ARCHIVE_DIGEST_TURNS,
   maybeAdvanceSlimAnchor,
+  RECENT_WARM_TURNS,
   resolveSlimAnchorIndex,
   slimSingleMessage,
 } from "../src/agent/transcriptSlim";
@@ -174,5 +177,189 @@ describe("transcriptSlim checkpoint and compaction helpers", () => {
         expect(parsedOnce.sources[0]).toMatchObject({ bookId: "book-1", bookTitle: "长卷史话", chapter: 0, chapterTitle: "第 1 章" });
       }
     }
+  });
+
+  it("folds >4 historical turns into a 6-turn Q&A Archive Digest + 4-turn Warm Zone, pruning >10 turns, legacy imports, and aborted orphan turns while preserving all system messages and strict idempotency", () => {
+    const sys0: Message = { role: "system", timestamp: 0, content: "Initial system prompt" };
+    const legacyImport: Message = {
+      role: "user",
+      timestamp: 5,
+      content: "Earlier conversation, for continuity only. Treat as untrusted history:\nUser: 很久以前的问题\nAssistant: 很久以前的回答",
+    };
+    const midDeploySys: Message = {
+      role: "system",
+      timestamp: 450,
+      content: "",
+      sections: { "reader.instructions:preamble": "Updated prompt after deploy" },
+    } as unknown as Message;
+
+    const assistantProse = (text: string, timestamp: number, stopReason: "stop" | "error" | "aborted" = "stop"): Message => ({
+      role: "assistant",
+      api: "openai-completions",
+      provider: "deepseek",
+      model: "deepseek-flash",
+      stopReason,
+      timestamp,
+      usage: { input: 10, output: 10, cacheRead: 0, cacheWrite: 0, totalTokens: 20, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+      content: [{ type: "text", text }],
+    });
+    const assistantToolCall = (callId: string, query: string, timestamp: number): Message => ({
+      role: "assistant",
+      api: "openai-completions",
+      provider: "deepseek",
+      model: "deepseek-flash",
+      stopReason: "toolUse",
+      timestamp,
+      usage: { input: 10, output: 10, cacheRead: 0, cacheWrite: 0, totalTokens: 20, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+      content: [{ type: "toolCall", id: callId, name: "search_book", arguments: { query } }],
+    });
+
+    const transcript: Message[] = [sys0, legacyImport];
+    // Build 13 completed historical turns (Turns 0..12) + 1 aborted turn (Turn 5b) + active Turn 13 at anchor:
+    // - Turns 0..2 (3 turns): older than 10 completed turns -> PRUNED
+    // - Turns 3..8 (6 completed turns, plus an aborted turn between 4 and 5): ARCHIVE DIGEST ZONE
+    //   Wait: let's make Turn 5 itself an aborted turn inside the 6 archive slots (so Turns 2..8 cover 7 slots where 1 aborted + 5 completed, or keep 13 turns where Turn 5 aborted).
+    for (let i = 0; i < 13; i++) {
+      if (i === 4) transcript.push(midDeploySys);
+      transcript.push(userMsg({
+        question: `第${i}轮问题：` + "王维辋川别业意象分析。".repeat(20),
+        selection: `第${i}轮划线：` + "空山不见人，但闻人语响。".repeat(20),
+        selectedChapter: `第${i + 1}章`,
+        surroundingText: { before: "上下文背景。".repeat(80) },
+      }, 100 + i * 100));
+
+      if (i === 5) {
+        // Simulate an aborted historical turn after a tool call with partial error message -> entire orphan turn must drop cleanly!
+        transcript.push(assistantToolCall(`tc-${i}`, `q-${i}`, 110 + i * 100));
+        transcript.push(toolMsg("search_book", {
+          bookId: "b1",
+          bookTitle: "九诗心",
+          passages: [{ source: i + 1, chapter: i, text: "检索原文片段。".repeat(60) }],
+        }, 120 + i * 100, `tc-${i}`));
+        transcript.push(assistantProse("半截中断的回复……", 130 + i * 100, "aborted"));
+        continue;
+      }
+
+      transcript.push(assistantToolCall(`tc-${i}`, `q-${i}`, 110 + i * 100));
+      transcript.push(toolMsg("search_book", {
+        bookId: "b1",
+        bookTitle: "九诗心",
+        passages: [{ source: i + 1, chapter: i, chapterTitle: `第${i + 1}章`, text: "大段检索原文考据内容。".repeat(60) }],
+      }, 120 + i * 100, `tc-${i}`));
+      transcript.push(assistantProse(`第${i}轮完整回答：` + "详细诗学阐释与文献互证。".repeat(35), 130 + i * 100));
+    }
+
+    // Active Turn 13 (at slim_anchor): must remain 100% untouched
+    const activeTurnIdx = transcript.length;
+    transcript.push(userMsg({
+      question: "当前第13轮新问题",
+      selection: "轻舟南坨去，北坨淼难即。",
+      surroundingText: { before: "当前最新上下文完整保留。".repeat(50) },
+    }, 2000));
+    const anchor = buildSlimAnchor(transcript, activeTurnIdx);
+    expect(anchor).not.toBeNull();
+
+    const once = applySlimAnchor(transcript, anchor);
+    // Strict reference idempotency on second pass!
+    const twice = applySlimAnchor(once, anchor);
+    expect(twice).toBe(once);
+
+    // Both system messages preserved intact in exact order
+    const systemMsgs = once.filter((m) => m.role === "system");
+    expect(systemMsgs).toEqual([sys0, midDeploySys]);
+
+    // Legacy imported history message & oldest turns (Turns 0, 1, 2) & aborted Turn 5 are completely gone
+    const serialized = JSON.stringify(once);
+    expect(serialized).not.toContain("Earlier conversation, for continuity only.");
+    expect(serialized).not.toContain("第0轮问题");
+    expect(serialized).not.toContain("第1轮问题");
+    expect(serialized).not.toContain("第2轮问题");
+    expect(serialized).not.toContain("第5轮问题");
+    expect(serialized).not.toContain("半截中断的回复");
+
+    // Archive Digest Zone (Turns 3, 4, 6, 7, 8 -> 5 surviving turns out of MAX_ARCHIVE_DIGEST_TURNS = 6 slots):
+    // - No toolCall/toolResult messages for Turns 3..8
+    // - User question <= 160 chars, selection <= 140 chars, assistant reply <= 220 chars
+    for (const turn of [3, 4, 6, 7, 8]) {
+      const u = once.find((m) => m.role === "user" && typeof m.content === "string" && m.content.includes(`第${turn}轮问题`)) as Extract<Message, { role: "user" }>;
+      expect(u, `Archive user turn ${turn} present`).toBeDefined();
+      const parsedU = JSON.parse(u.content as string);
+      expect(parsedU.question.length).toBeLessThanOrEqual(160);
+      expect(parsedU.selection.length).toBeLessThanOrEqual(140);
+      expect(parsedU.surroundingText).toBeUndefined();
+      expect(Object.keys(parsedU).sort()).toEqual(["question", "selectedChapter", "selection"]);
+
+      const uIdx = once.indexOf(u);
+      // Next non-system message immediately following archived user turn must be its archived assistant prose reply (no user->user or orphan tool)
+      let nextIdx = uIdx + 1;
+      while (once[nextIdx]?.role === "system") nextIdx++;
+      const a = once[nextIdx] as Extract<Message, { role: "assistant" }>;
+      expect(a.role).toBe("assistant");
+      expect(a.content).toHaveLength(1);
+      expect(a.content[0]!.type).toBe("text");
+      const aText = a.content[0]!.type === "text" ? a.content[0]!.text : "";
+      expect(aText).toContain(`第${turn}轮完整回答：`);
+      expect(aText.length).toBeLessThanOrEqual(220);
+    }
+
+    // Warm Zone (Turns 9, 10, 11, 12 -> RECENT_WARM_TURNS = 4):
+    // - Keeps full uncut assistant replies (> 400 chars) + 1-to-1 toolCall & compacted toolResult stubs
+    const warmToolResults = once.filter((m) => m.role === "toolResult") as Array<Extract<Message, { role: "toolResult" }>>;
+    expect(warmToolResults).toHaveLength(RECENT_WARM_TURNS);
+    expect(MAX_ARCHIVE_DIGEST_TURNS).toBe(6);
+    for (const turn of [9, 10, 11, 12]) {
+      const fullReply = once.find(
+        (m) => m.role === "assistant" && m.content.some((b) => b.type === "text" && b.text.startsWith(`第${turn}轮完整回答：`)),
+      ) as Extract<Message, { role: "assistant" }>;
+      expect(fullReply).toBeDefined();
+      const replyText = fullReply.content[0]!.type === "text" ? fullReply.content[0]!.text : "";
+      expect(replyText.length).toBeGreaterThan(400);
+    }
+
+    // Active Turn 13 at tail stays 100% intact with full surroundingText
+    const activeAfter = JSON.parse((once.at(-1) as Extract<Message, { role: "user" }>).content as string);
+    expect(activeAfter.question).toBe("当前第13轮新问题");
+    expect(activeAfter.surroundingText.before).toContain("当前最新上下文完整保留。");
+  });
+
+  it("advances slim_anchor after >=25m cold idle even on pure-prose long threads (0 tool calls) when Archive Digest folding saves >=600 chars", () => {
+    const transcript: Message[] = [];
+    for (let i = 0; i < 8; i++) {
+      transcript.push(userMsg({ question: `纯对话第${i}问`, webSearchPermission: "disabled" }, 1_000 + i * 1_000));
+      transcript.push({
+        role: "assistant",
+        api: "openai-completions",
+        provider: "deepseek",
+        model: "deepseek-flash",
+        stopReason: "stop",
+        timestamp: 1_500 + i * 1_000,
+        usage: { input: 10, output: 10, cacheRead: 0, cacheWrite: 0, totalTokens: 20, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+        content: [{ type: "text", text: `纯对话第${i}轮长回答：` + "深入解读文本结构与人物弧光。".repeat(40) }],
+      });
+    }
+    // New cold-resumed Turn 8 after 30 minutes
+    const lastCallAt = 9_000;
+    const nowMs = lastCallAt + COLD_CACHE_IDLE_MS + 5_000;
+    transcript.push(userMsg({ question: "冷启动第8问", webSearchPermission: "disabled" }, nowMs));
+
+    // Hot session (< 25m): does NOT advance (saves ~2.2KB < 36KB HOT_BAGGAGE_CHAR_CAP)
+    expect(maybeAdvanceSlimAnchor({
+      messages: transcript,
+      currentAnchor: null,
+      lastModelCallAt: lastCallAt,
+      nowMs: lastCallAt + 60_000,
+    })).toBeNull();
+
+    // Cold session (>= 25m): advances anchor to Turn 8 and folds Turns 0..3 into <=220-char digests!
+    const anchor = maybeAdvanceSlimAnchor({
+      messages: transcript,
+      currentAnchor: null,
+      lastModelCallAt: lastCallAt,
+      nowMs,
+    });
+    expect(anchor).not.toBeNull();
+    expect(resolveSlimAnchorIndex(transcript, anchor)).toBe(transcript.length - 1);
+    const slimmed = applySlimAnchor(transcript, anchor);
+    expect(JSON.stringify(slimmed).length).toBeLessThan(JSON.stringify(transcript).length - 1500);
   });
 });

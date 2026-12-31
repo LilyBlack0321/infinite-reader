@@ -727,4 +727,80 @@ describe("Pi reader harness", () => {
     expect(migratedUser.sameSelectionAsPreviousTurn).toBeUndefined();
     expect(migratedUser.surroundingText.before.length).toBeGreaterThan(500);
   });
+
+  it("folds older turns (>4 turns ago) into tool-free Q&A digests on cold resume while keeping the last 4 warm turns full and locking the prefix for hot follow-ups", async () => {
+    const { client, bookId } = await setup();
+    let clock = 1_798_700_000_000;
+    vi.spyOn(Date, "now").mockImplementation(() => clock);
+
+    const requests: any[] = [];
+    let turnCounter = 0;
+    let awaitingToolFollowup = false;
+    restore = mockFetch({
+      "https://llm.test/chat/completions": async (req) => {
+        const body = await req.json() as any;
+        requests.push(body);
+        // Turns 1..6 each perform 1 search_book tool call + 1 long 600+ char prose answer.
+        if (turnCounter <= 6 && !awaitingToolFollowup) {
+          awaitingToolFollowup = true;
+          return toolStream("search_book", { query: "volcanoes" }, `arch-tc-${turnCounter}`);
+        }
+        awaitingToolFollowup = false;
+        return sseStream([`第${turnCounter}轮详尽回答：` + "结合书中火山与地质章节的深度解析与论证。".repeat(32)]);
+      },
+    }).restore;
+
+    const sel = {
+      text: "Volcanoes shape islands and coastlines over geological time.",
+      chapterTitle: "Chapter 1",
+      anchor: { chapter: 1, start: 0, end: 60 },
+    };
+
+    // Run 6 turns during an active session (1 minute apart -> hot KV cache preserved throughout Turns 1..6)
+    for (let t = 1; t <= 6; t++) {
+      turnCounter = t;
+      clock += 60_000;
+      const res = await client.fetch("/api/ask", {
+        method: "POST",
+        json: { bookId, question: `连续深读第${t}问`, selection: sel, operationId: `arch-t${t}` },
+      });
+      expect(parseSse(await res.text()).at(-1)?.event).toBe("done");
+    }
+
+    // Now simulate returning 3 days later (cold KV cache, mirroring book 9361c5b7!) for Turn 7:
+    clock += 3 * 24 * 3600_000;
+    turnCounter = 7;
+    expect(parseSse(await (await client.fetch("/api/ask", {
+      method: "POST",
+      json: { bookId, question: "三天后回来追问第7问", selection: sel, operationId: "arch-t7" },
+    })).text()).at(-1)?.event).toBe("done");
+
+    const turn7Msgs = requests.at(-1)!.messages as any[];
+    // Out of 6 prior turns:
+    // - Turns 1 & 2 (>4 turns ago) must be folded into Archive Digest Zone: NO tool calls/results, assistant replies clipped <=220 chars
+    // - Turns 3..6 (last 4 turns = Warm Zone) must keep tool results (compactedFromEarlierTurn: true) and full >600-char assistant replies
+    const toolMsgsOnTurn7 = turn7Msgs.filter((m) => m.role === "tool");
+    expect(toolMsgsOnTurn7).toHaveLength(4);
+    expect(toolMsgsOnTurn7.every((m) => JSON.parse(m.content).compactedFromEarlierTurn === true)).toBe(true);
+
+    const turn1Reply = turn7Msgs.find((m) => m.role === "assistant" && typeof m.content === "string" && m.content.startsWith("第1轮详尽回答："));
+    const turn2Reply = turn7Msgs.find((m) => m.role === "assistant" && typeof m.content === "string" && m.content.startsWith("第2轮详尽回答："));
+    const turn3Reply = turn7Msgs.find((m) => m.role === "assistant" && typeof m.content === "string" && m.content.startsWith("第3轮详尽回答："));
+    const turn6Reply = turn7Msgs.find((m) => m.role === "assistant" && typeof m.content === "string" && m.content.startsWith("第6轮详尽回答："));
+    expect(turn1Reply.content.length).toBeLessThanOrEqual(220);
+    expect(turn2Reply.content.length).toBeLessThanOrEqual(220);
+    expect(turn3Reply.content.length).toBeGreaterThan(600);
+    expect(turn6Reply.content.length).toBeGreaterThan(600);
+
+    // Hot follow-up Turn 8 (+45s later): entire Turn 7 message prefix must remain 100% byte-identical!
+    clock += 45_000;
+    turnCounter = 8;
+    expect(parseSse(await (await client.fetch("/api/ask", {
+      method: "POST",
+      json: { bookId, question: "紧接着第8问热缓存验证", selection: sel, operationId: "arch-t8" },
+    })).text()).at(-1)?.event).toBe("done");
+
+    const turn8Msgs = requests.at(-1)!.messages as any[];
+    expect(turn8Msgs.slice(0, turn7Msgs.length)).toEqual(turn7Msgs);
+  });
 });

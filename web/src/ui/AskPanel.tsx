@@ -219,8 +219,8 @@ function BookChat({ current }: { current: CurrentBook }) {
       ...request,
       selection: { text: passage.text, chapterTitle: chapter?.title, anchor: { chapter: passage.locator.chapter, start: passage.locator.start, end: passage.locator.end } },
       context: {
-        before: text.slice(Math.max(0, passage.locator.start - 700), passage.locator.start),
-        after: text.slice(passage.locator.end, passage.locator.end + 700),
+        before: text.slice(Math.max(0, passage.locator.start - 450), passage.locator.start),
+        after: text.slice(passage.locator.end, passage.locator.end + 450),
         chapterTitle: chapter?.title,
       },
     }

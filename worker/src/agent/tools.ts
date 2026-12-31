@@ -71,7 +71,7 @@ export function readingTools(host: ReaderToolsHost): Extension {
   return { name: "reader.tools", tools: [
     defineTool({
       name: "list_shelf_books",
-      description: "List books on this user's own shelf (bookId, title, author, description, status, searchable/readable flags). Use when the user asks about other books on their shelf, wants a cross-book comparison, or asks which book covers a topic. Never accesses any other user's books.",
+      description: "List books on this user's shelf (bookId, title, author, status, searchable/readable flags).",
       parameters: Type.Object({
         query: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
       }),
@@ -112,7 +112,7 @@ export function readingTools(host: ReaderToolsHost): Extension {
     }),
     defineTool({
       name: "search_shelf",
-      description: "Semantically search across ALL indexed books on this user's own shelf in one call (or a subset via bookIds / excludeCurrentBook). Use when the user asks across multiple books, compares books, or asks which book mentions a topic or quote. Cite returned source numbers and name the book title for passages from other books.",
+      description: "Semantic search across this user's indexed shelf books (or subset via bookIds / excludeCurrentBook). Cite [n] and name the book title.",
       parameters: Type.Object({
         query: Type.String({ minLength: 1, maxLength: 2000 }),
         bookIds: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 100 }), { maxItems: 16 })),
@@ -148,7 +148,7 @@ export function readingTools(host: ReaderToolsHost): Extension {
     }),
     defineTool({
       name: "get_reading_notes",
-      description: "Read this user's own personal notes, tags, and highlighted/underlined passages. Defaults to the current book; supply bookId for another book on this user's shelf, or set allBooks: true to inspect/search notes across all books on this user's shelf. Written notes always appear first before highlight-only marks; prefer keeping includeHighlights: false when looking for written notes. Client chapter numbers in notes (and selectionRange) can differ from get_book_outline's server index: NEVER pass get_book_outline's chapter index into get_reading_notes (omit chapter or use selectionRange.chapter directly). Private user data: never send notes to search_web.",
+      description: "Read this user's notes, tags, and highlights (current book, optional bookId, or allBooks: true). Keep includeHighlights: false for written notes; omit chapter or use client selectionRange.chapter (never server outline chapter).",
       parameters: Type.Object({
         bookId: Type.Optional(Type.String({ minLength: 1, maxLength: 100 })),
         allBooks: Type.Optional(Type.Boolean()),
@@ -191,7 +191,7 @@ export function readingTools(host: ReaderToolsHost): Extension {
     }),
     defineTool({
       name: "get_book_outline",
-      description: "Read book metadata and a page of its EPUB section outline. Defaults to the current book; supply bookId from list_shelf_books or search_shelf to inspect another book on this user's shelf. Indexes are zero-based and include front matter; they are not printed chapter numbers. Match chapter titles/paths. Does not perform semantic search.",
+      description: "Read book metadata and 0-based EPUB section outline (includes front matter; current book or optional bookId).",
       parameters: Type.Object({
         bookId: Type.Optional(Type.String({ minLength: 1, maxLength: 100 })),
         fromChapter: Type.Optional(Type.Integer({ minimum: 0 })),
@@ -221,7 +221,7 @@ export function readingTools(host: ReaderToolsHost): Extension {
     }),
     defineTool({
       name: "search_book",
-      description: "Search a single book on this user's shelf for passages relevant to a focused question. Defaults to the current book; supply bookId from list_shelf_books or search_shelf to search another book on this user's shelf. Uses semantic retrieval; cite returned source numbers.",
+      description: "Semantic search within one book (current book or optional bookId; optional topK 1..8). Cite returned [n] sources.",
       parameters: Type.Object({
         query: Type.String({ minLength: 1, maxLength: 2000 }),
         bookId: Type.Optional(Type.String({ minLength: 1, maxLength: 100 })),
@@ -254,7 +254,7 @@ export function readingTools(host: ReaderToolsHost): Extension {
     }),
     defineTool({
       name: "read_book_passage",
-      description: "Read consecutive chunks from a book on this user's shelf. Defaults to the current book; supply bookId from list_shelf_books or search_shelf to read another book on this user's shelf. Prefer chapterHref from readingPosition for the current book; otherwise use a zero-based chapter index or href returned by get_book_outline/search. Supply chapterHref or chapter. Use nextStart to continue; complete coverage requires nextStart null.",
+      description: "Read consecutive chunks from a book (current book or optional bookId). Prefer chapterHref, or pass 0-based server outline chapter; follow nextStart.",
       parameters: Type.Object({
         bookId: Type.Optional(Type.String({ minLength: 1, maxLength: 100 })),
         chapter: Type.Optional(Type.Integer({ minimum: 0 })),
@@ -286,7 +286,7 @@ export function readingTools(host: ReaderToolsHost): Extension {
       },
     }),
     defineTool({
-      name: 'search_web', description: 'DISABLED by default: call ONLY when the current user turn sets webSearchPermission to enabled (explicit external search request in the current question). Do NOT call when webSearchPermission is "disabled"; unauthorized calls are rejected by the server. Search public web pages with DeepSeek. Supports Chinese, English and multilingual keywords, with site: and lang: operators. Prefer Chinese queries for Chinese topics; follow the requested source language. Use concise public-topic queries of at most 128 Unicode characters, with no control characters. Return up to five external excerpts with stable citation numbers. At most two searches per question; never send private text.',
+      name: 'search_web', description: 'DISABLED unless current-turn webSearchPermission starts with "enabled". Search public webpages via DeepSeek (Chinese/English/multilingual, site:, lang: <=128 chars, max 2 searches; never send private text).',
       parameters: Type.Object({ query: Type.String({ minLength: 1, maxLength: 128 }) }), replay: 'safe',
       execute: async ({ query }, _api, context) => {
         await host.beforeTool(); context.abortSignal?.throwIfAborted();
