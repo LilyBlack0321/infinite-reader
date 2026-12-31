@@ -1712,7 +1712,9 @@ export class ReaderScene {
     const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy())
     const scale = this.canvasBakeScale()
     const normalizeRot = (r: number) => (Math.abs(r - 0.022) < 1e-4 || Math.abs(r + 0.022) < 1e-4 ? 0 : r)
-    for (const rawItem of this.canvasItems) {
+    const orderedItems = [...this.canvasItems].sort((a, b) => a.z - b.z || a.createdAt - b.createdAt || a.id.localeCompare(b.id))
+    for (let rank = 0; rank < orderedItems.length; rank++) {
+      const rawItem = orderedItems[rank]!
       const item = normalizeRot(rawItem.rotation) === rawItem.rotation ? rawItem : { ...rawItem, rotation: 0 }
       let card = this.canvasCards.get(item.id)
       const label = this.canvasStatusLabels[item.id] ?? '正在检索全书…'
@@ -1727,11 +1729,12 @@ export class ReaderScene {
         card.setDeskTone(this.canvasDarkDesk)
         card.update(item, label, scale)
       }
+      card.setLayerOrder(rank)
       if (!card.held) {
         const pos = this.canvasWorldPos(item)
         card.worldX = pos.x
         card.worldY = pos.y
-        card.worldZ = 0.038 + Math.max(0, item.z) * 0.004
+        card.worldZ = 0.038 + rank * 0.004
         card.group.position.set(card.worldX, card.worldY, card.worldZ + card.lift * 0.22)
       }
     }
@@ -1827,7 +1830,7 @@ export class ReaderScene {
     let best: CanvasCardObject | null = null
     for (const h of hits) {
       const card = this.canvasCards.get(h.object.userData.canvasCardId)
-      if (card && (!best || card.item.z > best.item.z)) best = card
+      if (card && (!best || card.mesh.renderOrder > best.mesh.renderOrder)) best = card
     }
     return best
   }
@@ -2363,6 +2366,7 @@ export class ReaderScene {
       this.canvasActions?.update([])
     }
     if (suspended) {
+      this.el.classList.remove('canvas-card-hover', 'canvas-card-dragging')
       this.noteHandles?.update([])
       this.onDragInterrupted()
       this.clearPageHint()
@@ -2489,8 +2493,9 @@ export class ReaderScene {
     const handle = e.target instanceof Element ? e.target.closest<HTMLButtonElement>('.note-drag-handle') : null
     if (this.isUiTarget(e.target) && !handle) return
     if (this.isTiltPress(e)) return
-    const bookmarkHit = e.button === 0 && !handle ? this.pickBookmark(e.clientX, e.clientY) : null
-    const canvasHit = e.button === 0 && !handle && !bookmarkHit ? this.pickCanvasCard(e.clientX, e.clientY) : null
+    // Canvas cards render visually above the open book and bookmark, so hit-test them first.
+    const canvasHit = e.button === 0 && !handle ? this.pickCanvasCard(e.clientX, e.clientY) : null
+    const bookmarkHit = e.button === 0 && !handle && !canvasHit ? this.pickBookmark(e.clientX, e.clientY) : null
     const note = e.button === 0 && !bookmarkHit && !canvasHit ? (handle ? this.notes.get(handle.dataset.noteId!) : this.pickNote(e.clientX, e.clientY)) : null
     if (handle && (!note?.mesh.visible || note.state !== 'free' || !this.book?.fullyOpen || this.book.busy)) return
     // An uncovered word still belongs to native text selection, never to the desk's pan gesture.
@@ -2585,6 +2590,8 @@ export class ReaderScene {
       canvasHit.held = true
       canvasHit.liftTarget = 1
       this.drag = base
+      this.el.classList.add('canvas-card-dragging')
+      this.el.classList.remove('canvas-card-hover')
       this.canvas.style.cursor = 'grabbing'
       this.needsRender = true
       return
@@ -2680,6 +2687,7 @@ export class ReaderScene {
 
   private onPointerLeave = () => {
     this.edgeHint.hidden = true
+    this.el.classList.remove('canvas-card-hover')
     if (this.bookmarkHover) {
       this.bookmarkHover = false
       this.needsRender = true
@@ -2837,6 +2845,7 @@ export class ReaderScene {
     if (!d || d.kind === 'pinch') return
     this.pointers.delete(d.id)
     this.drag = null
+    this.el.classList.remove('canvas-card-dragging')
     this.canvas.style.cursor = ''
     const b = this.book
     if (d.kind === 'edge') {
@@ -3055,9 +3064,26 @@ export class ReaderScene {
     if (!b) return
     // Native text selection has no scene drag, but must not activate page-edge hover effects.
     if (e.buttons !== 0) {
+      this.el.classList.remove('canvas-card-hover')
       this.clearPageHint()
       return
     }
+    if (this.isDeskTarget(e.target) && this.pickCanvasCard(e.clientX, e.clientY)) {
+      this.el.classList.add('canvas-card-hover')
+      this.edgeHint.hidden = true
+      this.clearPageHint()
+      if (this.bookmarkHover) {
+        this.bookmarkHover = false
+        this.needsRender = true
+      }
+      if (b.peelAmount && !this.flutter) {
+        b.setPeel(0, 1, 0.5)
+        this.needsRender = true
+      }
+      this.canvas.style.cursor = 'grab'
+      return
+    }
+    this.el.classList.remove('canvas-card-hover')
     if (e.target !== this.canvas) {
       this.edgeHint.hidden = true
       if (this.bookmarkHover) {
@@ -3373,7 +3399,7 @@ export class ReaderScene {
     // Only a click on the painted mark reopens the toolbar; the rest of the page dismisses it.
     if (this.text && e.button === 0) {
       const sel = window.getSelection()
-      if (sel && sel.isCollapsed && (e.target as HTMLElement)?.closest?.('.text-layer') && !(e.target instanceof Element && e.target.closest('[data-ui]'))) {
+      if (sel && sel.isCollapsed && (e.target as HTMLElement)?.closest?.('.text-layer') && !(e.target instanceof Element && e.target.closest('[data-ui]')) && !this.pickCanvasCard(e.clientX, e.clientY)) {
         const mark = this.text.markAt(e.clientX, e.clientY, this.annotations, e.target)
         if (mark) this.hooks.onMarkClick(mark.id, new DOMRect(e.clientX - 2, e.clientY - 10, 4, 14))
         else this.hooks.onSelection(null)
@@ -3767,8 +3793,13 @@ export class ReaderScene {
       if (!onScreen(quad)) continue
       const [tl, tr, br] = quad
       const hasAnnotation = Boolean(card.item.annotationId && this.annotations.some((a) => a.id === card.item.annotationId))
+      const containerRect = this.el.getBoundingClientRect()
+      const cornerOwner = this.pickCanvasCard(containerRect.left + br.x, containerRect.top + br.y)
+      const resizeOccluded = Boolean(cornerOwner && cornerOwner.id !== card.id && cornerOwner.mesh.renderOrder > card.mesh.renderOrder)
       overlays.push({
         item: card.item,
+        layerOrder: card.mesh.renderOrder,
+        resizeOccluded,
         pageLabel: loc.pageLabel ? `p.${loc.pageLabel.replace(/^p\./i, '')}` : '',
         offPage: !loc.onSpread,
         topLeftX: tl.x,

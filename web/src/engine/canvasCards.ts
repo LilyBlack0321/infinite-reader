@@ -161,24 +161,36 @@ export class CanvasCardObject {
       roughness: 0.96,
       metalness: 0,
       transparent: true,
+      depthTest: false,
+      depthWrite: false,
     })
     this.mesh = new THREE.Mesh(this.geo, this.mat)
-    this.mesh.receiveShadow = true
+    // Canvas study cards float visually above the open book, flipping leaves, and bookmark so overlapping cards remain visible and easy to drag out.
+    this.mesh.receiveShadow = false
     this.mesh.castShadow = false
     this.mesh.userData.canvasCardId = item.id
 
     this.shadowMat = new THREE.MeshBasicMaterial({
       map: getCardShadowTexture(),
       transparent: true,
+      depthTest: false,
       depthWrite: false,
       opacity: 0.24,
     })
     this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(this.width * 1.12, this.height * 1.14), this.shadowMat)
     this.shadow.position.set(0.16, -0.22, -0.015)
 
+    this.setLayerOrder(Math.max(0, item.z))
     this.group.add(this.shadow, this.mesh)
     this.group.rotation.z = item.rotation
     this.updateTexture(item, '正在检索全书…', 2.0)
+  }
+
+  /** Assign deterministic overlay renderOrder strictly above the desk (0), book (0), and bookmark (2). */
+  setLayerOrder(rank: number) {
+    const base = 20 + Math.max(0, rank) * 2
+    this.shadow.renderOrder = base
+    this.mesh.renderOrder = base + 1
   }
 
   setDeskTone(darkDesk: boolean) {

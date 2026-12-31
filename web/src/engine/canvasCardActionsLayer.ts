@@ -3,6 +3,8 @@ import { t } from '../i18n/runtime.ts'
 
 export interface CanvasCardActionOverlay {
   item: CanvasItem
+  layerOrder: number
+  resizeOccluded: boolean
   pageLabel: string
   offPage: boolean
   topLeftX: number
@@ -220,6 +222,7 @@ export class CanvasCardActionsLayer {
       const x = Math.round(Math.max(12, Math.min(window.innerWidth - 12, o.topRightX)))
       const y = Math.round(Math.max(44, Math.min(window.innerHeight - 60, o.topRightY - 6)))
       bar.style.transform = `translate(${x}px, ${y}px) translate(-100%, -100%)`
+      bar.style.zIndex = String(o.layerOrder * 2 + 2)
       bar.style.opacity = o.widthPx < 44 ? '0' : '1'
       bar.style.pointerEvents = o.widthPx < 44 ? 'none' : 'auto'
 
@@ -229,14 +232,15 @@ export class CanvasCardActionsLayer {
         this.handles.set(o.item.id, handle)
         this.root.appendChild(handle)
       }
-      handle.hidden = o.item.collapsed
+      handle.hidden = o.item.collapsed || o.resizeOccluded
       handle.dataset.worldWidth = String(o.item.width)
       handle.dataset.screenWidth = String(o.widthPx)
       const hx = Math.round(Math.max(12, Math.min(window.innerWidth - 12, o.bottomRightX)))
       const hy = Math.round(Math.max(12, Math.min(window.innerHeight - 12, o.bottomRightY)))
       handle.style.transform = `translate(${hx}px, ${hy}px) translate(-75%, -75%)`
-      handle.style.opacity = o.widthPx < 60 ? '0' : '1'
-      handle.style.pointerEvents = o.widthPx < 60 || o.item.collapsed ? 'none' : 'auto'
+      handle.style.zIndex = String(o.layerOrder * 2 + 1)
+      handle.style.opacity = o.widthPx < 60 || o.resizeOccluded ? '0' : '1'
+      handle.style.pointerEvents = o.widthPx < 60 || o.item.collapsed || o.resizeOccluded ? 'none' : 'auto'
     }
   }
 

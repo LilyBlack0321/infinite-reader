@@ -31,6 +31,14 @@
   color: #fff4df;
 }
 
+/* Canvas cards render visually above the open book; show grab/grabbing cursor even over book text underneath. */
+.canvas-card-hover .text-layer .text-page span.w {
+  cursor: grab;
+}
+.canvas-card-dragging .text-layer .text-page span.w {
+  cursor: grabbing;
+}
+
 /* Projected action micro-bar above visible 3D paper cards */
 .canvas-card-actions-layer {
   position: fixed;
