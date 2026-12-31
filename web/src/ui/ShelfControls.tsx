@@ -10,22 +10,26 @@ import { SurfaceOptions } from './SurfaceOptions'
 import { DshPluginDialog } from './DshPluginDialog'
 import { Icon } from './icons'
 
+export type ExtensionMenu = { enabled: boolean; toggle(): void; configure(): void }
+
 /** One compact home for shelf actions; only one dropdown opens at a time. */
-export function ShelfControls({ onOpenCosts }: { onOpenCosts?: () => void }) {
+export function ShelfControls({ onOpenCosts, extension }: { extension?: ExtensionMenu; onOpenCosts?: () => void }) {
   const { desk, setDesk, showSpineDouban, setShowSpineDouban, session, online, setShowLogin, say } = useReader()
   const local = import.meta.env.VITE_BACKEND === 'local'
   const guest = session.status === 'local' || session.status === 'checking'
-  const [open, setOpen] = useState<'account' | 'theme' | null>(null)
+  const [open, setOpen] = useState<'account' | 'theme' | 'extensions' | null>(null)
   const [dshOpen, setDshOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const themeToggle = useRef<HTMLButtonElement>(null)
+  const extensionToggle = useRef<HTMLButtonElement>(null)
+  const extensionsId = useId()
   const themePanel = useRef<HTMLDivElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const themeId = useId()
   const surface = DESK_SURFACES.find((s) => s.id === desk) ?? DESK_SURFACES[0]
 
   useEffect(() => {
-    if (open !== 'theme') return
+    if (open !== 'theme' && open !== 'extensions') return
     themePanel.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus()
     const away = (e: PointerEvent) => {
       if (e.target instanceof Node && !root.current?.contains(e.target)) setOpen(null)
@@ -34,9 +38,10 @@ export function ShelfControls({ onOpenCosts }: { onOpenCosts?: () => void }) {
     return () => window.removeEventListener('pointerdown', away, true)
   }, [open])
 
-  const closeTheme = () => {
+  const closePanel = () => {
     setOpen(null)
-    themeToggle.current?.focus()
+    const toggle = open === 'extensions' ? extensionToggle : themeToggle
+    toggle.current?.focus()
   }
 
   return (
@@ -52,14 +57,28 @@ export function ShelfControls({ onOpenCosts }: { onOpenCosts?: () => void }) {
       }}
       onKeyDown={(e) => {
         e.stopPropagation()
-        if (e.key === 'Escape' && open === 'theme') {
+        if (e.key === 'Escape' && (open === 'theme' || open === 'extensions')) {
           e.preventDefault()
-          closeTheme()
+          closePanel()
         }
       }}
     >
       <div className="shelf-language-control" onFocus={() => setOpen(null)}><LanguageSwitch /></div>
-      {!isDshEmbedded() && (
+      {!isDshEmbedded() && (local && extension ? (
+        <button
+          type="button"
+          className="shelf-control shelf-dsh-btn"
+          ref={extensionToggle}
+          aria-controls={open === 'extensions' ? extensionsId : undefined}
+          aria-label={t('legado.extensions')}
+          title={t('legado.extensions')}
+          aria-expanded={open === 'extensions'}
+          onClick={() => setOpen(open === 'extensions' ? null : 'extensions')}
+        >
+          <Icon.plug size={16} />
+          <span className="shelf-theme-name">{t('legado.extensions')}</span>
+        </button>
+      ) : (
         <button
           type="button"
           className="shelf-control shelf-dsh-btn"
@@ -73,7 +92,21 @@ export function ShelfControls({ onOpenCosts }: { onOpenCosts?: () => void }) {
           <Icon.plug size={16} />
           <span className="shelf-theme-name">{t("DSH 插件")}</span>
         </button>
-      )}
+      ))}
+      {local && extension && open === 'extensions' && <div id={extensionsId} className="shelf-theme-pop" role="group" aria-label={t('legado.extensions')}>
+        <button type="button" className="shelf-switch-row" title={t('下载或安装 DeepSeek Harness 插件')}
+          onClick={() => { closePanel(); setDshOpen(true) }}>{t('DSH 插件')} <span aria-hidden>↗</span></button>
+        <section className="shelf-douban-pref">
+          <button type="button" role="switch" aria-checked={extension.enabled}
+            className={'shelf-switch-row' + (extension.enabled ? ' is-on' : '')}
+            onClick={() => { closePanel(); extension.toggle() }}>
+            <span className="shelf-switch-label">{t('legado.enable')}</span>
+            <span className="shelf-switch-track" aria-hidden><span className="shelf-switch-thumb" /></span>
+          </button>
+          {extension.enabled && <button type="button" className="shelf-switch-row"
+            onClick={() => { closePanel(); extension.configure() }}>{t('legado.shelf')} <span aria-hidden>›</span></button>}
+        </section>
+      </div>}
       <button
         type="button"
         className="shelf-control shelf-theme-toggle"

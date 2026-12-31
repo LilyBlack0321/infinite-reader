@@ -5,7 +5,7 @@ import { DESK_SURFACES } from '../settings'
 import { canImportBook, useReader } from '../store/useReader'
 import { Icon } from './icons'
 import { shouldShowDoubanSpineSeal, type DoubanSummary } from '../../../shared/douban'
-import { ShelfControls } from './ShelfControls'
+import { ShelfControls, type ExtensionMenu } from './ShelfControls'
 import { BookInfoDialog } from './BookInfoDialog'
 import { DoubanCompactPill, DoubanCoverSeal } from './DoubanBadge'
 import { READING_STATS_MIN_BADGE_SECONDS } from '../../../shared/readingStats'
@@ -319,7 +319,7 @@ function DeleteBookDialog({ title, busy, error, onCancel, onConfirm }: {
  * Shelf at `/shelf`. Shelf controls stay above the independently scrolling book list.
  * Adding an EPUB still opens sign-in unless this session may import.
  */
-export function Shelf({ onOpenCosts }: { onOpenCosts?: () => void }) {
+export function Shelf({ onOpenCosts, extension }: { extension?: ExtensionMenu; onOpenCosts?: () => void }) {
   const {
     library,
     current,
@@ -407,7 +407,7 @@ export function Shelf({ onOpenCosts }: { onOpenCosts?: () => void }) {
 
   return (
     <div className="shelf" data-ui data-pale={pale ? '' : undefined} data-layout={layout}>
-      <ShelfControls onOpenCosts={onOpenCosts} />
+      <ShelfControls extension={extension} onOpenCosts={onOpenCosts} />
       <div
         className="shelf-col"
         onMouseDown={(e) => e.stopPropagation()}

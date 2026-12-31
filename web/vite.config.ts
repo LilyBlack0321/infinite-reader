@@ -9,7 +9,23 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   const target = env.API_PROXY || DEFAULT_API
   return {
-    plugins: [react()],
+    plugins: [react(), {
+      // Keep one audited catalog. Only the three menu labels belong in
+      // the local shell, and none of the optional copy in the cloud bundle.
+      name: 'split-local-messages',
+      enforce: 'pre',
+      transform(code, id) {
+        if (!/\/shared\/messages\.json(?:\?legado)?$/.test(id)) return
+        const lazy = id.endsWith('?legado')
+        const messages = JSON.parse(code)
+        for (const key of Object.keys(messages)) {
+          const local = key.startsWith('legado.')
+          const deferred = local && !['legado.extensions', 'legado.enable', 'legado.shelf'].includes(key)
+          if (deferred !== lazy || (local && env.VITE_BACKEND !== 'local')) delete messages[key]
+        }
+        return lazy ? 'export default ' + JSON.stringify(messages) : JSON.stringify(messages)
+      },
+    }],
     experimental: {
       renderBuiltUrl(filename, { hostType }) {
         if (hostType === 'js') {

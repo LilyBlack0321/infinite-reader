@@ -24,7 +24,8 @@ export function selectPrecacheUrls(manifest) {
 
   const visited = new Set()
   const visit = (key, followDynamic) => {
-    if (visited.has(key)) return
+    // The optional local companion is fetched only after explicit opt-in.
+    if (visited.has(key) || key.startsWith('src/legado/')) return
     visited.add(key)
     const entry = manifest[key]
     if (!entry) return

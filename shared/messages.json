@@ -1,4 +1,288 @@
 {
+  "legado.selectTxt": [
+    "请选择本机 TXT。",
+    "Select a local TXT book."
+  ],
+  "legado.tooLarge": [
+    "TXT 过大，已停止导入。",
+    "TXT too large. Import stopped."
+  ],
+  "legado.duplicate": [
+    "本机已有此版本。请从已有 TXT 中选择，原有进度已保留。",
+    "This edition already exists. Select it from the local shelf. Its progress is unchanged."
+  ],
+  "legado.paused": [
+    "位置无法校准，已保留本书并暂停同步。",
+    "The position could not be matched. The book was saved with sync paused."
+  ],
+  "legado.mismatch": [
+    "章节或位置不符。请核对手机标题设置，或从手机重新导入 TXT。",
+    "Chapter or offset mismatch. Check heading visibility or import the TXT from the phone again."
+  ],
+  "legado.failed": [
+    "操作未完成，本地进度保留。",
+    "Action failed. Local progress retained."
+  ],
+  "legado.useShelf": [
+    "请用本地地址打开书架，检查扩展 ID 并解锁扩展。",
+    "Open the local shelf, check the extension ID and unlock the extension."
+  ],
+  "legado.unreachable": [
+    "无法联系扩展，请检查 ID、版本和授权。",
+    "Cannot reach the extension. Check its ID, version and permissions."
+  ],
+  "legado.invalidId": [
+    "请填写扩展设置页显示的 32 位 ID。",
+    "Enter the 32-character ID shown in extension settings."
+  ],
+  "legado.phone": [
+    "手机",
+    "Phone"
+  ],
+  "legado.writable": [
+    "允许写回",
+    "Writes enabled"
+  ],
+  "legado.readOnly": [
+    "只读",
+    "Read only"
+  ],
+  "legado.bookCount": [
+    "手机书架共 {0} 本本地 TXT。",
+    "{0} local TXT books on your phone."
+  ],
+  "legado.resumed": [
+    "已接读远端进度。",
+    "Resumed from the remote position."
+  ],
+  "legado.verified": [
+    "已写回并核对进度。",
+    "Progress written and verified."
+  ],
+  "legado.shelf": [
+    "手机书架与同步",
+    "Phone shelf and sync"
+  ],
+  "legado.resume": [
+    "接读",
+    "Resume"
+  ],
+  "legado.id": [
+    "浏览器扩展 ID",
+    "Browser extension ID"
+  ],
+  "legado.check": [
+    "检查连接",
+    "Check connection"
+  ],
+  "legado.localShelf": [
+    "本机书架",
+    "Local shelf"
+  ],
+  "legado.newBook": [
+    "从手机导入新书",
+    "Import a new book from phone"
+  ],
+  "legado.loadShelf": [
+    "读取手机书架",
+    "Load phone shelf"
+  ],
+  "legado.search": [
+    "搜索书名或作者",
+    "Search title or author"
+  ],
+  "legado.phoneTxt": [
+    "手机上的 TXT",
+    "TXT on phone"
+  ],
+  "legado.davOnly": [
+    "仅通过 WebDAV 关联",
+    "Link via WebDAV only"
+  ],
+  "legado.selectBook": [
+    "选择书籍",
+    "Select a book"
+  ],
+  "legado.matchHelp": [
+    "关联已有 TXT 时，请按手机填写原书名和作者。不同分章版本建议从手机导入。",
+    "Enter the exact title and author from the phone. For different chapter splits, import from the phone."
+  ],
+  "legado.preferLan": [
+    "局域网优先",
+    "Prefer LAN"
+  ],
+  "legado.hideHeading": [
+    "手机阅读时隐藏章节标题",
+    "Headings hidden on phone"
+  ],
+  "legado.import": [
+    "导入并接读",
+    "Import and resume"
+  ],
+  "legado.auto": [
+    "自动同步本书",
+    "Automatically sync this book"
+  ],
+  "legado.autoHelp": [
+    "打开时检查，阅读中每 5 分钟及离开时仅同步变化。可在扩展中关闭写回。",
+    "Check on open. Sync changes every 5 minutes and on exit. You can disable writes in the extension."
+  ],
+  "legado.compare": [
+    "核对进度",
+    "Compare progress"
+  ],
+  "legado.saved": [
+    "已保存同步设置。",
+    "Sync settings saved."
+  ],
+  "legado.save": [
+    "保存设置",
+    "Save settings"
+  ],
+  "legado.unlinked": [
+    "已解除关联，两端进度均保留。",
+    "Unlinked. Progress kept on both devices."
+  ],
+  "legado.unlink": [
+    "解除关联",
+    "Unlink"
+  ],
+  "legado.localPosition": [
+    "本机位置",
+    "Local position"
+  ],
+  "legado.missing": [
+    "未找到远端进度，可从本机新建。",
+    "No remote progress found. You can create it from this device."
+  ],
+  "legado.choose": [
+    "选择要保留的位置。写回将更新远端进度。",
+    "Choose a position to keep. Writing updates the remote progress."
+  ],
+  "legado.pull": [
+    "接读远端位置",
+    "Resume from remote"
+  ],
+  "legado.push": [
+    "写回本机位置",
+    "Write local position"
+  ],
+  "legado.cancel": [
+    "取消导入",
+    "Cancel import"
+  ],
+  "legado.readFailed": [
+    "无法读取关联设置。",
+    "Could not load the link."
+  ],
+  "legado.changedLocal": [
+    "本地位置已变化，请重新核对。",
+    "Local position changed. Compare again."
+  ],
+  "legado.changedRemote": [
+    "远端进度已变化，请重新核对。",
+    "Remote progress changed. Compare again."
+  ],
+  "legado.conflict": [
+    "两端进度需要核对。请打开「接读」选择保留的位置。",
+    "Progress needs review. Open Resume and choose a position."
+  ],
+  "legado.extensions": [
+    "扩展",
+    "Extensions"
+  ],
+  "legado.enable": [
+    "联动阅读 3.0",
+    "Link Legado"
+  ],
+  "legado.protocol": [
+    "扩展协议不兼容，请更新扩展并刷新书架。",
+    "Incompatible protocol. Update the extension and reload the shelf."
+  ],
+  "legado.changedId": [
+    "扩展连接已更换，请重新连接。",
+    "The extension changed. Please reconnect."
+  ],
+  "legado.download": [
+    "下载并解压浏览器扩展",
+    "Download and unzip the browser extension"
+  ],
+  "legado.zip": [
+    "在 Releases 的 Assets 中选择 infinite-reader-legado-x.x.x.zip，解压到固定文件夹。请勿下载 Source code。",
+    "Under Assets, choose infinite-reader-legado-x.x.x.zip and extract it to a permanent folder. Skip the Source code archives."
+  ],
+  "legado.releases": [
+    "前往下载页面",
+    "Open download page"
+  ],
+  "legado.load": [
+    "加载解压后的扩展",
+    "Load the unpacked extension"
+  ],
+  "legado.browser": [
+    "浏览器",
+    "Browser"
+  ],
+  "legado.copy": [
+    "复制地址",
+    "Copy address"
+  ],
+  "legado.manual": [
+    "请手动复制",
+    "Copy manually"
+  ],
+  "legado.loadHelp": [
+    "把地址粘贴到地址栏，开启开发者模式，加载包含 manifest.json 的文件夹。更新时覆盖原目录，重新加载扩展并刷新书架。",
+    "Paste this address in the address bar, turn on Developer mode and load the folder containing manifest.json. To update, replace the files in place, reload the extension and refresh the shelf."
+  ],
+  "legado.setup": [
+    "在扩展中配置连接",
+    "Set up the connection in the extension"
+  ],
+  "legado.setupHelp": [
+    "导书时请在同一可信局域网开启手机 Web 服务。只同步已有 TXT 可仅配置 WebDAV。账号和应用密码只填在扩展里。",
+    "To import, enable the phone’s web service on the same trusted LAN. WebDAV alone can sync existing TXT books. Enter credentials only in the extension."
+  ],
+  "legado.pair": [
+    "已安装，连接扩展",
+    "Already installed? Connect"
+  ],
+  "legado.origin": [
+    "请从 http://127.0.0.1:5173/shelf 或 http://localhost:5173/shelf 打开本地书架。两个地址的书库互相独立。",
+    "Open the shelf at http://127.0.0.1:5173/shelf or http://localhost:5173/shelf. Each address has a separate library."
+  ],
+  "legado.connected": [
+    "扩展已连接",
+    "Extension connected"
+  ],
+  "legado.configured": [
+    "已配置手机",
+    "Phone configured"
+  ],
+  "legado.reconnect": [
+    "重新连接",
+    "Reconnect"
+  ],
+  "legado.pairHelp": [
+    "点击浏览器工具栏中的扩展图标，解锁后复制扩展 ID。请确认扩展所选书架地址为 {0}。",
+    "Open the extension from the browser toolbar, unlock it and copy its ID. Set the shelf address in the extension to {0}."
+  ],
+  "legado.reload": [
+    "首次安装后若无法连接，请刷新书架。切换书架地址会使用另一套本地书库。",
+    "If pairing fails after installation, reload the shelf. Switching addresses opens a separate library."
+  ],
+  "legado.guide": [
+    "安装与更新说明",
+    "Installation and updates"
+  ],
+  "legado.chooseTxt": [
+    "选择本机 TXT 关联 WebDAV",
+    "Select a local TXT book to link with WebDAV"
+  ],
+  "legado.readOnlyHelp": [
+    "仅可接读。写回前请在扩展中允许写入并重新连接。",
+    "Read only. To write progress, enable writes in the extension and reconnect."
+  ],
   "图片地图": [
     "图片地图",
     "Image maps"
