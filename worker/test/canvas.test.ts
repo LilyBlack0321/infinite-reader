@@ -654,7 +654,8 @@ describe("Canvas API and Agent", () => {
       json: { operationId: "cv-opt-1", instruction: "对比火山与鲸鱼", preferredKind: "table", context: bigCtx },
     });
     expect(parseSse(await r1.text()).at(-1)?.event).toBe("done");
-    expect(te.vectorize.queries.map((q) => q.topK)).toEqual([4, 7]);
+    // Canvas default topK=4 over-fetches max(4*3, 16)=16 candidates for reranking; explicit topK=7 over-fetches min(20, 7*3)=20.
+    expect(te.vectorize.queries.map((q) => q.topK)).toEqual([16, 20]);
 
     // Verify compact JSON Schema enums (no bloated anyOf literal arrays in canvas_draw_* schemas)
     const serializedTools = JSON.stringify(requests[0].tools);

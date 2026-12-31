@@ -10,6 +10,7 @@ const DEEPSEEK_OCR_USD_PER_PAGE = .225 / 1000;
 const MISTRAL_OCR3_USD_PER_PAGE = 2 / 1000;
 const MISTRAL_OCR4_USD_PER_PAGE = 4 / 1000;
 const FAL_SEED_TTS_V3_USD_PER_1K_CHARS = .02;
+const BGE_RERANKER_BASE_USD_PER_1M_INPUT = .00311;
 const CREDIT_PURCHASE_FEE = .05;
 
 /** Deterministic peak USD cost per billed OCR page for supported providers/models. */
@@ -38,12 +39,13 @@ export const SOURCES = [
   { label: 'DeepSeek', url: 'https://api-docs.deepseek.com/quick_start/pricing/' },
   { label: 'Workers AI', url: 'https://developers.cloudflare.com/workers-ai/platform/pricing/' },
   { label: 'BGE-M3', url: 'https://developers.cloudflare.com/workers-ai/models/bge-m3/' },
+  { label: 'BGE Reranker Base', url: 'https://developers.cloudflare.com/workers-ai/models/bge-reranker-base/' },
   { label: 'GLM-5.3 Flash', url: 'https://developers.cloudflare.com/workers-ai/models/glm-5.3-flash/' },
   { label: 'Workers', url: 'https://developers.cloudflare.com/workers/platform/pricing/' },
   { label: 'D1', url: 'https://developers.cloudflare.com/d1/platform/pricing/' },
   { label: 'R2', url: 'https://developers.cloudflare.com/r2/pricing/' },
 ];
-export const FEATURE_LABELS: Record<string, string> = { pdf_ocr: 'PDF OCR 识别', text_atlas: '阅读地图', translate: '英文翻译', web_search: '外部搜索', douban_lookup: '豆瓣评分确认', chapter_slides: '章节幻灯片', chapter_podcast: '章节播客', booklist: '提取书单', mindmap: '章节思维导图', highlight_mindmap: '划线思维导图', canvas_agent: '画布 Agent', ask: 'AI 问答', ask_summary: '对话历史摘要', index_embedding: '书籍索引向量化', retrieval_embedding: '检索向量化', atlas_primary: '地图识别', atlas_fallback: '地图识别 · 备用模型' };
+export const FEATURE_LABELS: Record<string, string> = { pdf_ocr: 'PDF OCR 识别', text_atlas: '阅读地图', translate: '英文翻译', web_search: '外部搜索', douban_lookup: '豆瓣评分确认', chapter_slides: '章节幻灯片', chapter_podcast: '章节播客', booklist: '提取书单', mindmap: '章节思维导图', highlight_mindmap: '划线思维导图', canvas_agent: '画布 Agent', ask: 'AI 问答', ask_summary: '对话历史摘要', index_embedding: '书籍索引向量化', retrieval_embedding: '检索向量化', retrieval_rerank: '检索重排', atlas_primary: '地图识别', atlas_fallback: '地图识别 · 备用模型' };
 export interface UsageRow {
   id: string; operation_id: string; book_id: string | null; book_title?: string | null; feature: string; provider: string
   requested_model: string; response_model: string | null; status: string; started_at: number
@@ -147,6 +149,18 @@ export function priceAi(r: UsageRow): CostItem {
     item.reason = item.basis === 'reported' ? '供应商返回输入 token × 单价' : '供应商未返回 token；暂按字符数 ÷ 2 粗估，非 tokenizer 计数';
     item.parts = [{ label: '输入', quantity: input, unit: 'tokens × $0.0118 / 百万', usd: item.usd }]; return item;
   }
+  if (r.provider === 'cloudflare' && model === '@cf/baai/bge-reranker-base') {
+    const reported = valid(r.input_tokens) && r.input_tokens > 0;
+    const input = reported ? r.input_tokens : r.status === 'succeeded' && valid(r.input_characters) ? Math.ceil(r.input_characters / 2) : null;
+    if (input === null) {
+      if (r.status !== 'succeeded') item.reason = '重排调用未成功且未返回用量；不按零计费也不扣费';
+      return item;
+    }
+    item.usd = item.lowUsd = input * BGE_RERANKER_BASE_USD_PER_1M_INPUT / 1e6;
+    item.basis = reported ? 'reported' : 'estimated';
+    item.reason = reported ? '供应商返回输入 token × 单价' : '供应商未返回 token；暂按字符数 ÷ 2 粗估，非 tokenizer 计数';
+    item.parts = [{ label: '输入', quantity: input, unit: 'tokens × $0.00311 / 百万', usd: item.usd }]; return item;
+  }
   if (!valid(r.input_tokens) || !valid(r.output_tokens)) return item;
   let inputRate: number, cacheRate: number, outputRate: number, lowFactor = 1;
   if (r.provider === 'cloudflare' && model === '@cf/zai-org/glm-5.3-flash') {
@@ -220,6 +234,11 @@ export function billablePeakUsd(r: UsageRow): number | null {
   if (r.provider === 'cloudflare' && model === '@cf/baai/bge-m3') {
     const input = valid(r.input_tokens) ? r.input_tokens : valid(r.input_characters) ? Math.ceil(r.input_characters / 2) : null;
     return input === null ? null : input * .0118 / 1e6;
+  }
+  if (r.provider === 'cloudflare' && model === '@cf/baai/bge-reranker-base') {
+    const reported = valid(r.input_tokens) && r.input_tokens > 0;
+    const input = reported ? r.input_tokens : r.status === 'succeeded' && valid(r.input_characters) ? Math.ceil(r.input_characters / 2) : null;
+    return input === null ? null : input * BGE_RERANKER_BASE_USD_PER_1M_INPUT / 1e6;
   }
 
   if (!valid(r.input_tokens) || !valid(r.output_tokens)) return null;

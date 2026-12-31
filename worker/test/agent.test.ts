@@ -62,7 +62,7 @@ describe("Pi reader harness", () => {
     expect(history.messages.at(-1).content).toBe(answer);
     expect(JSON.stringify(history)).not.toContain("DSML");
     const usage = await env.DB.prepare("SELECT feature, status FROM ai_usage WHERE operation_id = ? ORDER BY started_at, rowid").bind(op).all();
-    expect(usage.results.map(r => r.feature)).toEqual(["ask", "retrieval_embedding", "retrieval_embedding", "ask"]);
+    expect(usage.results.map(r => r.feature)).toEqual(["ask", "retrieval_embedding", "retrieval_rerank", "retrieval_embedding", "retrieval_rerank", "ask"]);
     expect(usage.results.every(r => r.status === "succeeded")).toBe(true);
   });
 
@@ -275,7 +275,7 @@ describe("Pi reader harness", () => {
     expect(final.citations).toHaveLength(1);
     expect(final.citations[0]).toMatchObject({ n: 1, chapterIndex: 1 });
     const calls = await env.DB.prepare("SELECT * FROM ai_usage WHERE operation_id = 'search-twice' ORDER BY started_at, rowid").all<any>();
-    expect(calls.results.map(c => c.feature)).toEqual(["ask", "retrieval_embedding", "ask", "retrieval_embedding", "ask"]);
+    expect(calls.results.map(c => c.feature)).toEqual(["ask", "retrieval_embedding", "retrieval_rerank", "ask", "retrieval_embedding", "retrieval_rerank", "ask"]);
     expect(calls.results.filter(c => c.feature === "ask").every(c => c.input_tokens === 10 && c.output_tokens === 5)).toBe(true);
   });
 
@@ -866,13 +866,17 @@ describe("Pi reader harness", () => {
     });
     expect(parseSse(await res.text()).at(-1)?.event).toBe("done");
 
-    // Vectorize called only TWICE with exact non-padded topK [2, 2] (3rd search short-circuited BEFORE embedding/Vectorize!)
-    expect(te.vectorize.queries.map((q) => q.topK)).toEqual([2, 2]);
+    // Vectorize + embedding + reranker called only TWICE (3rd search short-circuited BEFORE embedding/Vectorize/rerank!)
+    expect(te.vectorize.queries).toHaveLength(2);
     const embedCount = await env.DB.prepare("SELECT COUNT(*) AS n FROM ai_usage WHERE operation_id = 'budget-cap-1' AND feature = 'retrieval_embedding'")
       .first<{ n: number }>();
     expect(embedCount?.n).toBe(2);
+    const rerankCount = await env.DB.prepare("SELECT COUNT(*) AS n FROM ai_usage WHERE operation_id = 'budget-cap-1' AND feature = 'retrieval_rerank'")
+      .first<{ n: number }>();
+    expect(rerankCount?.n).toBe(2);
 
     const step2Tools = requests[1].messages.filter((m: any) => m.role === "tool").map((m: any) => JSON.parse(m.content));
+    expect(step2Tools.map((t: any) => t.passages.length)).toEqual([2, 2]);
     const freshReturned = step2Tools.flatMap((t: any) => t.passages.filter((p: any) => typeof p.text === "string"));
     expect(freshReturned).toHaveLength(4);
     expect(new Set(freshReturned.map((p: any) => `${p.chapter}:${p.start}`)).size).toBe(4);
@@ -930,6 +934,8 @@ describe("Pi reader harness", () => {
       method: "POST",
       json: { bookId, question: "单次大 topK 钳制测试", operationId: "budget-clamp-7" },
     })).text()).at(-1)?.event).toBe("done");
-    expect(te.vectorize.queries.map((q) => q.topK)).toEqual([3]);
+    expect(te.vectorize.queries).toHaveLength(1);
+    const clamped = JSON.parse(requests[1].messages.findLast((m: any) => m.role === "tool").content);
+    expect(clamped.passages).toHaveLength(3);
   });
 });

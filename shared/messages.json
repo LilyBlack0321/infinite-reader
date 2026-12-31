@@ -2215,6 +2215,14 @@
     "检索向量化",
     "Retrieval embeddings"
   ],
+  "检索重排": [
+    "检索重排",
+    "Retrieval reranking"
+  ],
+  "重排调用未成功且未返回用量；不按零计费也不扣费": [
+    "重排调用未成功且未返回用量；不按零计费也不扣费",
+    "Reranking call did not succeed and returned no usage; neither priced at zero nor billed"
+  ],
   "地图识别": [
     "地图识别",
     "Map recognition"

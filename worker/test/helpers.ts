@@ -69,10 +69,65 @@ export class FakeVectorize {
   }
 }
 
+function rerankScore(query: string, text: string): number {
+  const q = query.trim().toLowerCase();
+  const body = text.toLowerCase();
+  if (!q) return 0;
+  let score = body.includes(q) ? 0.5 : 0;
+  const rawTokens = q.match(/[\p{L}\p{N}]+/gu) ?? [];
+  const qTokens: string[] = [];
+  for (const tok of rawTokens) {
+    if (/[\p{Script=Han}]/u.test(tok) && Array.from(tok).length > 2) {
+      const chars = Array.from(tok);
+      for (let i = 0; i <= chars.length - 2; i++) {
+        qTokens.push(chars.slice(i, i + 2).join(""));
+      }
+    } else {
+      qTokens.push(tok);
+    }
+  }
+  if (qTokens.length > 0) {
+    let hits = 0;
+    for (const tok of qTokens) {
+      if (body.includes(tok)) hits++;
+    }
+    score += 0.45 * (hits / qTokens.length);
+  }
+  const qVec = embed(q);
+  const tVec = embed(body);
+  const cos = qVec.reduce((sum, x, i) => sum + x * tVec[i]!, 0);
+  return Math.min(0.9999, Math.max(0.0001, score + Math.max(0, cos) * 0.05));
+}
+
+type FakeAiRun = {
+  (model: "@cf/baai/bge-reranker-base", input: { query: string; contexts: Array<{ text?: string }>; top_k?: number }): Promise<{
+    response: Array<{ id: number; score: number }>;
+  }>;
+  (model: string, input: { text: string[] }): Promise<{ data: number[][] }>;
+  (
+    model: string,
+    input: { text?: string[]; query?: string; contexts?: Array<{ text?: string }>; top_k?: number },
+  ): Promise<{ data?: number[][]; response?: Array<{ id: number; score: number }> }>;
+};
+
+const runFakeAI: FakeAiRun = (async (
+  model: string,
+  input: { text?: string[]; query?: string; contexts?: Array<{ text?: string }>; top_k?: number },
+) => {
+  if (model === "@cf/baai/bge-reranker-base" || Array.isArray(input?.contexts)) {
+    const contexts = input.contexts ?? [];
+    const query = input.query ?? "";
+    const scored = contexts
+      .map((c, id) => ({ id, score: rerankScore(query, c.text ?? "") }))
+      .sort((a, b) => b.score - a.score || a.id - b.id);
+    const limit = typeof input.top_k === "number" ? Math.max(1, input.top_k) : scored.length;
+    return { response: scored.slice(0, limit) };
+  }
+  return { data: (input.text ?? []).map(embed) };
+}) as FakeAiRun;
+
 export const fakeAI = {
-  async run(_model: string, input: { text: string[] }) {
-    return { data: input.text.map(embed) };
-  },
+  run: runFakeAI,
 };
 
 export interface SentMail {

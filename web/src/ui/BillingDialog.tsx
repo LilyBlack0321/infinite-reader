@@ -76,6 +76,7 @@ const FEATURE_NAMES: Record<string, string> = {
   ask: 'AI 问答',
   ask_summary: '对话历史摘要',
   retrieval_embedding: '检索向量化',
+  retrieval_rerank: '检索重排',
   web_search: '外部搜索',
   atlas_primary: '地图识别',
   atlas_fallback: '地图识别 · 备用模型',

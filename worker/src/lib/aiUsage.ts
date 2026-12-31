@@ -7,7 +7,7 @@ export interface AiUsageContext {
   bookId: string | null;
 }
 export interface AiCallContext extends AiUsageContext {
-  feature: "chapter_slides" | "chapter_podcast" | "booklist" | "mindmap" | "highlight_mindmap" | "canvas_agent" | "atlas_primary" | "atlas_fallback" | "text_atlas" | "translate" | "ask" | "ask_summary" | "web_search" | "douban_lookup" | "index_embedding" | "retrieval_embedding" | "pdf_ocr";
+  feature: "chapter_slides" | "chapter_podcast" | "booklist" | "mindmap" | "highlight_mindmap" | "canvas_agent" | "atlas_primary" | "atlas_fallback" | "text_atlas" | "translate" | "ask" | "ask_summary" | "web_search" | "douban_lookup" | "index_embedding" | "retrieval_embedding" | "retrieval_rerank" | "pdf_ocr";
   provider: "deepseek" | "cloudflare" | "mistral" | "fal";
   model: string;
   inputCharacters?: number;

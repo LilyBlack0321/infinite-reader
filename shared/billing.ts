@@ -13,6 +13,7 @@ export type BillableFeature =
   | 'ask'
   | 'ask_summary'
   | 'retrieval_embedding'
+  | 'retrieval_rerank'
   | 'web_search'
   | 'atlas_primary'
   | 'atlas_fallback'
@@ -98,6 +99,7 @@ export const FEATURE_ADMISSION_CREDITS: Readonly<Record<BillableFeature, number>
   ask: 10,
   ask_summary: 1,
   retrieval_embedding: 1,
+  retrieval_rerank: 1,
   web_search: 2,
   atlas_primary: 3,
   atlas_fallback: 3,
