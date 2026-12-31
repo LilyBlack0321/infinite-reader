@@ -176,7 +176,7 @@ export interface CanvasDrawerProps {
   onDelete(item: CanvasItem): void
 }
 
-export function TocDrawer({ canvas }: { canvas?: CanvasDrawerProps }) {
+export function TocDrawer({ canvas, journalCount = 0, onOpenNotebook }: { canvas?: CanvasDrawerProps; journalCount?: number; onOpenNotebook?: () => void }) {
   const { current, annotations, goToToc, revealAnnotation, scene, setPanel, session, turned, open } = useReader()
   const [tab, setTab] = useState<'toc' | 'marks' | 'canvas'>('toc')
   const [map, setMap] = useState<{ bookId: string; target: string; title: string } | null>(null)
@@ -247,23 +247,37 @@ export function TocDrawer({ canvas }: { canvas?: CanvasDrawerProps }) {
           setMap({ bookId: current.meta.id, target, title: item.title })
         }} />
       ) : tab === 'marks' ? (
-        <ul className="marks">
-          {marks.map((a) => (
-            <li key={a.id}>
-              <button
-                onClick={() => {
-                  setPanel('none')
-                  revealAnnotation(a)
-                }}
-              >
-                <span className="dot" style={{ background: MARK_COLORS[a.color].fill }} />
-                <span className="q">“{a.quote.length > 140 ? a.quote.slice(0, 137) + '…' : a.quote}”</span>
-                {a.note?.text && <span className="nt">{noteMarkdownSummary(a.note.text)}</span>}
-              </button>
-            </li>
-          ))}
-          {!marks.length && <li className="empty">{t("Select text to highlight, underline or attach an inline note.")}</li>}
-        </ul>
+        <>
+          {onOpenNotebook && (
+            <button type="button" className="journal-drawer-card" onClick={() => { setPanel('none'); onOpenNotebook() }}>
+              <span className="journal-drawer-card-left">
+                <Icon.notebook size={18} />
+                <span>
+                  <strong>{t('独立读书笔记')}</strong>
+                  <span>{t('写长篇笔记并与 Agent 核查纠偏')}</span>
+                </span>
+              </span>
+              <span className="journal-drawer-card-badge">{journalCount > 0 ? t('{0} 篇', journalCount) : t('新建')}</span>
+            </button>
+          )}
+          <ul className="marks">
+            {marks.map((a) => (
+              <li key={a.id}>
+                <button
+                  onClick={() => {
+                    setPanel('none')
+                    revealAnnotation(a)
+                  }}
+                >
+                  <span className="dot" style={{ background: MARK_COLORS[a.color].fill }} />
+                  <span className="q">“{a.quote.length > 140 ? a.quote.slice(0, 137) + '…' : a.quote}”</span>
+                  {a.note?.text && <span className="nt">{noteMarkdownSummary(a.note.text)}</span>}
+                </button>
+              </li>
+            ))}
+            {!marks.length && <li className="empty">{t("Select text to highlight, underline or attach an inline note.")}</li>}
+          </ul>
+        </>
       ) : (
         <ul className="canvas-list" data-canvas-list>
           {(canvas?.items ?? []).map((item) => {

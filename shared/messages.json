@@ -7215,5 +7215,393 @@
   "放置到 Canvas 失败": [
     "放置到 Canvas 失败",
     "Could not place card on Canvas"
+  ],
+  "读书笔记": [
+    "读书笔记",
+    "Reading notes"
+  ],
+  "读书笔记（N）": [
+    "读书笔记（N）",
+    "Reading notes (N)"
+  ],
+  "独立读书笔记": [
+    "独立读书笔记",
+    "Reading notebook"
+  ],
+  "写长篇笔记并与 Agent 核查纠偏": [
+    "写长篇笔记并与 Agent 核查纠偏",
+    "Write essays & fact-check with Agent"
+  ],
+  "{0} 篇": [
+    "{0} 篇",
+    "{0} notes"
+  ],
+  "正在加载读书笔记工作台…": [
+    "正在加载读书笔记工作台…",
+    "Loading reading notebook…"
+  ],
+  "读书笔记工作台": [
+    "读书笔记工作台",
+    "Reading notebook workspace"
+  ],
+  "删除读书笔记《{0}》及其关联讨论？": [
+    "删除读书笔记《{0}》及其关联讨论？",
+    "Delete reading note “{0}” and its discussion?"
+  ],
+  "未命名笔记": [
+    "未命名笔记",
+    "Untitled note"
+  ],
+  "未命名读书笔记": [
+    "未命名读书笔记",
+    "Untitled reading note"
+  ],
+  "已插入到读书笔记": [
+    "已插入到读书笔记",
+    "Inserted into reading note"
+  ],
+  "已导出 Markdown 文件": [
+    "已导出 Markdown 文件",
+    "Exported Markdown file"
+  ],
+  "书中原文锚点": [
+    "书中原文锚点",
+    "Book passage anchor"
+  ],
+  "正在检索全书核验…": [
+    "正在检索全书核验…",
+    "Searching book to verify…"
+  ],
+  "正在精读原文比对…": [
+    "正在精读原文比对…",
+    "Reading passages to compare…"
+  ],
+  "正在查阅章节目录…": [
+    "正在查阅章节目录…",
+    "Checking book contents…"
+  ],
+  "正在参考你的批注…": [
+    "正在参考你的批注…",
+    "Reviewing your notes…"
+  ],
+  "正在检索外部来源…": [
+    "正在检索外部来源…",
+    "Searching external sources…"
+  ],
+  "正在核查…": [
+    "正在核查…",
+    "Checking…"
+  ],
+  "正在核查读书笔记…": [
+    "正在核查读书笔记…",
+    "Reviewing your reading note…"
+  ],
+  "清空当前笔记的讨论记录？（不影响笔记正文）": [
+    "清空当前笔记的讨论记录？（不影响笔记正文）",
+    "Clear this note’s discussion? Your note text will stay intact."
+  ],
+  "保存失败": [
+    "保存失败",
+    "Save failed"
+  ],
+  "发现更新冲突": [
+    "发现更新冲突",
+    "Sync conflict"
+  ],
+  "已本地保存": [
+    "已本地保存",
+    "Saved locally"
+  ],
+  "已保存": [
+    "已保存",
+    "Saved"
+  ],
+  "返回读书笔记": [
+    "返回读书笔记",
+    "Return to reading notes"
+  ],
+  "返回笔记": [
+    "返回笔记",
+    "Back to note"
+  ],
+  "关闭笔记并留在当前页": [
+    "关闭笔记并留在当前页",
+    "Close notebook and stay on this page"
+  ],
+  "切换笔记列表与素材栏": [
+    "切换笔记列表与素材栏",
+    "Toggle notes & materials panel"
+  ],
+  "列表与素材": [
+    "列表与素材",
+    "Notes & clips"
+  ],
+  "切换 Agent 讨论栏": [
+    "切换 Agent 讨论栏",
+    "Toggle Agent review panel"
+  ],
+  "Agent 审校": [
+    "Agent 审校",
+    "Agent review"
+  ],
+  "导出 MD": [
+    "导出 MD",
+    "Export MD"
+  ],
+  "新建": [
+    "新建",
+    "New"
+  ],
+  "返回阅读": [
+    "返回阅读",
+    "Back to book"
+  ],
+  "这篇笔记在别处被修改过，请选择保留哪一版本。": [
+    "这篇笔记在别处被修改过，请选择保留哪一版本。",
+    "This note was updated elsewhere. Choose which version to keep."
+  ],
+  "加载最新": [
+    "加载最新",
+    "Load latest"
+  ],
+  "覆盖保存": [
+    "覆盖保存",
+    "Overwrite"
+  ],
+  "笔记工作区切换": [
+    "笔记工作区切换",
+    "Notebook workspace panes"
+  ],
+  "列表": [
+    "列表",
+    "List"
+  ],
+  "审校讨论": [
+    "审校讨论",
+    "Review"
+  ],
+  "笔记列表与素材": [
+    "笔记列表与素材",
+    "Notes and materials"
+  ],
+  "素材": [
+    "素材",
+    "Clips"
+  ],
+  "搜索标题、正文或标签…": [
+    "搜索标题、正文或标签…",
+    "Search title, text, or tags…"
+  ],
+  "搜索读书笔记": [
+    "搜索读书笔记",
+    "Search reading notes"
+  ],
+  "{0} 字": [
+    "{0} 字",
+    "{0} words"
+  ],
+  "删除笔记": [
+    "删除笔记",
+    "Delete note"
+  ],
+  "没有匹配的读书笔记。": [
+    "没有匹配的读书笔记。",
+    "No matching reading notes."
+  ],
+  "直接在右侧写下你的第一篇读书笔记，支持自动保存与 Agent 纠偏讨论。": [
+    "直接在右侧写下你的第一篇读书笔记，支持自动保存与 Agent 纠偏讨论。",
+    "Start writing your first reading note on the right, with autosave and Agent review."
+  ],
+  "划线与批注": [
+    "划线与批注",
+    "Highlights & notes"
+  ],
+  "插入到笔记": [
+    "插入到笔记",
+    "Insert into note"
+  ],
+  "本书暂无划线或内联批注。": [
+    "本书暂无划线或内联批注。",
+    "No highlights or inline notes yet."
+  ],
+  "书桌画布卡片": [
+    "书桌画布卡片",
+    "Desk canvas cards"
+  ],
+  "插入 MD": [
+    "插入 MD",
+    "Insert MD"
+  ],
+  "笔记标题（留空则自动取首行）": [
+    "笔记标题（留空则自动取首行）",
+    "Note title (defaults to first line)"
+  ],
+  "笔记标题": [
+    "笔记标题",
+    "Note title"
+  ],
+  "移除标签": [
+    "移除标签",
+    "Remove tag"
+  ],
+  "+ 添加标签（回车）": [
+    "+ 添加标签（回车）",
+    "+ Add tag (Enter)"
+  ],
+  "添加标签": [
+    "添加标签",
+    "Add tag"
+  ],
+  "已选：{0}": [
+    "已选：{0}",
+    "Selected: {0}"
+  ],
+  "核查选中段": [
+    "核查选中段",
+    "Fact-check selection"
+  ],
+  "Agent 审校讨论": [
+    "Agent 审校讨论",
+    "Agent review discussion"
+  ],
+  "伴读审校": [
+    "伴读审校",
+    "Review companion"
+  ],
+  "离线演示": [
+    "离线演示",
+    "Offline demo"
+  ],
+  "独立对话": [
+    "独立对话",
+    "Isolated thread"
+  ],
+  "清空": [
+    "清空",
+    "Clear"
+  ],
+  "正在核查选中段落": [
+    "正在核查选中段落",
+    "Reviewing selected excerpt"
+  ],
+  "讨论范围": [
+    "讨论范围",
+    "Review scope"
+  ],
+  "改为整篇草稿": [
+    "改为整篇草稿",
+    "Use full draft"
+  ],
+  "自动附带当前笔记草稿（未变化时复用缓存）": [
+    "自动附带当前笔记草稿（未变化时复用缓存）",
+    "Include current draft (cached when unchanged)"
+  ],
+  "正在加载这篇笔记的讨论记录…": [
+    "正在加载这篇笔记的讨论记录…",
+    "Loading discussion for this note…"
+  ],
+  "讨论记录加载失败。": [
+    "讨论记录加载失败。",
+    "Could not load discussion."
+  ],
+  "边写边校，有据可查": [
+    "边写边校，有据可查",
+    "Write, verify, and refine"
+  ],
+  "Agent 会检索本书原文核验你笔记里的事实、引文与逻辑，给出可点击核对的出处和修改建议。": [
+    "Agent 会检索本书原文核验你笔记里的事实、引文与逻辑，给出可点击核对的出处和修改建议。",
+    "The Agent checks facts, quotes, and reasoning against the book with clickable citations."
+  ],
+  "核查这篇笔记里有哪些与原文不符之处": [
+    "核查这篇笔记里有哪些与原文不符之处",
+    "Check for anything inconsistent with the book"
+  ],
+  "检查论证是否有逻辑漏洞或以偏概全": [
+    "检查论证是否有逻辑漏洞或以偏概全",
+    "Look for weak reasoning or overgeneralizations"
+  ],
+  "结合原文，有哪些关键细节可以补充？": [
+    "结合原文，有哪些关键细节可以补充？",
+    "What key details from the book should I add?"
+  ],
+  "润色表达，保留我的原意并标注出处": [
+    "润色表达，保留我的原意并标注出处",
+    "Tighten the wording while keeping my voice and citing passages"
+  ],
+  "书中引用段落": [
+    "书中引用段落",
+    "Cited book passage"
+  ],
+  "追加到笔记末尾": [
+    "追加到笔记末尾",
+    "Append to note"
+  ],
+  "当前为本地样书；上传到云端书架后可调用全书 RAG 核查。": [
+    "当前为本地样书；上传到云端书架后可调用全书 RAG 核查。",
+    "Local sample book. Upload to your cloud shelf to enable full-book RAG review."
+  ],
+  "登录后即可让 Agent 基于本书原文核查和讨论这篇笔记。": [
+    "登录后即可让 Agent 基于本书原文核查和讨论这篇笔记。",
+    "Sign in to review and discuss this note against the book with Agent."
+  ],
+  "你的 Credits 余额不足，充值后可继续讨论。": [
+    "你的 Credits 余额不足，充值后可继续讨论。",
+    "Out of Credits. Top up to continue reviewing with Agent."
+  ],
+  "AI 伴读需要 Pro 订阅或 Credits。": [
+    "AI 伴读需要 Pro 订阅或 Credits。",
+    "AI reading companion requires a Pro subscription or Credits."
+  ],
+  "针对选中段落提问或要求核查…": [
+    "针对选中段落提问或要求核查…",
+    "Ask or fact-check the selected excerpt…"
+  ],
+  "问问 Agent 这篇笔记有哪些疏漏…": [
+    "问问 Agent 这篇笔记有哪些疏漏…",
+    "Ask the Agent to review or challenge this note…"
+  ],
+  "定位原文：{0}": [
+    "定位原文：{0}",
+    "Jump to passage: {0}"
+  ],
+  "读书笔记正文": [
+    "读书笔记正文",
+    "Reading note body"
+  ],
+  "在这里写下你的思考、摘录或书评…支持 Markdown、表格与引用链接。": [
+    "在这里写下你的思考、摘录或书评…支持 Markdown、表格与引用链接。",
+    "Write your reflections, excerpts, or review… Supports Markdown, tables, and passage links."
+  ],
+  "富文本编辑器暂时不可用，已切换为纯 Markdown 模式。": [
+    "富文本编辑器暂时不可用，已切换为纯 Markdown 模式。",
+    "Rich editor unavailable. Switched to plain Markdown mode."
+  ],
+  "帮我核查这篇读书笔记。": [
+    "帮我核查这篇读书笔记。",
+    "Please review this reading note."
+  ],
+  "当前读书笔记": [
+    "当前读书笔记",
+    "current reading note"
+  ],
+  "**本地演示审校（离线模式）** — 已读取你在「{0}」中的表述（当前草稿约 {1} 字）。": [
+    "**本地演示审校（离线模式）** — 已读取你在「{0}」中的表述（当前草稿约 {1} 字）。",
+    "**Offline demo review** — I read your excerpt in “{0}” (draft length: ~{1} chars)."
+  ],
+  "- **事实与原文核验**：针对“{0}”，联网/登录云端书库后，我会调用全书检索逐条核对时间、人物与原文措辞，并附上可点击跳转的 `[n]` 出处。": [
+    "- **事实与原文核验**：针对“{0}”，联网/登录云端书库后，我会调用全书检索逐条核对时间、人物与原文措辞，并附上可点击跳转的 `[n]` 出处。",
+    "- **Fact & text check**: For “{0}”, once signed in with a cloud book, I will search the whole book to verify dates, names, and quotes with clickable `[n]` citations."
+  ],
+  "- **逻辑与表达建议**：可以尝试把“书中的事实陈述”和“你自己的读后推断”分句写清，便于复核论据是否充分。": [
+    "- **逻辑与表达建议**：可以尝试把“书中的事实陈述”和“你自己的读后推断”分句写清，便于复核论据是否充分。",
+    "- **Logic & clarity**: Separate what the book explicitly states from your own interpretation so evidence gaps are easier to spot."
+  ],
+  "- **建议修订示例**：可将结论句收束为更克制的表达，并在句末保留原文锚点。": [
+    "- **建议修订示例**：可将结论句收束为更克制的表达，并在句末保留原文锚点。",
+    "- **Suggested revision**: Consider softening sweeping conclusions and attaching a passage anchor at the end."
+  ],
+  "_当前为离线模拟回复，不消耗 Credits。登录后即可基于上传书籍进行真实 RAG 事实纠偏。_": [
+    "_当前为离线模拟回复，不消耗 Credits。登录后即可基于上传书籍进行真实 RAG 事实纠偏。_",
+    "_This is an offline mock reply (0 Credits used). Sign in on an uploaded book for real RAG fact-checking._"
   ]
 }

@@ -155,6 +155,12 @@ export const Icon = {
       <path d="M14 20v-5a1 1 0 0 1 1-1h4M8.5 9h7M8.5 12.5h4" />
     </I>
   ),
+  notebook: (p: { size?: number }) => (
+    <I {...p}>
+      <path d="M5 4.5A2.5 2.5 0 0 1 7.5 2H19v20H7.5A2.5 2.5 0 0 1 5 19.5v-15Z" />
+      <path d="M9 7h6M9 11h6M9 15h4M5 6h2M5 10h2M5 14h2" />
+    </I>
+  ),
   sparkle: (p: { size?: number }) => (
     <I {...p}>
       <path d="M12 3c.6 4.3 2.7 6.4 7 7-4.3.6-6.4 2.7-7 7-.6-4.3-2.7-6.4-7-7 4.3-.6 6.4-2.7 7-7z" />

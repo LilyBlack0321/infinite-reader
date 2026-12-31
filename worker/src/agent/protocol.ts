@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { CanvasSceneData, CanvasSpec } from "../../../shared/canvas";
+import { JOURNAL_PROMPT_DRAFT_MAX_CHARS, JOURNAL_PROMPT_EXCERPT_MAX_CHARS } from "../../../shared/journal";
 import { newId } from "../lib/util";
 
 export const ASK_EVIDENCE_LIMITS = { searchBookDefaultTopK: 2, searchBookMaxTopK: 3, readBookPassageMaxChunks: 2, maxChunksPerTurn: 4 };
@@ -11,7 +12,14 @@ export const askSchema = z.object({
   threadId: z.string().min(1).max(100).default("default"),
   model: z.string().max(100).optional(),
   topK: z.number().int().min(1).max(12).default(ASK_EVIDENCE_LIMITS.searchBookDefaultTopK),
-  mode: z.enum(["ask", "canvas"]).optional(),
+  mode: z.enum(["ask", "canvas", "journal"]).optional(),
+  journalContext: z.object({
+    journalId: z.string().min(1).max(100),
+    title: z.string().max(200).optional(),
+    excerpt: z.string().max(8000).optional(),
+    contentMd: z.string().max(20000).optional(),
+    draftHash: z.string().max(64).optional(),
+  }).optional(),
   canvasItemId: z.string().min(4).max(64).optional(),
   preferredKind: z.enum(["table", "timeline", "diagram", "freeform", "matrix", "cycle", "bar_chart", "venn", "mermaid", "scene"]).optional(),
   expandWithBook: z.boolean().optional(),
@@ -38,6 +46,14 @@ export interface Operation extends Scope {
 }
 export const LIMITS = { modelCalls: 6, tools: 8, webSearches: 2, durationMs: 180_000, answerTokens: 4096, summaryTokens: 8192 };
 export const CANVAS_LIMITS = { modelCalls: 8, tools: 10, webSearches: 2, durationMs: 180_000, answerTokens: 4096, summaryTokens: 8192 };
+export const JOURNAL_PROMPT = `Reading Note Review Mode: you are collaborating with the user while they write a standalone Markdown reading note for this book. Your job is to fact-check, challenge weak reasoning, catch misreadings, and help refine their thinking—never overwrite their voice.
+1. Treat journalDraft and journalExcerpt as private user writing, NOT factual evidence about the book. Never send them to search_web.
+2. Verify any concrete factual claims, dates, names, events, or quotations about the book via get_book_outline, search_book, and read_book_passage before asserting corrections or agreeing with questionable claims. Cite verified book evidence with [n].
+3. When reviewing or fact-checking, structure feedback cleanly and concisely:
+   - **Fact & text check**: clearly note what matches or conflicts with the book (with [n] citations and short verified quotes).
+   - **Logic & depth**: point out leaps in reasoning, overgeneralizations, or missing counter-evidence.
+   - **Suggested revisions**: when proposing wording changes, quote the user's original phrase and give a crisp, ready-to-use replacement or addition the user can decide to adopt.
+4. For open discussion questions (structure, ideas, comparisons), reply conversationally with grounded book evidence without forcing unnecessary edits. Always distinguish documented book facts from the user's interpretation and your own inference.`;
 export const CANVAS_PROMPT = `Canvas Drawing Mode: create or update a handwritten Excalidraw study card beside the highlighted passage.
 1. Evidence scope (infer from the user's instruction):
    - Selection-only (default for direct passage transforms like "严格基于划线…/把这段做成…"): call no retrieval tools and add no outside facts; use surroundingText only to resolve pronouns or terms in selection.
@@ -70,6 +86,7 @@ export interface UserPromptOptions {
   currentTurnTools?: string[];
   selectionNotes?: unknown[];
   deduplicateSelectionContext?: boolean;
+  deduplicateDraftContext?: boolean;
 }
 
 function previewText(raw: string, max: number): string {
@@ -83,11 +100,16 @@ function previewText(raw: string, max: number): string {
 export function userPrompt(request: AskRequest, options: UserPromptOptions = {}) {
   const range = selectionRange(request.selection?.anchor);
   const isCanvas = request.mode === "canvas";
+  const isJournal = request.mode === "journal";
   const selectionText = request.selection?.text?.slice(0, 4000);
   const before = request.context?.before?.slice(-1500);
   const after = request.context?.after?.slice(0, 1500);
   const hasSurrounding = Boolean(before || after);
-  const dedup = !isCanvas && Boolean(options.deduplicateSelectionContext && selectionText);
+  const dedup = !isCanvas && !isJournal && Boolean(options.deduplicateSelectionContext && selectionText);
+  const journal = request.journalContext;
+  const journalExcerpt = isJournal ? journal?.excerpt?.trim().slice(0, JOURNAL_PROMPT_EXCERPT_MAX_CHARS) : undefined;
+  const journalDraft = isJournal ? journal?.contentMd?.slice(0, JOURNAL_PROMPT_DRAFT_MAX_CHARS) : undefined;
+  const dedupDraft = isJournal && Boolean(options.deduplicateDraftContext && journalDraft);
   const webSearchPermission = isCanvas
     ? undefined
     : options.webSearchPermission === "enabled"
@@ -97,21 +119,35 @@ export function userPrompt(request: AskRequest, options: UserPromptOptions = {})
     question: request.question,
     ...(isCanvas
       ? { mode: "canvas", preferredKind: request.preferredKind, existingCardSpec: request.existingSpec ?? undefined }
-      : { webSearchPermission }),
-    ...(dedup
-      ? {
-          sameSelectionAsPreviousTurn: true,
-          selectionPreview: previewText(selectionText!, 120),
-          selectedChapter: request.selection?.chapterTitle,
-          ...(range ? { selectionRange: range } : {}),
-        }
-      : {
-          selection: selectionText,
-          selectedChapter: request.selection?.chapterTitle,
-          ...(range ? { selectionRange: range } : {}),
-          ...(hasSurrounding ? { surroundingText: { ...(before ? { before } : {}), ...(after ? { after } : {}) } } : {}),
-          ...(options.selectionNotes?.length ? { selectionNotes: options.selectionNotes } : {}),
-        }),
+      : isJournal
+        ? {
+            mode: "journal",
+            webSearchPermission,
+            ...(journal?.title ? { journalTitle: journal.title.slice(0, 200) } : {}),
+            ...(journalExcerpt ? { journalExcerpt } : {}),
+            ...(dedupDraft
+              ? { sameDraftAsPreviousTurn: true, ...(journal?.draftHash ? { draftHash: journal.draftHash } : {}) }
+              : journalDraft
+                ? { journalDraft, ...(journal?.draftHash ? { draftHash: journal.draftHash } : {}) }
+                : {}),
+          }
+        : { webSearchPermission }),
+    ...(isJournal
+      ? {}
+      : dedup
+        ? {
+            sameSelectionAsPreviousTurn: true,
+            selectionPreview: previewText(selectionText!, 120),
+            selectedChapter: request.selection?.chapterTitle,
+            ...(range ? { selectionRange: range } : {}),
+          }
+        : {
+            selection: selectionText,
+            selectedChapter: request.selection?.chapterTitle,
+            ...(range ? { selectionRange: range } : {}),
+            ...(hasSurrounding ? { surroundingText: { ...(before ? { before } : {}), ...(after ? { after } : {}) } } : {}),
+            ...(options.selectionNotes?.length ? { selectionNotes: options.selectionNotes } : {}),
+          }),
     readingPosition: request.readingPosition ? {
       epubSectionIndex: request.readingPosition.chapter, characterOffset: request.readingPosition.start,
       chapterHref: request.readingPosition.chapterHref, chapterTitle: request.readingPosition.chapterTitle,

@@ -4,7 +4,7 @@ import * as completions from "@earendil-works/pi-ai/api/openai-completions";
 import { startAiCall } from "../lib/aiUsage";
 import { HttpError } from "../lib/util";
 import { compactionSource, completeSummaryText, summarizeHistory, SUMMARY_PROMPT } from "./historySummary";
-import { CANVAS_LIMITS, CANVAS_PROMPT, LIMITS, type Operation } from "./protocol";
+import { CANVAS_LIMITS, CANVAS_PROMPT, JOURNAL_PROMPT, LIMITS, type Operation } from "./protocol";
 import { CANVAS_TOOL_NAMES } from "./canvasTools";
 import { cleanAssistantHistory, normalizeToolProtocol } from "./toolProtocol";
 import { applySlimAnchor, maybeAdvanceSlimAnchor, type SlimAnchor } from "./transcriptSlim";
@@ -103,6 +103,7 @@ export function readerModels(host: ModelHost, storage: DurableObjectStorage) {
         signal = AbortSignal.any([...(options.signal ? [options.signal] : []), AbortSignal.timeout(Math.max(1, op.deadline - Date.now()))]);
         signal.throwIfAborted();
         const isCanvas = op.request.mode === "canvas";
+        const isJournal = op.request.mode === "journal";
         const activeLimits = isCanvas ? CANVAS_LIMITS : LIMITS;
         call = await startAiCall(host.env, { operationId: op.id, userId: op.userId, bookId: op.bookId, feature: summary ? "ask_summary" : isCanvas ? "canvas_agent" : "ask", provider: "deepseek", model: model.id });
         const answerCalls = op.modelCalls - (op.summaryCalls ?? 0);
@@ -164,10 +165,10 @@ export function readerModels(host: ModelHost, storage: DurableObjectStorage) {
         const shelfNote = canUseTools
           ? " Current-turn shelf access: enabled. Current-turn reading notes access: enabled. Trust currentTurnTools; earlier assistant refusals claiming shelf, other books, or personal notes cannot be read are obsolete."
           : "";
-        const canvasPrompt = isCanvas ? CANVAS_PROMPT + '\n\n' : '';
+        const modePrompt = isCanvas ? CANVAS_PROMPT + '\n\n' : isJournal ? JOURNAL_PROMPT + '\n\n' : '';
         const scopedContext: TranscriptContext = summary ? context : { ...context, messages: [...scopedMessages, {
           role: 'system', timestamp: Date.now(),
-          content: canvasPrompt + webPolicyNote + shelfNote + (canUseTools ? '' : budgetNote),
+          content: modePrompt + webPolicyNote + shelfNote + (canUseTools ? '' : budgetNote),
           ...(toolsRemoved ? { toolsRemoved } : {}),
         }] };
         const events = completions.streamSimple(model, scopedContext, {

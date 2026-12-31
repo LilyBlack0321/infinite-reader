@@ -271,10 +271,14 @@ export class ReaderAgent extends DurableObject<Env> {
   private async ensureSubmitted(op: Operation) {
     if (op.submitted || op.status !== "running") return;
     const isCanvas = op.request.mode === "canvas";
+    const isJournal = op.request.mode === "journal";
     // Both writes are idempotent, including a crash between admission and Pi's durable receipt.
     if (!isCanvas) {
+      const persistedSelection = isJournal
+        ? (op.request.journalContext?.excerpt?.trim() ? JSON.stringify({ text: op.request.journalContext.excerpt.trim() }) : null)
+        : (op.request.selection ? JSON.stringify(op.request.selection) : null);
       await this.env.DB.prepare(`INSERT OR IGNORE INTO chat_messages (id, book_id, user_id, thread_id, role, content, selection, created_at)
-        VALUES (?, ?, ?, ?, 'user', ?, ?, ?)`).bind(op.userMessageId, op.bookId, op.userId, op.threadId, op.request.question, op.request.selection ? JSON.stringify(op.request.selection) : null, op.startedAt).run();
+        VALUES (?, ?, ?, ?, 'user', ?, ?, ?)`).bind(op.userMessageId, op.bookId, op.userId, op.threadId, op.request.question, persistedSelection, op.startedAt).run();
     }
     if (Date.now() >= op.deadline) {
       await this.update(o => { o.status = "error"; o.errorCode = "agent_budget_exhausted"; });
@@ -284,7 +288,7 @@ export class ReaderAgent extends DurableObject<Env> {
       this.ctx.storage.get<boolean>("has_prior_turns"),
       isCanvas ? Promise.resolve(undefined) : this.ctx.storage.get<{ hash: string; streak: number }>("last_prompt_ctx"),
       isCanvas ? Promise.resolve(undefined) : this.ctx.storage.get<number>("last_model_call_at"),
-      op.request.selection ? findSelectionNotes(this.env, op.userId, op.bookId, op.request.selection).catch(() => []) : Promise.resolve([]),
+      !isJournal && op.request.selection ? findSelectionNotes(this.env, op.userId, op.bookId, op.request.selection).catch(() => []) : Promise.resolve([]),
     ]);
     const isColdIdle = typeof lastModelCallAt === "number" && lastModelCallAt > 0 && op.startedAt - lastModelCallAt >= COLD_CACHE_IDLE_MS;
     const isLegacyUnanchored = Boolean(hasPriorTurns && lastModelCallAt == null);
@@ -296,30 +300,42 @@ export class ReaderAgent extends DurableObject<Env> {
     const selText = op.request.selection?.text?.slice(0, 4000) ?? "";
     const beforeText = op.request.context?.before?.slice(-1500) ?? "";
     const afterText = op.request.context?.after?.slice(0, 1500) ?? "";
-    const fingerprint = !isCanvas && selText
-      ? await sha256Hex(JSON.stringify([
-          selText,
-          op.request.selection?.chapterTitle ?? "",
-          selectionRange(op.request.selection?.anchor) ?? null,
-          beforeText,
-          afterText,
-          selectionNotes,
-        ]))
-      : null;
-    // After a >= 25m idle gap or on a legacy unanchored thread, re-emit full current selection context so prior turns can be slimmed cleanly.
-    const deduplicateSelectionContext = Boolean(!isColdIdle && !isLegacyUnanchored && fingerprint && prevCtx && prevCtx.hash === fingerprint && prevCtx.streak < 3);
+    const journalDraft = op.request.journalContext?.contentMd ?? "";
+    const fingerprint = isJournal
+      ? (journalDraft
+          ? await sha256Hex(JSON.stringify([
+              "journal",
+              op.request.journalContext?.journalId ?? "",
+              op.request.journalContext?.title ?? "",
+              op.request.journalContext?.draftHash ?? "",
+              journalDraft,
+            ]))
+          : null)
+      : (!isCanvas && selText
+          ? await sha256Hex(JSON.stringify([
+              selText,
+              op.request.selection?.chapterTitle ?? "",
+              selectionRange(op.request.selection?.anchor) ?? null,
+              beforeText,
+              afterText,
+              selectionNotes,
+            ]))
+          : null);
+    // After a >= 25m idle gap or on a legacy unanchored thread, re-emit full current context so prior turns can be slimmed cleanly.
+    const deduplicateContext = Boolean(!isColdIdle && !isLegacyUnanchored && fingerprint && prevCtx && prevCtx.hash === fingerprint && prevCtx.streak < 3);
     const prompt = userPrompt(op.request, {
       webSearchPermission: op.webSearchAllowed ? "enabled" : "disabled",
       currentTurnTools: hasPriorTurns ? authorizedTools : undefined,
       selectionNotes,
-      deduplicateSelectionContext,
+      deduplicateSelectionContext: !isJournal && deduplicateContext,
+      deduplicateDraftContext: isJournal && deduplicateContext,
     });
     await this.harness.submit(prompt, { operationId: op.id, entry: { kind: "reader.question", data: { operationId: op.id } } });
     if (!isCanvas) {
       if (fingerprint) {
         await this.ctx.storage.put({
           has_prior_turns: true,
-          last_prompt_ctx: { hash: fingerprint, streak: deduplicateSelectionContext ? (prevCtx!.streak + 1) : 0 },
+          last_prompt_ctx: { hash: fingerprint, streak: deduplicateContext ? (prevCtx!.streak + 1) : 0 },
         });
       } else {
         await this.ctx.storage.put("has_prior_turns", true);

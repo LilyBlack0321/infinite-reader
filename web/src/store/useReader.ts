@@ -141,6 +141,9 @@ interface ReaderState {
   popover: Popover | null
   editingNote: { id: string; rect: { left: number; top: number; width: number; height: number } } | null
   ask: { kind: 'book' } | { kind: 'passage'; locator: Locator; text: string; rect: Popover['rect'] } | null
+  notebookOpen: boolean
+  notebookTargetId: string | null
+  notebookCount: number
   open: boolean
   turned: number
   leafCount: number
@@ -265,6 +268,8 @@ interface ReaderState {
   startAsk(): void
   openAsk(): void
   closeAsk(): void
+  openNotebook(id?: string): void
+  closeNotebook(): void
   say(msg: string): void
   goToToc(chapter: number, block?: number): void
   revealAnnotation(annotation: Annotation): void
@@ -462,6 +467,9 @@ export const useReader = create<ReaderState>((set, get) => ({
   popover: null,
   editingNote: null,
   ask: null,
+  notebookOpen: false,
+  notebookTargetId: null,
+  notebookCount: 0,
   open: false,
   turned: 0,
   leafCount: 0,
@@ -473,6 +481,7 @@ export const useReader = create<ReaderState>((set, get) => ({
     if (active) {
       get().finishNoteEditing(false)
       get().closeAsk()
+      get().closeNotebook()
       scene?.clearSelection()
       set({ immersive: true, phoneControls: false, panel: 'none', popover: null })
     } else {
@@ -782,7 +791,7 @@ export const useReader = create<ReaderState>((set, get) => ({
     const providers = await authApi.providers().catch(() => ({ email: true, google: false }))
     setStorageMode('local')
     // The book id stays in the address so the next sign-in can reopen it.
-    set({ session: { status: 'anon' }, billing: null, billingOpen: false, billingNotice: null, readingStatsOpen: false, readingStatsSummary: null, offlineBooks: {}, offlineDownloads: {}, bulkOfflineDownloading: false, pendingSyncCount: 0, providers, current: null, annotations: [], bookmark: null, open: false, library: [], panel: 'none', popover: null, ask: null, editingNote: null, urlLock: 'none', loading: null, pdfPasswordPrompt: null, pdfJumpHistory: [], pdfOcrOpen: false })
+    set({ session: { status: 'anon' }, billing: null, billingOpen: false, billingNotice: null, readingStatsOpen: false, readingStatsSummary: null, offlineBooks: {}, offlineDownloads: {}, bulkOfflineDownloading: false, pendingSyncCount: 0, providers, current: null, annotations: [], bookmark: null, open: false, library: [], panel: 'none', popover: null, ask: null, notebookOpen: false, notebookTargetId: null, notebookCount: 0, editingNote: null, urlLock: 'none', loading: null, pdfPasswordPrompt: null, pdfJumpHistory: [], pdfOcrOpen: false })
   },
 
   async refreshOfflineBooks() {
@@ -1260,7 +1269,7 @@ export const useReader = create<ReaderState>((set, get) => ({
     }
     // Sample books stay in browser IndexedDB even when signed in, so they never upload or consume cloud shelf quota.
     const keepLocal = Boolean(opts?.sample || (knownId && isLocalBookId(knownId)))
-    set({ loading: { progress: 0, label: t("Opening") }, error: null, panel: 'none', popover: null, ask: null, editingNote: null, pdfPasswordPrompt: null })
+    set({ loading: { progress: 0, label: t("Opening") }, error: null, panel: 'none', popover: null, ask: null, notebookOpen: false, notebookTargetId: null, editingNote: null, pdfPasswordPrompt: null })
     try {
       const { prepareBook } = await import('../book/loader')
       const selected = get().readerFont
@@ -1770,7 +1779,7 @@ export const useReader = create<ReaderState>((set, get) => ({
   async openFromLibrary(id, opts) {
     // File retrieval is part of opening: show feedback before waiting for R2/IndexedDB.
     const downloading = { progress: 0, label: t("Loading book") }
-    set({ loading: downloading, error: null, panel: 'none', popover: null, ask: null, editingNote: null })
+    set({ loading: downloading, error: null, panel: 'none', popover: null, ask: null, notebookOpen: false, notebookTargetId: null, editingNote: null })
     try {
       const blob = opts?.imported?.blob ?? await storage.getBookFile(id)
       if (blob) await get().openBlob(blob, undefined, id, { novel: opts?.imported?.novel })
@@ -2155,6 +2164,18 @@ export const useReader = create<ReaderState>((set, get) => ({
   closeAsk() {
     get().scene?.showPseudoSelection(null)
     set({ ask: null })
+  },
+
+  openNotebook(id) {
+    get().finishNoteEditing(false)
+    if (!get().current) return
+    get().closeAsk()
+    get().scene?.clearSelection()
+    set({ notebookOpen: true, notebookTargetId: id ?? null, popover: null, editingNote: null, panel: 'none', phoneControls: false, immersive: false })
+  },
+
+  closeNotebook() {
+    set({ notebookOpen: false, notebookTargetId: null })
   },
 
   say(msg) {

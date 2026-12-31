@@ -83,15 +83,29 @@ function useImmersiveKeys() {
       const toggle = e.key === 'i' || e.key === 'I'
       if (!toggle && e.key !== 'Escape') return
       const s = useReader.getState()
-      if (!s.current || s.loading || s.showLogin || s.editingNote || s.ask ||
-        document.querySelector('dialog[open], .excalidraw-card-editor, .canvas-peek-bar, .canvas-command-pop, .canvas-mobile-sheet')) return
+      if (!s.current || s.loading || s.showLogin || s.editingNote || s.ask || s.notebookOpen ||
+        document.querySelector('dialog[open], .excalidraw-card-editor, .canvas-peek-bar, .canvas-command-pop, .canvas-mobile-sheet, .reading-notebook, .notebook-peek-bar')) return
       if (!toggle && !s.immersive) return
       if (!canPageFrom(e.target, e.key) && !(e.target instanceof Element && e.target.closest('.immersive-exit'))) return
       e.preventDefault()
       s.setImmersive(!s.immersive)
     }
+    const notebookKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.repeat || e.isComposing || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return
+      if (e.key !== 'n' && e.key !== 'N') return
+      const s = useReader.getState()
+      if (!s.current || s.loading || s.showLogin || s.editingNote || s.ask || s.notebookOpen ||
+        document.querySelector('dialog[open], .excalidraw-card-editor, .canvas-peek-bar, .canvas-command-pop, .canvas-mobile-sheet, .reading-notebook, .notebook-peek-bar')) return
+      if (!canPageFrom(e.target, e.key)) return
+      e.preventDefault()
+      s.openNotebook()
+    }
     window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
+    window.addEventListener('keydown', notebookKey)
+    return () => {
+      window.removeEventListener('keydown', key)
+      window.removeEventListener('keydown', notebookKey)
+    }
   }, [])
 }
 
@@ -184,7 +198,7 @@ function BookmarkControl({ openMenu, onOpenChange }: { openMenu: boolean; onOpen
 }
 
 function ReadingToolbar() {
-  const { current, open, turned, leafCount, panel, setPanel, scene, zoom, loading, showLogin } = useReader()
+  const { current, open, turned, leafCount, panel, setPanel, scene, zoom, loading, showLogin, openNotebook, notebookCount } = useReader()
   // Reveal the controls on every reading session so readers can discover them.
   const [expanded, setExpanded] = useState(true)
   const [hovered, setHovered] = useState(false)
@@ -299,6 +313,16 @@ function ReadingToolbar() {
         <Icon.list />
       </button>
       <BookmarkControl openMenu={menu === 'bookmark'} onOpenChange={setBookmarkMenu} />
+      <button
+        type="button"
+        className={'ib' + (notebookCount > 0 ? ' has-journals' : '')}
+        title={t('读书笔记（N）')}
+        aria-label={t('读书笔记')}
+        disabled={!hasBook}
+        onClick={() => openNotebook()}
+      >
+        <Icon.notebook />
+      </button>
       <span className="sep" />
       <button className="ib" title={t("Previous page ←")} disabled={!hasBook || (open && turned === 0 && false)} onClick={() => scene?.turn(-1)}>
         <Icon.left />

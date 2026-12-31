@@ -21,6 +21,10 @@ import { mergeTextLocators, TEXT_ATLAS_MAX_CHARS, type TextAtlasLocator, type Te
 import { canvasItemToMarkdown, canvasKindLabel, isMermaidFallbackScene, type CanvasAnchor, type CanvasCardKind, type CanvasCitation, type CanvasItem, type CanvasSceneData, type CanvasSide, type CanvasSpec } from '../../../shared/canvas'
 import { canvasApi, type CanvasRunEvent } from '../api/canvas'
 import { readCachedCanvasItems, writeCachedCanvasItems } from '../api/canvasCache'
+import { journalsApi, JournalConflictError } from '../api/journals'
+import { readCachedJournals, writeCachedJournals } from '../api/journalCache'
+import { countJournalWords, journalThreadId, sanitizeJournalTags, type ReadingJournal } from '../../../shared/journal'
+import type { JournalDraftInput, JournalSaveStatus } from './ReadingNotebook'
 import { isDshLocalAiEnabled } from '../embed'
 import { bakeCanvasCardTexture, compileMermaidSceneInBrowser } from '../engine/excalidrawLoader'
 import { webSourceUrl } from '../../../shared/citations'
@@ -32,6 +36,7 @@ import { t } from '../i18n'
 import './canvas.css'
 
 const ExcalidrawCardEditor = lazy(() => import('./ExcalidrawCardEditor'))
+const ReadingNotebook = lazy(() => import('./ReadingNotebook'))
 
 function toolStatusLabel(name: string): string {
   switch (name) {
@@ -83,6 +88,15 @@ export default function ReaderWorkspace() {
   })
   const owner = `${current?.meta.id ?? ''}:${session.status === 'user' ? session.user.id : session.status}`
   const canUseCanvas = !!current?.meta.status && session.status === 'user' && getStorageMode() === 'api'
+  const canSyncJournals = canUseCanvas
+  const notebookOpen = useReader(s => s.notebookOpen)
+  const notebookTargetId = useReader(s => s.notebookTargetId)
+  const openNotebook = useReader(s => s.openNotebook)
+  const closeNotebook = useReader(s => s.closeNotebook)
+  const [journalState, setJournalState] = useState<{ owner: string; items: ReadingJournal[] }>({ owner: '', items: [] })
+  const [journalSaveStatus, setJournalSaveStatus] = useState<JournalSaveStatus>('idle')
+  const [conflictJournal, setConflictJournal] = useState<{ owner: string; journal: ReadingJournal; pendingPatch: { title: string; contentMd: string; tags: string[] } } | null>(null)
+  const journalItems = useMemo(() => (journalState.owner === owner ? journalState.items : []), [journalState, owner])
   const [textMap, setTextMap] = useState<{ owner: string; text: string; locator?: TextAtlasLocator } | null>(null)
   const [savedTextMap, setSavedTextMap] = useState<{ owner: string; results: TextAtlasResult[] } | null>(null)
   const [excluded, setExcluded] = useState<{ owner: string; ids: string[] } | null>(null)
@@ -202,6 +216,170 @@ export default function ReaderWorkspace() {
     if (!canUseCanvas || canvasState.owner !== owner) return
     void writeCachedCanvasItems(owner, canvasState.items)
   }, [canUseCanvas, canvasState, owner])
+
+  // Load standalone reading journals (IndexedDB immediately for local & offline use, then cloud sync when enabled).
+  useEffect(() => {
+    if (!current) return
+    const ctl = new AbortController()
+    const targetOwner = owner
+    const bookId = current.meta.id
+
+    void readCachedJournals(targetOwner).then((cached) => {
+      if (ctl.signal.aborted) return
+      const items = cached ?? []
+      setJournalState((prev) => (prev.owner === targetOwner && prev.items.length ? prev : { owner: targetOwner, items }))
+      useReader.setState({ notebookCount: items.length })
+    })
+
+    if (canSyncJournals) {
+      void journalsApi.list(bookId, ctl.signal)
+        .then((items) => {
+          if (ctl.signal.aborted) return
+          setJournalState({ owner: targetOwner, items })
+          useReader.setState({ notebookCount: items.length })
+          void writeCachedJournals(targetOwner, items)
+        })
+        .catch(() => { /* Keep cached journals visible when offline or unmigrated. */ })
+    }
+
+    return () => {
+      ctl.abort()
+    }
+  }, [canSyncJournals, current, owner])
+
+  const persistJournalList = useCallback((targetOwner: string, items: ReadingJournal[]) => {
+    const sorted = [...items].sort((a, b) => b.updatedAt - a.updatedAt)
+    setJournalState({ owner: targetOwner, items: sorted })
+    useReader.setState({ notebookCount: sorted.length })
+    void writeCachedJournals(targetOwner, sorted)
+  }, [])
+
+  const createJournal = useCallback(async (draft: JournalDraftInput): Promise<ReadingJournal | null> => {
+    if (!current) return null
+    const targetOwner = owner
+    const nowTs = Date.now()
+    const localItem: ReadingJournal = {
+      id: draft.id,
+      bookId: current.meta.id,
+      title: draft.title.trim(),
+      contentMd: draft.contentMd,
+      tags: sanitizeJournalTags(draft.tags),
+      wordCount: countJournalWords(draft.contentMd),
+      agentThreadId: journalThreadId(draft.id),
+      createdAt: nowTs,
+      updatedAt: nowTs,
+    }
+    const existing = journalState.owner === targetOwner ? journalState.items : []
+    persistJournalList(targetOwner, [localItem, ...existing.filter((x) => x.id !== localItem.id)])
+    if (!canSyncJournals) {
+      setJournalSaveStatus('local')
+      return localItem
+    }
+    setJournalSaveStatus('saving')
+    try {
+      const saved = await journalsApi.create(current.meta.id, draft)
+      setJournalState((prev) => {
+        if (prev.owner !== targetOwner) return prev
+        const next = [saved, ...prev.items.filter((x) => x.id !== saved.id)].sort((a, b) => b.updatedAt - a.updatedAt)
+        void writeCachedJournals(targetOwner, next)
+        useReader.setState({ notebookCount: next.length })
+        return { owner: targetOwner, items: next }
+      })
+      setJournalSaveStatus('saved')
+      return saved
+    } catch {
+      setJournalSaveStatus('local')
+      return localItem
+    }
+  }, [canSyncJournals, current, journalState, owner, persistJournalList])
+
+  const saveJournal = useCallback(async (
+    journal: ReadingJournal,
+    patch: { title: string; contentMd: string; tags: string[] },
+  ): Promise<ReadingJournal | null> => {
+    if (!current) return null
+    const targetOwner = owner
+    const cleanTags = sanitizeJournalTags(patch.tags)
+    const optimistic: ReadingJournal = {
+      ...journal,
+      title: patch.title.trim(),
+      contentMd: patch.contentMd,
+      tags: cleanTags,
+      wordCount: countJournalWords(patch.contentMd),
+      updatedAt: Math.max(Date.now(), journal.updatedAt + 1),
+    }
+    const currentItems = journalState.owner === targetOwner ? journalState.items : []
+    persistJournalList(targetOwner, currentItems.map((x) => (x.id === journal.id ? optimistic : x)))
+    if (!canSyncJournals) {
+      setJournalSaveStatus('local')
+      return optimistic
+    }
+    setJournalSaveStatus('saving')
+    try {
+      const saved = await journalsApi.patch(current.meta.id, journal.id, {
+        title: optimistic.title,
+        contentMd: optimistic.contentMd,
+        tags: cleanTags,
+        expectedUpdatedAt: journal.updatedAt,
+      })
+      setJournalState((prev) => {
+        if (prev.owner !== targetOwner) return prev
+        const next = prev.items.map((x) => (x.id === saved.id ? saved : x)).sort((a, b) => b.updatedAt - a.updatedAt)
+        void writeCachedJournals(targetOwner, next)
+        return { owner: targetOwner, items: next }
+      })
+      setConflictJournal((prev) => (prev?.owner === targetOwner && prev.journal.id === journal.id ? null : prev))
+      setJournalSaveStatus('saved')
+      return saved
+    } catch (err) {
+      if (err instanceof JournalConflictError) {
+        setConflictJournal({ owner: targetOwner, journal: err.serverJournal, pendingPatch: patch })
+        setJournalSaveStatus('conflict')
+        return null
+      }
+      setJournalSaveStatus('local')
+      return optimistic
+    }
+  }, [canSyncJournals, current, journalState, owner, persistJournalList])
+
+  const deleteJournal = useCallback(async (id: string) => {
+    if (!current) return
+    const targetOwner = owner
+    const currentItems = journalState.owner === targetOwner ? journalState.items : []
+    persistJournalList(targetOwner, currentItems.filter((x) => x.id !== id))
+    setConflictJournal((prev) => (prev?.owner === targetOwner && prev.journal.id === id ? null : prev))
+    if (canSyncJournals) {
+      await journalsApi.remove(current.meta.id, id).catch(() => undefined)
+    }
+  }, [canSyncJournals, current, journalState, owner, persistJournalList])
+
+  const resolveJournalConflict = useCallback(async (choice: 'reload' | 'overwrite') => {
+    if (!current || !conflictJournal || conflictJournal.owner !== owner) return
+    const { journal: serverJournal, pendingPatch } = conflictJournal
+    const targetOwner = owner
+    if (choice === 'reload') {
+      const currentItems = journalState.owner === targetOwner ? journalState.items : []
+      persistJournalList(targetOwner, currentItems.map((x) => (x.id === serverJournal.id ? serverJournal : x)))
+      setConflictJournal(null)
+      setJournalSaveStatus('saved')
+      return
+    }
+    setJournalSaveStatus('saving')
+    try {
+      const saved = await journalsApi.patch(current.meta.id, serverJournal.id, {
+        title: pendingPatch.title.trim(),
+        contentMd: pendingPatch.contentMd,
+        tags: sanitizeJournalTags(pendingPatch.tags),
+        expectedUpdatedAt: serverJournal.updatedAt,
+      })
+      const currentItems = journalState.owner === targetOwner ? journalState.items : []
+      persistJournalList(targetOwner, currentItems.map((x) => (x.id === saved.id ? saved : x)))
+      setConflictJournal(null)
+      setJournalSaveStatus('saved')
+    } catch {
+      setJournalSaveStatus('error')
+    }
+  }, [conflictJournal, current, journalState, owner, persistJournalList])
 
   // Push live canvas items & status labels into ReaderScene (Three.js desk cards).
   useEffect(() => {
@@ -697,6 +875,8 @@ export default function ReaderWorkspace() {
     {panel === 'library' && <LibraryDrawer />}
     {panel === 'toc' && (
       <TocDrawer
+        journalCount={journalItems.length}
+        onOpenNotebook={() => openNotebook()}
         canvas={{
           items: canvasItems,
           onJump: jumpToCard,
@@ -788,6 +968,25 @@ export default function ReaderWorkspace() {
         if (present && immersive) useReader.getState().setImmersive(false)
         return present && !!atlasDock.current?.presentTextResult(stored)
       }} onClose={() => setTextMap(null)} />}
+    {notebookOpen && current && (
+      <Suspense fallback={<div className="reading-notebook"><div className="ece-loading">{t('正在加载读书笔记工作台…')}</div></div>}>
+        <ReadingNotebook
+          key={owner}
+          book={current}
+          scene={scene}
+          journals={journalItems}
+          canvasItems={canvasItems}
+          initialJournalId={notebookTargetId}
+          saveStatus={journalSaveStatus}
+          conflictJournal={conflictJournal?.owner === owner ? conflictJournal.journal : null}
+          onSave={saveJournal}
+          onCreate={createJournal}
+          onDelete={deleteJournal}
+          onResolveConflict={resolveJournalConflict}
+          onClose={closeNotebook}
+        />
+      </Suspense>
+    )}
     <NoteEditor />
     <AskPanel />
   </>

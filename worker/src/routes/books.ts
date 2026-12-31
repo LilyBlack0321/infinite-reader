@@ -5,6 +5,7 @@ import { deletePodcasts } from '../podcast/jobs';
 import { deleteBookList } from '../booklist/jobs';
 import { deleteMindmaps } from './mindmaps';
 import { deleteCanvasAssets } from './canvas';
+import { deleteJournalAssets } from './journals';
 import { Hono } from "hono";
 import { z } from "zod";
 import { type AppEnv, requireAuth } from "../auth";
@@ -464,6 +465,7 @@ books.delete("/:id", async (c) => {
   await deleteAtlasCache(c.env.BOOKS, r.user_id, r.id);
   await deleteMindmaps(c.env.BOOKS, r.user_id, r.id);
   await deleteCanvasAssets(c.env.BOOKS, r.user_id, r.id);
+  await deleteJournalAssets(c.env.BOOKS, r.user_id, r.id);
   await deleteSlides(c.env.BOOKS, r.user_id, r.id);
   await deletePodcasts(c.env.BOOKS, r.user_id, r.id);
   await deleteBookList(c.env.BOOKS, r.user_id, r.id);

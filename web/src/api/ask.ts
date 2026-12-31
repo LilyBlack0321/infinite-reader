@@ -3,6 +3,7 @@ import { t, errorText } from '../i18n/runtime.ts'
 import { api, toApiError, ApiError } from './http.ts'
 import { getStorageMode } from '../storage/mode.ts'
 import type { Citation } from '../../../shared/citations'
+import type { JournalDraftContext } from '../../../shared/journal'
 export type { Citation, BookCitation, WebCitation } from '../../../shared/citations'
 
 export interface AskOperation { bookId: string; threadId?: string; operationId: string }
@@ -10,6 +11,8 @@ export interface AskRequest {
   bookId: string
   question: string
   operationId?: string
+  mode?: 'ask' | 'journal'
+  journalContext?: JournalDraftContext
   selection?: { text: string; chapterTitle?: string; anchor?: Record<string, unknown> }
   context?: { before?: string; after?: string; chapterTitle?: string }
   readingPosition?: { chapter: number; start: number; chapterHref?: string; chapterTitle?: string }
@@ -27,8 +30,11 @@ export interface ChatHistory {
   messages: ChatMessage[]
   pending: { operationId: string; messageId: string; userMessageId: string } | null
 }
-export function getAskHistory(bookId: string, signal: AbortSignal): Promise<ChatHistory> {
-  return api('/books/' + encodeURIComponent(bookId) + '/chat?threadId=default', { signal })
+export function getAskHistory(bookId: string, signal: AbortSignal, threadId = 'default'): Promise<ChatHistory> {
+  return api('/books/' + encodeURIComponent(bookId) + '/chat?threadId=' + encodeURIComponent(threadId), { signal })
+}
+export function clearAskHistory(bookId: string, threadId = 'default'): Promise<{ ok: boolean }> {
+  return api('/books/' + encodeURIComponent(bookId) + '/chat?threadId=' + encodeURIComponent(threadId), { method: 'DELETE' })
 }
 export type AskEvent =
   | { type: 'meta'; messageId?: string; model?: string; retrieval?: 'ok' | 'skipped' | 'failed'; citations: Citation[] }
@@ -132,6 +138,28 @@ export class HttpAskClient implements AskClient {
 /** Offline stand-in used when signed out / no backend, so the Ask UI still works. */
 export class MockAskClient implements AskClient {
   async *ask(req: AskRequest, signal?: AbortSignal): AsyncGenerator<AskEvent> {
+    if (req.mode === 'journal') {
+      const q = req.question.trim() || t('帮我核查这篇读书笔记。')
+      const excerpt = req.journalContext?.excerpt?.trim() ?? ''
+      const draftLen = req.journalContext?.contentMd?.length ?? 0
+      const focus = excerpt
+        ? excerpt.length > 100 ? excerpt.slice(0, 97) + '…' : excerpt
+        : (req.journalContext?.title || t('当前读书笔记'))
+      const text =
+        t('**本地演示审校（离线模式）** — 已读取你在「{0}」中的表述（当前草稿约 {1} 字）。', focus, draftLen) + '\n\n' +
+        t('- **事实与原文核验**：针对“{0}”，联网/登录云端书库后，我会调用全书检索逐条核对时间、人物与原文措辞，并附上可点击跳转的 `[n]` 出处。', q) + '\n' +
+        t('- **逻辑与表达建议**：可以尝试把“书中的事实陈述”和“你自己的读后推断”分句写清，便于复核论据是否充分。') + '\n' +
+        t('- **建议修订示例**：可将结论句收束为更克制的表达，并在句末保留原文锚点。') + '\n\n' +
+        t('_当前为离线模拟回复，不消耗 Credits。登录后即可基于上传书籍进行真实 RAG 事实纠偏。_')
+      yield { type: 'meta', citations: [], retrieval: 'skipped' }
+      for (const p of text.match(/\S+\s*/g) || [text]) {
+        if (signal?.aborted) return
+        await new Promise((r) => setTimeout(r, 18 + Math.random() * 28))
+        yield { type: 'delta', text: p }
+      }
+      yield { type: 'done' }
+      return
+    }
     const q = req.question.trim() || t("Explain this passage.")
     const sel = req.selection?.text ?? ''
     const quote = sel.length > 120 ? sel.slice(0, 117) + '…' : sel
