@@ -1,7 +1,7 @@
 import { Type } from "@earendil-works/pi-ai";
 import { defineTool, type Extension } from "@earendil-works/pi-durable";
 import { retrieveChunks, retrieveShelfChunks, type RetrievedChunk } from "../rag";
-import type { BookCitation, WebCitation, Operation } from "./protocol";
+import { ASK_EVIDENCE_LIMITS, type BookCitation, type WebCitation, type Operation } from "./protocol";
 import { searchWeb, supportedSearchQuery, type WebSource } from './webSearch';
 import { queryReadingNotes } from "./notes";
 
@@ -9,7 +9,7 @@ export interface ReaderToolsHost {
   env: Env;
   operation(): Promise<Operation>;
   beforeTool(toolName?: string): Promise<Operation>;
-  sources(chunks: RetrievedChunk[]): Promise<BookCitation[]>;
+  sources(chunks: RetrievedChunk[], opts?: { countTowardBudget?: boolean }): Promise<BookCitation[]>;
   reserveWebSearch(query: string): Promise<Operation>;
   webSources(sources: WebSource[]): Promise<WebCitation[]>;
   retrieval(status: Operation["retrieval"]): Promise<void>;
@@ -56,8 +56,8 @@ export const BASE_READING_TOOL_NAMES = [
 ] as const;
 
 export function readingTools(host: ReaderToolsHost): Extension {
-  const evidence = async (chunks: RetrievedChunk[], includeBookMeta = true) => {
-    const citations = await host.sources(chunks);
+  const evidence = async (chunks: RetrievedChunk[], includeBookMeta = true, countTowardBudget = false) => {
+    const citations = await host.sources(chunks, { countTowardBudget });
     return chunks.map((c, i) => ({
       source: citations[i].n,
       ...(includeBookMeta ? { bookId: c.bookId, bookTitle: c.bookTitle } : {}),
@@ -66,6 +66,18 @@ export function readingTools(host: ReaderToolsHost): Extension {
       start: c.charStart,
       end: c.charEnd,
       text: c.text,
+    }));
+  };
+  const alreadyReturnedEvidence = async (chunks: RetrievedChunk[]) => {
+    if (!chunks.length) return [];
+    const citations = await host.sources(chunks, { countTowardBudget: false });
+    return chunks.map((c, i) => ({
+      source: citations[i].n,
+      chapter: c.chapterIndex,
+      ...(c.chapterTitle ? { chapterTitle: c.chapterTitle } : {}),
+      start: c.charStart,
+      end: c.charEnd,
+      alreadyReturnedInThisTurn: true,
     }));
   };
   return { name: "reader.tools", tools: [
@@ -221,7 +233,7 @@ export function readingTools(host: ReaderToolsHost): Extension {
     }),
     defineTool({
       name: "search_book",
-      description: "Semantic search within one book (current book or optional bookId; default topK 3, pass 5..8 only for broad sweeps). Cite returned [n] sources.",
+      description: "Semantic search within one book (current book or optional bookId; omit topK for default). Cite returned [n] sources.",
       parameters: Type.Object({
         query: Type.String({ minLength: 1, maxLength: 2000 }),
         bookId: Type.Optional(Type.String({ minLength: 1, maxLength: 100 })),
@@ -233,18 +245,58 @@ export function readingTools(host: ReaderToolsHost): Extension {
         const targetId = bookId?.trim() || op.bookId;
         const book = await resolveOwnedBook(host.env, op.userId, targetId);
         if (!book) return { ...result({ error: "Book not found on this user's shelf. Use list_shelf_books to check available books." }), isError: true };
+        const isCanvas = op.request.mode === "canvas";
+        const seen = new Set(op.returnedChunkIds ?? []);
+        const remaining = isCanvas ? Infinity : Math.max(0, ASK_EVIDENCE_LIMITS.maxChunksPerTurn - seen.size);
+        if (!isCanvas && remaining === 0) {
+          return result({
+            bookId: book.id,
+            bookTitle: book.title,
+            passages: [],
+            budgetExhausted: true,
+            note: `Turn evidence limit reached (${ASK_EVIDENCE_LIMITS.maxChunksPerTurn} passages). Synthesize from the passages already returned above and note any remaining gaps.`,
+          });
+        }
+        const callTopK = isCanvas
+          ? (topK ?? op.request.topK)
+          : Math.min(topK ?? op.request.topK, ASK_EVIDENCE_LIMITS.searchBookMaxTopK);
+        const fetchTopK = isCanvas ? callTopK : Math.min(callTopK, remaining);
         try {
-          const chunks = await retrieveChunks(
+          const rawChunks = await retrieveChunks(
             host.env,
             book.id,
             query,
             { operationId: op.id, userId: op.userId, bookId: book.id },
-            topK ?? op.request.topK,
+            fetchTopK,
             op.userId,
           );
           context.abortSignal?.throwIfAborted();
           await host.retrieval("ok");
-          return result({ bookId: book.id, bookTitle: book.title, passages: await evidence(chunks, false), note: "Search results are partial evidence, not the complete book." });
+          if (isCanvas) {
+            return result({
+              bookId: book.id,
+              bookTitle: book.title,
+              passages: await evidence(rawChunks, false, false),
+              note: "Search results are partial evidence, not the complete book.",
+            });
+          }
+          const fresh = rawChunks.filter((c) => !seen.has(c.id)).slice(0, remaining);
+          const dupes = rawChunks.filter((c) => seen.has(c.id));
+          const freshMap = new Map(
+            (await evidence(fresh, false, true)).map((item, idx) => [fresh[idx]!.id, item]),
+          );
+          const dupeMap = new Map(
+            (await alreadyReturnedEvidence(dupes)).map((item, idx) => [dupes[idx]!.id, item]),
+          );
+          const passages = rawChunks
+            .map((c) => freshMap.get(c.id) ?? dupeMap.get(c.id))
+            .filter((item): item is NonNullable<typeof item> => item !== undefined);
+          return result({
+            bookId: book.id,
+            bookTitle: book.title,
+            passages,
+            note: "Search results are partial evidence, not the complete book.",
+          });
         } catch (error) {
           if (context.abortSignal?.aborted) throw error;
           await host.retrieval("failed");
@@ -274,14 +326,61 @@ export function readingTools(host: ReaderToolsHost): Extension {
           chapter = matches.results[0].chapter_index;
         }
         if (chapter === undefined) return { ...result({ error: "Supply chapterHref from readingPosition or a chapter index from the server outline." }), isError: true };
+        const isCanvas = op.request.mode === "canvas";
+        const pageLimit = isCanvas ? 4 : ASK_EVIDENCE_LIMITS.readBookPassageMaxChunks;
         const rows = await host.env.DB.prepare(`SELECT id, ordinal, chapter_index, chapter_title, chapter_href, char_start, char_end, text
-          FROM chunks WHERE book_id = ? AND chapter_index = ? AND char_end > ? ORDER BY char_start LIMIT 5`).bind(book.id, chapter, start).all<ChunkRow>();
-        const selected = rows.results.slice(0, 4);
+          FROM chunks WHERE book_id = ? AND chapter_index = ? AND char_end > ? ORDER BY char_start LIMIT ?`).bind(book.id, chapter, start, pageLimit + 1).all<ChunkRow>();
+        const selected = rows.results.slice(0, pageLimit).map((r) => chunk(r, book.id, book.title));
+        if (isCanvas) {
+          return result({
+            bookId: book.id,
+            bookTitle: book.title,
+            passages: await evidence(selected, false, false),
+            nextStart: rows.results.length > pageLimit ? selected.at(-1)!.charEnd : null,
+          });
+        }
+        const seen = new Set(op.returnedChunkIds ?? []);
+        let remaining = Math.max(0, ASK_EVIDENCE_LIMITS.maxChunksPerTurn - seen.size);
+        const fresh: RetrievedChunk[] = [];
+        const dupes: RetrievedChunk[] = [];
+        let lastIncludedEnd: number | null = null;
+        let stoppedByBudget = false;
+        for (const c of selected) {
+          if (seen.has(c.id)) {
+            dupes.push(c);
+            lastIncludedEnd = c.charEnd;
+          } else if (remaining > 0) {
+            fresh.push(c);
+            remaining--;
+            lastIncludedEnd = c.charEnd;
+          } else {
+            stoppedByBudget = true;
+            break;
+          }
+        }
+        if (!fresh.length && !dupes.length && stoppedByBudget) {
+          return result({
+            bookId: book.id,
+            bookTitle: book.title,
+            passages: [],
+            budgetExhausted: true,
+            note: `Turn evidence limit reached (${ASK_EVIDENCE_LIMITS.maxChunksPerTurn} passages). Synthesize from the passages already returned above and note any remaining gaps.`,
+            nextStart: null,
+          });
+        }
+        const passages = [
+          ...(fresh.length ? await evidence(fresh, false, true) : []),
+          ...(dupes.length ? await alreadyReturnedEvidence(dupes) : []),
+        ];
         return result({
           bookId: book.id,
           bookTitle: book.title,
-          passages: await evidence(selected.map((r) => chunk(r, book.id, book.title)), false),
-          nextStart: rows.results.length > 4 ? selected.at(-1)!.char_end : null,
+          passages,
+          ...(stoppedByBudget ? {
+            budgetExhausted: true,
+            note: `Turn evidence limit reached (${ASK_EVIDENCE_LIMITS.maxChunksPerTurn} passages). Synthesize from the passages already returned above and note any remaining gaps.`,
+          } : {}),
+          nextStart: !stoppedByBudget && remaining > 0 && rows.results.length > pageLimit && lastIncludedEnd !== null ? lastIncludedEnd : null,
         });
       },
     }),

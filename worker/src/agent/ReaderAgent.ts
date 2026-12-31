@@ -43,7 +43,7 @@ export class ReaderAgent extends DurableObject<Env> {
         env: this.env,
         operation: () => this.operation(), beforeTool: (toolName?: string) => this.reserve("toolCalls", false, toolName),
         beforeModel: (purpose: ModelPurpose) => this.reserve("modelCalls", purpose === "summary"),
-        sources: (chunks: RetrievedChunk[]) => this.sources(chunks),
+        sources: (chunks: RetrievedChunk[], opts?: { countTowardBudget?: boolean }) => this.sources(chunks, opts),
         reserveWebSearch: (query: string) => this.reserveWebSearch(query),
         webSources: (sources: WebSource[]) => this.webSources(sources),
         retrieval: (retrieval: Operation["retrieval"]) => this.update(op => { op.retrieval = retrieval; }),
@@ -146,12 +146,15 @@ export class ReaderAgent extends DurableObject<Env> {
     if (summary) await this.ctx.storage.delete("last_prompt_ctx");
     return this.operation();
   }
-  private async sources(chunks: RetrievedChunk[]) {
+  private async sources(chunks: RetrievedChunk[], opts?: { countTowardBudget?: boolean }) {
+    if (!chunks.length) return [];
+    const countTowardBudget = opts?.countTowardBudget === true;
     return this.ctx.storage.transaction(async tx => {
       let count = await tx.get<number>("source-count") ?? 0;
       const id = await tx.get<string>("active");
       const op = await tx.get<Operation>(`op:${id}`);
       if (!op || op.status !== "running") throw new Error("agent_cancelled");
+      const returned = countTowardBudget ? (op.returnedChunkIds ??= []) : undefined;
       const selected: BookCitation[] = [];
       for (const c of chunks) {
         const key = `source:${c.id}:${c.charStart}:${c.charEnd}`;
@@ -161,6 +164,7 @@ export class ReaderAgent extends DurableObject<Env> {
           await tx.put({ [key]: citation, [`citation:${citation.n}`]: citation });
         }
         if (!op.citationIds.includes(citation.n)) op.citationIds.push(citation.n);
+        if (returned && !returned.includes(c.id)) returned.push(c.id);
         selected.push(citation);
       }
       await tx.put({ "source-count": count, [`op:${id}`]: op });

@@ -55,9 +55,8 @@ describe("Pi reader harness", () => {
     expect(toolCalls.map((c: any) => [c.function.name, JSON.parse(c.function.arguments).query])).toEqual(queries.map(q => ["search_book", q]));
     const results = followUp.filter((m: any) => m.role === "tool");
     expect(results.map((r: any) => r.tool_call_id)).toEqual(toolCalls.map((c: any) => c.id));
-    for (const result of results) {
-      expect(JSON.parse(result.content).passages).toEqual(expect.arrayContaining([expect.objectContaining({ source: 1, text: expect.any(String) })]));
-    }
+    expect(JSON.parse(results[0].content).passages).toEqual(expect.arrayContaining([expect.objectContaining({ source: 1, text: expect.any(String) })]));
+    expect(JSON.parse(results[1].content).passages).toEqual(expect.arrayContaining([expect.objectContaining({ source: 1, alreadyReturnedInThisTurn: true })]));
     const history = await (await client.fetch(`/api/books/${bookId}/chat`)).json() as any;
     expect(history.messages[0]).toMatchObject({ content: "", interrupted: true });
     expect(history.messages.at(-1).content).toBe(answer);
@@ -804,30 +803,133 @@ describe("Pi reader harness", () => {
     expect(turn8Msgs.slice(0, turn7Msgs.length)).toEqual(turn7Msgs);
   });
 
-  it("defaults search_book topK to 3 on /api/ask while honoring explicit model topK overrides and concise answer guidance", async () => {
+  it("caps /api/ask search_book at default 2 (max 3), deduplicates overlaps, enforces a 4-passage turn budget without extra embeddings, and paginates read_book_passage by 2", async () => {
     const { te, client, bookId } = await setup();
-    te.vectorize.queries.length = 0;
+    // Seed 6 additional searchable chunks in chapter 1 (so total chapter 1 has 7+ chunks)
+    const extraTexts = [
+      "nader shah shia sunni mugan treaty 1736 policy",
+      "nader shah jafari fifth school reform negotiation",
+      "ottoman baghdad battle siege campaign tactics",
+      "safavid dynasty decline religious leaders ulama",
+      "afghan campaign herat kandahar conquest victory",
+      "karbala imam husayn succession historical split",
+    ];
+    for (let i = 0; i < extraTexts.length; i++) {
+      const id = `${bookId}:extra-${i}`;
+      const text = `${extraTexts[i]} `.repeat(12).trim();
+      await env.DB.prepare(
+        "INSERT INTO chunks (id, book_id, ordinal, chapter_index, chapter_title, chapter_href, char_start, char_end, text) VALUES (?, ?, ?, 1, 'Chapter Two', 'OEBPS/text/ch2.xhtml', ?, ?, ?)",
+      ).bind(id, bookId, 100 + i, 5000 + i * 1000, 5000 + i * 1000 + text.length, text).run();
+      await te.vectorize.upsert([{ id, namespace: bookId, values: (await te.env.AI.run("@cf/baai/bge-m3" as any, { text: [text] }) as any).data[0] }]);
+    }
 
+    te.vectorize.queries.length = 0;
     const requests: any[] = [];
     restore = mockFetch({
       "https://llm.test/chat/completions": async (req) => {
         const body = await req.json() as any;
         requests.push(body);
-        if (requests.length === 1) return toolStream("search_book", { query: "volcanoes" }, "topk-default");
-        if (requests.length === 2) return toolStream("search_book", { query: "whales", topK: 7 }, "topk-explicit");
-        return sseStream(["精炼回答核心结论 [1][2]。"]);
+        const step = requests.length;
+        // Call 1: emit 2 parallel search_book calls (first omits topK -> default 2; second greedily asks for topK=8 -> clamped to remaining 2!)
+        if (step === 1) {
+          return new Response(
+            [
+              { choices: [{ delta: { tool_calls: [
+                { index: 0, id: "b-s1", type: "function", function: { name: "search_book", arguments: JSON.stringify({ query: "nader shah mugan jafari" }) } },
+                { index: 1, id: "b-s2", type: "function", function: { name: "search_book", arguments: JSON.stringify({ query: "safavid ottoman baghdad siege", topK: 8 }) } },
+              ] }, finish_reason: "tool_calls" }] },
+              { choices: [], usage: { prompt_tokens: 100, completion_tokens: 40, total_tokens: 140 } },
+            ].map((e) => `data: ${JSON.stringify(e)}\n\n`).join("") + "data: [DONE]\n\n",
+            { headers: { "content-type": "text/event-stream" } },
+          );
+        }
+        // Call 2: try a 3rd search_book AND a read_book_passage -> both must honor the 4-passage turn budget cleanly!
+        if (step === 2) {
+          return new Response(
+            [
+              { choices: [{ delta: { tool_calls: [
+                { index: 0, id: "b-s3", type: "function", function: { name: "search_book", arguments: JSON.stringify({ query: "karbala imam husayn", topK: 8 }) } },
+                { index: 1, id: "b-r1", type: "function", function: { name: "read_book_passage", arguments: JSON.stringify({ chapter: 1, start: 0 }) } },
+              ] }, finish_reason: "tool_calls" }] },
+              { choices: [], usage: { prompt_tokens: 200, completion_tokens: 40, total_tokens: 240 } },
+            ].map((e) => `data: ${JSON.stringify(e)}\n\n`).join("") + "data: [DONE]\n\n",
+            { headers: { "content-type": "text/event-stream" } },
+          );
+        }
+        return sseStream(["已基于前四段原文精炼作答 [1][2][3][4]。"]);
       },
     }).restore;
 
     const res = await client.fetch("/api/ask", {
       method: "POST",
-      json: { bookId, question: "概括火山与鲸鱼章节要点", operationId: "topk-verify-1" },
+      json: { bookId, question: "全面分析纳迪尔沙政策", operationId: "budget-cap-1" },
     });
     expect(parseSse(await res.text()).at(-1)?.event).toBe("done");
 
-    expect(te.vectorize.queries.map((q) => q.topK)).toEqual([3, 7]);
+    // Vectorize called only TWICE with exact non-padded topK [2, 2] (3rd search short-circuited BEFORE embedding/Vectorize!)
+    expect(te.vectorize.queries.map((q) => q.topK)).toEqual([2, 2]);
+    const embedCount = await env.DB.prepare("SELECT COUNT(*) AS n FROM ai_usage WHERE operation_id = 'budget-cap-1' AND feature = 'retrieval_embedding'")
+      .first<{ n: number }>();
+    expect(embedCount?.n).toBe(2);
+
+    const step2Tools = requests[1].messages.filter((m: any) => m.role === "tool").map((m: any) => JSON.parse(m.content));
+    const freshReturned = step2Tools.flatMap((t: any) => t.passages.filter((p: any) => typeof p.text === "string"));
+    expect(freshReturned).toHaveLength(4);
+    expect(new Set(freshReturned.map((p: any) => `${p.chapter}:${p.start}`)).size).toBe(4);
+
+    const step3Tools = requests[2].messages.filter((m: any) => m.role === "tool").slice(-2).map((m: any) => JSON.parse(m.content));
+    expect(step3Tools[0]).toMatchObject({ budgetExhausted: true, passages: [] });
+    expect(step3Tools[1]).toMatchObject({ budgetExhausted: true, passages: [], nextStart: null });
+
+    // Prefix cache byte-identity intact & concise guidance present
     expect(requests[0].messages[0].content).toContain("Default to concise, high-density answers");
     expect(requests[1].messages[0].content).toBe(requests[0].messages[0].content);
     expect(requests[2].messages[0].content).toBe(requests[0].messages[0].content);
+
+    // Also verify a fresh turn paginates read_book_passage by 2 chunks (not 4) with accurate nextStart
+    requests.length = 0;
+    restore();
+    restore = mockFetch({
+      "https://llm.test/chat/completions": async (req) => {
+        const body = await req.json() as any;
+        requests.push(body);
+        if (requests.length === 1) return toolStream("read_book_passage", { chapter: 1, start: 5000 }, "pg-1");
+        if (requests.length === 2) {
+          const prevTool = JSON.parse(body.messages.findLast((m: any) => m.role === "tool").content);
+          return toolStream("read_book_passage", { chapter: 1, start: prevTool.nextStart }, "pg-2");
+        }
+        return sseStream(["分页精读完成。"]);
+      },
+    }).restore;
+    expect(parseSse(await (await client.fetch("/api/ask", {
+      method: "POST",
+      json: { bookId, question: "逐段阅读第一章", operationId: "budget-page-1" },
+    })).text()).at(-1)?.event).toBe("done");
+    const pg1 = JSON.parse(requests[1].messages.findLast((m: any) => m.role === "tool").content);
+    const pg2 = JSON.parse(requests[2].messages.findLast((m: any) => m.role === "tool").content);
+    expect(pg1.passages).toHaveLength(2);
+    expect(pg1.nextStart).toBe(pg1.passages[1].end);
+    expect(pg2.passages).toHaveLength(2);
+    expect(pg2.passages[0].start).toBeGreaterThanOrEqual(pg1.nextStart);
+    expect(pg2.budgetExhausted).toBeUndefined();
+    expect(pg2.nextStart).toBeNull();
+
+    // Verify per-call explicit topK=7 on a fresh single-call turn is clamped to 3 (not 7)
+    te.vectorize.queries.length = 0;
+    requests.length = 0;
+    restore();
+    restore = mockFetch({
+      "https://llm.test/chat/completions": async (req) => {
+        const body = await req.json() as any;
+        requests.push(body);
+        if (requests.length === 1) return toolStream("search_book", { query: "persia", topK: 7 }, "clamp-7");
+        return sseStream(["单次检索已封顶为 3。"]);
+      },
+    }).restore;
+    expect(parseSse(await (await client.fetch("/api/ask", {
+      method: "POST",
+      json: { bookId, question: "单次大 topK 钳制测试", operationId: "budget-clamp-7" },
+    })).text()).at(-1)?.event).toBe("done");
+    expect(te.vectorize.queries.map((q) => q.topK)).toEqual([3]);
   });
 });
