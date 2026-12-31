@@ -803,4 +803,31 @@ describe("Pi reader harness", () => {
     const turn8Msgs = requests.at(-1)!.messages as any[];
     expect(turn8Msgs.slice(0, turn7Msgs.length)).toEqual(turn7Msgs);
   });
+
+  it("defaults search_book topK to 3 on /api/ask while honoring explicit model topK overrides and concise answer guidance", async () => {
+    const { te, client, bookId } = await setup();
+    te.vectorize.queries.length = 0;
+
+    const requests: any[] = [];
+    restore = mockFetch({
+      "https://llm.test/chat/completions": async (req) => {
+        const body = await req.json() as any;
+        requests.push(body);
+        if (requests.length === 1) return toolStream("search_book", { query: "volcanoes" }, "topk-default");
+        if (requests.length === 2) return toolStream("search_book", { query: "whales", topK: 7 }, "topk-explicit");
+        return sseStream(["精炼回答核心结论 [1][2]。"]);
+      },
+    }).restore;
+
+    const res = await client.fetch("/api/ask", {
+      method: "POST",
+      json: { bookId, question: "概括火山与鲸鱼章节要点", operationId: "topk-verify-1" },
+    });
+    expect(parseSse(await res.text()).at(-1)?.event).toBe("done");
+
+    expect(te.vectorize.queries.map((q) => q.topK)).toEqual([3, 7]);
+    expect(requests[0].messages[0].content).toContain("Default to concise, high-density answers");
+    expect(requests[1].messages[0].content).toBe(requests[0].messages[0].content);
+    expect(requests[2].messages[0].content).toBe(requests[0].messages[0].content);
+  });
 });

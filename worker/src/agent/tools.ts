@@ -221,7 +221,7 @@ export function readingTools(host: ReaderToolsHost): Extension {
     }),
     defineTool({
       name: "search_book",
-      description: "Semantic search within one book (current book or optional bookId; optional topK 1..8). Cite returned [n] sources.",
+      description: "Semantic search within one book (current book or optional bookId; default topK 3, pass 5..8 only for broad sweeps). Cite returned [n] sources.",
       parameters: Type.Object({
         query: Type.String({ minLength: 1, maxLength: 2000 }),
         bookId: Type.Optional(Type.String({ minLength: 1, maxLength: 100 })),
