@@ -315,6 +315,20 @@ export function MarkPopover({ onTextMap, onCanvasCommand, onTranslate }: { onTex
           <button
             type="button"
             className="ib"
+            data-copy-mark
+            title={t("Copy")}
+            aria-label={t("Copy")}
+            onClick={() => {
+              void copyTextToClipboard(a.quote).then((copied) => {
+                say(t(copied ? "Copied" : '复制失败，请重试'))
+              })
+            }}
+          >
+            <Icon.copy size={16} />
+          </button>
+          <button
+            type="button"
+            className="ib"
             data-copy-anchor
             title={t('复制跨书锚点')}
             aria-label={t('复制跨书锚点')}
