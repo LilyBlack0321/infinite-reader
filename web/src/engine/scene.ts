@@ -413,6 +413,12 @@ export class ReaderScene {
 
     const unsubscribe = this.pageBackground.subscribe(() => {
       this.pageBackground.sync()
+      const { value } = this.pageBackground.snapshot()
+      if (value.mode === 'preset' && value.preset && value.preset !== this.pageColor) {
+        this.pageColor = value.preset
+        savePrefs({ pageColor: this.pageColor })
+      }
+      if (this.tex instanceof PageTextures) this.tex.setTextMask(!!value.ink)
       this.updatePageTint()
       this.book?.syncPageTint()
       this.needsRender = true
@@ -685,6 +691,7 @@ export class ReaderScene {
       : new PageTextures(b.pag, b.title, b.author, b.images, 16, b.getImage,
         this.tex instanceof PageTextures ? this.tex : undefined)
     textures.setAnisotropy(Math.min(8, this.renderer.capabilities.getMaxAnisotropy()))
+    if (textures instanceof PageTextures) textures.setTextMask(!!this.pageBackground.snapshot().value.ink)
     const activeAnnotations = b.pag.fixedLayout && b.chapters
       ? projectAnnotationsForOriginal(this.rawAnnotations, b.pag, b.chapters)
       : this.rawAnnotations
@@ -2185,7 +2192,7 @@ export class ReaderScene {
 
   setPageColor(id: PageColorId) {
     this.pageColor = pageColorOf(id).id
-    this.pageBackground.set({ mode: 'preset' })
+    this.pageBackground.set({ mode: 'preset', preset: this.pageColor })
     savePrefs({ pageColor: this.pageColor })
   }
 

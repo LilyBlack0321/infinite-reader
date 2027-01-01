@@ -1,14 +1,16 @@
 import * as THREE from 'three'
 import { ArtworkLibrary } from '../book/artworkLibrary'
-import { pageStyle, pageWindow } from '../book/pageStyle'
+import { INK } from '../book/pageRender'
+import { pageStyle, paperFrame } from '../book/pageStyle'
 
 export function backgroundUniforms() {
   return {
     uPaperImage: { value: null as THREE.Texture | null },
     uPaperUV: { value: new THREE.Vector4(1, 1, 0, 0) },
+    uPaperShift: { value: 0 },
     uPaperOpacity: { value: 0 },
     uPaperGrain: { value: 1 },
-    uPaperInk: { value: new THREE.Color(-1, -1, -1) },
+    uPaperInk: { value: new THREE.Color(INK) },
   }
 }
 
@@ -16,10 +18,18 @@ export function backgroundUniforms() {
 export class PageBackground extends ArtworkLibrary<ReturnType<typeof pageStyle>> {
   readonly uniforms = backgroundUniforms()
   private aspect = 1
+  private singlePage = false
   constructor() { super('paper', pageStyle) }
 
-  sync(aspect = this.aspect) {
+  get frame() {
+    const { value, picture } = this.snapshot()
+    const image = picture?.image
+    return paperFrame(this.aspect, image ? image.naturalWidth / image.naturalHeight : 1, value, this.singlePage)
+  }
+
+  sync(aspect = this.aspect, singlePage = this.singlePage) {
     this.aspect = aspect
+    this.singlePage = singlePage
     const { value, picture } = this.snapshot()
     const custom = value.mode !== 'preset'
     const image = value.mode === 'image' && picture?.image
@@ -37,12 +47,16 @@ export class PageBackground extends ArtworkLibrary<ReturnType<typeof pageStyle>>
         map.value.wrapS = map.value.wrapT = wrap
         map.value.needsUpdate = true
       }
-      u.uPaperUV.value.set(...pageWindow(aspect, image.naturalWidth / image.naturalHeight, value))
+      const frame = this.frame
+      u.uPaperUV.value.set(frame.leafWidth, frame.height, frame.x, frame.y)
+      u.uPaperShift.value = frame.shift
+    } else {
+      u.uPaperShift.value = 0
     }
     u.uPaperOpacity.value = image ? value.opacity / 100 : 0
     u.uPaperGrain.value = custom ? value.grain / 100 : 1
-    if (custom && value.ink) u.uPaperInk.value.set(value.ink)
-    else u.uPaperInk.value.setRGB(-1, -1, -1)
+    // While the stock pages repaint, any remaining masked face still needs visible ink.
+    u.uPaperInk.value.set(value.ink ?? INK)
   }
 
   dispose() {

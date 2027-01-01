@@ -17,6 +17,8 @@ import { measure, type LayoutConfig, type Line, type Page, type Word } from './l
 import { placeLineFontSize, type PlaceHighlight } from './placeHighlights.ts'
 
 export interface RenderOptions {
+  /** Encode glyph coverage in the page alpha channel for adjustable reader text. */
+  maskText?: boolean
   cfg: LayoutConfig
   scale: number
   bookTitle: string
@@ -131,6 +133,14 @@ export function rangeRects(page: Page, start: number, end: number): MarkRect[] {
   return out
 }
 
+// Half-strength destination-out retains the underlying paper RGB even at full glyph
+// coverage. The shader can then blend light or dark text without tinting illustrations.
+function textMask(c: Ctx, enabled: boolean) {
+  c.globalCompositeOperation = enabled ? 'destination-out' : 'source-over'
+  c.globalAlpha = enabled ? 0.5 : 1
+  return enabled
+}
+
 function drawFrontMatter(c: Ctx, page: Page, o: RenderOptions) {
   const { cfg } = o
   const cx = cfg.pageW / 2 + (cfg.singlePage ? 0 : page.index % 2 === 0 ? 10 : -10)
@@ -152,10 +162,12 @@ function drawFrontMatter(c: Ctx, page: Page, o: RenderOptions) {
     }
     if (cur) lines.push(cur)
     let y = cfg.pageH * 0.32
+    if (o.maskText) textMask(c, true)
     for (const l of lines) {
       c.fillText(l, cx, y)
       y += 58
     }
+    if (o.maskText) textMask(c, false)
     y += 18
     c.strokeStyle = 'rgba(36,28,21,0.55)'
     c.lineWidth = 1
@@ -169,11 +181,13 @@ function drawFrontMatter(c: Ctx, page: Page, o: RenderOptions) {
     c.fill()
     y += 54
     c.font = `italic 440 24px ${cfg.family}`
+    if (o.maskText) textMask(c, true)
     c.fillText(o.author, cx, y)
   } else {
     c.textAlign = 'center'
     c.fillStyle = 'rgba(36,28,21,0.45)'
     c.font = `italic 440 15px ${cfg.family}`
+    if (o.maskText) textMask(c, true)
     if (page.index === 1) c.fillText(t("Read on the desk"), cx, cfg.pageH - 70)
   }
 }
@@ -566,14 +580,21 @@ export function renderPage(page: Page, o: RenderOptions): PageCanvas {
   // ink
   c.save()
   c.translate(origin.x, origin.y)
+  let masking = !!o.maskText
+  if (masking) textMask(c, true)
   for (const line of page.lines) {
     const lineInk = line.tone === 'attribution' ? '#514637' : line.tone === 'literary' ? '#342a20' : INK
     if (page.plainText && 'letterSpacing' in c) {
+      if (o.maskText && !masking) masking = textMask(c, true)
       c.fillStyle = lineInk
       paintPlainLine(c, line)
       continue
     }
     for (const w of line.words) {
+      if (o.maskText) {
+        const useMask = !w.footnote && !w.inlineImage && !w.inlineQuote?.color
+        if (useMask !== masking) masking = textMask(c, useMask)
+      }
       c.font = w.font
       c.fillStyle = w.inlineQuote ? (w.inlineQuote.color ?? INLINE_QUOTE_INK) : lineInk
       const y = line.y + line.baseline - (w.sup ? w.size * 0.55 : 0)
@@ -603,8 +624,9 @@ export function renderPage(page: Page, o: RenderOptions): PageCanvas {
       } else c.fillText(w.text, w.x, y)
     }
   }
-    // The reader's clause marks sit on top of the ink: a pen added to the setting, not part of it.
-    paintJudou(c, page, o.marks, cfg)
+  if (masking) textMask(c, false)
+  // The reader's clause marks sit on top of the ink: a pen added to the setting, not part of it.
+  paintJudou(c, page, o.marks, cfg)
   // Reader notes live in the paper's text flow, with a quote rule instead of a separate card.
   for (const note of page.notes ?? []) {
     c.save()
@@ -691,6 +713,7 @@ export function renderPage(page: Page, o: RenderOptions): PageCanvas {
   c.restore()
 
   // running head & folio
+  if (o.maskText) textMask(c, true)
   c.textAlign = 'center'
   c.fillStyle = 'rgba(36,28,21,0.52)'
   if (!page.chapterStart || cfg.singlePage) {

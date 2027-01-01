@@ -181,7 +181,7 @@ export class BookModel {
     })
     this.pageTint = opts.pageTint ?? new THREE.Color()
     this.background = opts.background
-    this.background?.sync(this.W / this.H)
+    this.background?.sync(this.W / this.H, this.singlePage)
     this.innerMat = new THREE.MeshStandardMaterial({
       map: opts.cover.inner,
       color: endpaperSurface(opts.endpaper ?? DEFAULT_ENDPAPER).swatch,
