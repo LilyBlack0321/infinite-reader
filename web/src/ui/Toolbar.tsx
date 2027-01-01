@@ -1,6 +1,6 @@
 import { t } from '../i18n'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { BOOKMARK_DESIGNS } from '../book/bookmark'
+import { BookmarkName } from './BookmarkOptions'
 import { TILT_MAX, TILT_MIN, TILT_PRESETS } from '../settings'
 import { useReader } from '../store/useReader'
 import { FullscreenControl } from './FullscreenControl'
@@ -147,7 +147,6 @@ function BookmarkControl({ openMenu, onOpenChange }: { openMenu: boolean; onOpen
   }, [openMenu, onOpenChange])
 
   const onCurrent = Boolean(bookmark && scene?.isBookmarkOnCurrentSpread(bookmark))
-  const design = bookmark ? BOOKMARK_DESIGNS[bookmark.designId] : null
 
   return (
     <div className="bookmark-wrap" ref={ref}>
@@ -156,7 +155,7 @@ function BookmarkControl({ openMenu, onOpenChange }: { openMenu: boolean; onOpen
         className={'ib' + (bookmark ? ' bookmark-active' : '') + (openMenu ? ' on' : '')}
         aria-label={bookmark ? t('书签') : t('夹入书签')}
         aria-expanded={bookmark ? openMenu : undefined}
-        title={bookmark ? t('书签（按 B 快捷操作）') : t('夹入黄腰太阳鸟书签（B）')}
+        title={bookmark ? t('书签（按 B 快捷操作）') : t('Insert bookmark (B)')}
         onClick={() => {
           if (!bookmark) placeBookmarkHere()
           else onOpenChange(!openMenu)
@@ -164,11 +163,10 @@ function BookmarkControl({ openMenu, onOpenChange }: { openMenu: boolean; onOpen
       >
         <Icon.bookmark filled={Boolean(bookmark)} />
       </button>
-      {openMenu && bookmark && design && (
+      {openMenu && bookmark && scene && (
         <div className="tilt-pop bookmark-pop" data-ui role="dialog" aria-label={t('书签')} onMouseDown={(e) => e.stopPropagation()}>
           <div className="bookmark-pop-head">
-            <strong>{t(design.zhName)}</strong>
-            <span>{design.latinName}</span>
+            <BookmarkName scene={scene} />
           </div>
           <div className="bookmark-pop-actions">
             {!onCurrent && (

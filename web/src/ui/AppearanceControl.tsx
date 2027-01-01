@@ -4,6 +4,7 @@ import { DESK_SURFACES, ENDPAPER_SURFACES } from '../settings'
 import { useReader } from '../store/useReader'
 import { PageColorOptions } from './PageColorOptions'
 import { FontOptions } from './FontOptions'
+import { BookmarkOptions } from './BookmarkOptions'
 import { TypesettingOptions, WheelOptions } from './ReadingOptions'
 import { ScreenAwakeOptions } from './ScreenAwakeOptions'
 import { SurfaceOptions } from './SurfaceOptions'
@@ -42,6 +43,7 @@ export function AppearanceControl({ open, onOpenChange }: { open: boolean; onOpe
       <SurfaceOptions label={t('Desk')} value={desk} items={DESK_SURFACES} onChange={setDesk} />
       <SurfaceOptions label={t('Endpaper')} value={endpaper} items={ENDPAPER_SURFACES} onChange={setEndpaper} />
       <PageColorOptions />
+      {scene && <BookmarkOptions scene={scene} />}
       <FontOptions />
       <ScreenAwakeOptions />
     </div>}

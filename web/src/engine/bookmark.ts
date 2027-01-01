@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 import crimsonSunbirdUrl from '../assets/bookmarks/crimson-sunbird.webp'
-import { BOOKMARK_DESIGNS, DEFAULT_BOOKMARK_DESIGN, type BookmarkDesignId } from '../book/bookmark'
+import { DEFAULT_BOOKMARK_DESIGN, type BookmarkDesignId } from '../book/bookmark'
+import { bookmarkStyle, cardPolygon, cardRadius, styledDesign, type BookmarkStyle } from '../book/bookmarkStyle'
+import { drawBookmarkArt } from './bookmarkArt'
 
 const DESIGN_URLS: Record<BookmarkDesignId, string> = {
   'crimson-sunbird': crimsonSunbirdUrl,
@@ -76,7 +78,7 @@ function shortestAngleDelta(from: number, to: number): number {
   return d
 }
 
-function createBookmarkTextures(designId: BookmarkDesignId, onReady?: () => void): { frontTex: THREE.CanvasTexture; backTex: THREE.CanvasTexture } {
+function createBookmarkTextures(designId: BookmarkDesignId, style: BookmarkStyle, custom: HTMLImageElement | undefined, onReady?: () => void) {
   const fc = document.createElement('canvas')
   fc.width = TEX_W
   fc.height = TEX_H
@@ -97,13 +99,14 @@ function createBookmarkTextures(designId: BookmarkDesignId, onReady?: () => void
   backTex.colorSpace = THREE.SRGBColorSpace
   backTex.anisotropy = 8
 
-  const img = new Image()
-  img.decoding = 'async'
-  img.onload = () => {
+  const img = custom ?? new Image()
+  const paint = () => {
     // Front: crisp full-bleed artwork with subtle inset museum border.
     fg.clearRect(0, 0, TEX_W, TEX_H)
-    fg.drawImage(img, 0, 0, TEX_W, TEX_H)
-    drawRectCardBorder(fg, TEX_W, TEX_H)
+    if (!custom && stockArt(style)) {
+      fg.drawImage(img, 0, 0, TEX_W, TEX_H)
+      drawRectCardBorder(fg, TEX_W, TEX_H)
+    } else drawBookmarkArt(fc, img, style)
     frontTex.needsUpdate = true
 
     // Back: true double-sided mirror-symmetric full-bleed artwork registered back-to-back with the front,
@@ -112,32 +115,54 @@ function createBookmarkTextures(designId: BookmarkDesignId, onReady?: () => void
     bg.save()
     bg.translate(TEX_W, 0)
     bg.scale(-1, 1)
-    bg.drawImage(img, 0, 0, TEX_W, TEX_H)
+    bg.drawImage(fc, 0, 0)
     bg.restore()
-    drawRectCardBorder(bg, TEX_W, TEX_H)
     backTex.needsUpdate = true
 
     onReady?.()
   }
-  img.src = DESIGN_URLS[designId]
+  if (custom) paint()
+  else {
+    img.decoding = 'async'
+    img.onload = paint
+    img.src = DESIGN_URLS[designId]
+  }
   return { frontTex, backTex }
 }
 
-function buildRoundedCardGeometry(width: number, height: number, thickness: number): THREE.BufferGeometry {
+function stockArt(s: BookmarkStyle) {
+  return s.shape === 'rounded' && s.radius === 4 && s.border && !s.fit && s.width === 100 && s.height === 100
+}
+
+function buildCardGeometry(style: BookmarkStyle): THREE.BufferGeometry {
+  const { width, height, thickness } = styledDesign(style)
   const bevel = 0.004
   const hw = width * 0.5 - bevel
   const hh = height * 0.5 - bevel
-  const r = Math.min(CORNER_RADIUS, hw * 0.25, hh * 0.25)
+  const r = Math.min(cardRadius(style), hw - 0.001, hh - 0.001)
   const shape = new THREE.Shape()
-  shape.moveTo(-hw + r, -hh)
-  shape.lineTo(hw - r, -hh)
-  shape.quadraticCurveTo(hw, -hh, hw, -hh + r)
-  shape.lineTo(hw, hh - r)
-  shape.quadraticCurveTo(hw, hh, hw - r, hh)
-  shape.lineTo(-hw + r, hh)
-  shape.quadraticCurveTo(-hw, hh, -hw, hh - r)
-  shape.lineTo(-hw, -hh + r)
-  shape.quadraticCurveTo(-hw, -hh, -hw + r, -hh)
+  const polygon = cardPolygon(style.shape)
+  if (polygon) {
+    polygon.forEach(([x, y], i) => {
+      const px = (2 * x - 1) * hw
+      const py = (1 - 2 * y) * hh
+      if (i) shape.lineTo(px, py)
+      else shape.moveTo(px, py)
+    })
+    shape.closePath()
+  } else if (style.shape === 'oval') {
+    shape.absellipse(0, 0, hw, hh, 0, Math.PI * 2, false, 0)
+  } else {
+    shape.moveTo(-hw + r, -hh)
+    shape.lineTo(hw - r, -hh)
+    if (r) shape.quadraticCurveTo(hw, -hh, hw, -hh + r)
+    shape.lineTo(hw, hh - r)
+    if (r) shape.quadraticCurveTo(hw, hh, hw - r, hh)
+    shape.lineTo(-hw + r, hh)
+    if (r) shape.quadraticCurveTo(-hw, hh, -hw, hh - r)
+    shape.lineTo(-hw, -hh + r)
+    if (r) shape.quadraticCurveTo(-hw, -hh, -hw + r, -hh)
+  }
 
   const coreDepth = Math.max(0.006, thickness - bevel * 2)
   const geo = new THREE.ExtrudeGeometry(shape, {
@@ -214,8 +239,7 @@ export interface BookmarkObjectPose {
 }
 
 /**
- * Physical 3D rectangular cotton-paper bird bookmark with slightly rounded beveled corners,
- * full-bleed two-sided museum botanical artwork, hover slide, drag lift, and contact shadow.
+ * Physical card with two-sided artwork, hover slide, drag lift, and contact shadow.
  */
 export class BookmarkObject {
   readonly group = new THREE.Group()
@@ -233,6 +257,8 @@ export class BookmarkObject {
   private fadeYUniform = { value: -100 }
   private fadeAlphaUniform = { value: 1 }
   private curFadeAlpha = 1
+  style: BookmarkStyle
+  readonly image?: HTMLImageElement
 
   pose: BookmarkObjectPose = { x: 0, y: 0, z: 0.05, rotZ: 0, rotY: 0, tucked: true }
   target: BookmarkObjectPose = { x: 0, y: 0, z: 0.05, rotZ: 0, rotY: 0, tucked: true }
@@ -243,11 +269,14 @@ export class BookmarkObject {
   hoverTarget = 0
   private initialized = false
 
-  constructor(designId: BookmarkDesignId = DEFAULT_BOOKMARK_DESIGN, onTextureReady?: () => void) {
+  constructor(designId: BookmarkDesignId = DEFAULT_BOOKMARK_DESIGN, onTextureReady?: () => void,
+    style = bookmarkStyle(), image?: HTMLImageElement) {
     this.designId = designId
-    const design = BOOKMARK_DESIGNS[designId]
-    this.geo = buildRoundedCardGeometry(design.width, design.height, design.thickness)
-    const { frontTex, backTex } = createBookmarkTextures(designId, onTextureReady)
+    this.style = style
+    this.image = image
+    const design = styledDesign(style)
+    this.geo = buildCardGeometry(style)
+    const { frontTex, backTex } = createBookmarkTextures(designId, style, image, onTextureReady)
     this.frontTex = frontTex
     this.backTex = backTex
     const applyClip = (mat: THREE.MeshStandardMaterial, key: string) => {
@@ -285,15 +314,20 @@ export class BookmarkObject {
       transparent: true,
     }), 'edge')
     this.mesh = new THREE.Mesh(this.geo, [this.frontMat, this.backMat, this.edgeMat])
+    this.frontMat.alphaTest = this.backMat.alphaTest = 0.002
+    this.edgeMat.visible = style.border || (!image && !style.fit)
+    this.setOpacity(style)
     this.mesh.name = 'bird-bookmark'
     this.mesh.renderOrder = 2
     this.mesh.castShadow = true
     this.mesh.receiveShadow = true
     this.mesh.userData.bookmark = true
 
-    const shadowGeo = new THREE.PlaneGeometry(design.width * 1.24, design.height * 1.15)
+    const stock = !image && stockArt(style)
+    const shadowGeo = new THREE.PlaneGeometry(design.width * (stock ? 1.24 : 1), design.height * (stock ? 1.15 : 1))
     this.shadowMat = new THREE.MeshBasicMaterial({
-      map: getShadowTexture(),
+      map: stock ? getShadowTexture() : this.frontTex,
+      color: stock ? 0xffffff : 0x000000,
       transparent: true,
       opacity: 0.34,
       depthWrite: false,
@@ -302,6 +336,22 @@ export class BookmarkObject {
     this.shadow.visible = false
     this.group.add(this.mesh)
     this.group.visible = false
+  }
+
+  private setOpacity(style: BookmarkStyle) {
+    this.style = style
+    for (const material of [this.frontMat, this.backMat, this.edgeMat]) material.opacity = style.opacity / 100
+  }
+
+  // Opacity and fading are uniform changes. Keep both GPU textures and the geometry intact.
+  reuse(style: BookmarkStyle, image?: HTMLImageElement) {
+    if (image !== this.image) return false
+    const prev = this.style
+    if (prev === style) return true
+    if (prev.shape !== style.shape || prev.width !== style.width || prev.height !== style.height ||
+      prev.radius !== style.radius || prev.border !== style.border || prev.fit !== style.fit) return false
+    this.setOpacity(style)
+    return true
   }
 
   get fadeAlpha(): number {
@@ -397,11 +447,11 @@ export class BookmarkObject {
     this.fadeYUniform.value = typeof this.pose.fadeLocalY === 'number' ? this.pose.fadeLocalY : -100
     this.fadeAlphaUniform.value = this.held ? 1 : this.curFadeAlpha
     // Disable depth writes while translucent over text so blending stays smooth; keep solid mode writing depth.
-    const writeDepth = !fadeActive
+    const writeDepth = !fadeActive && this.style.opacity === 100
     this.frontMat.depthWrite = writeDepth
     this.backMat.depthWrite = writeDepth
     this.edgeMat.depthWrite = writeDepth
-    this.mesh.castShadow = !fadeActive
+    this.mesh.castShadow = writeDepth
 
     const showShadow = this.group.visible && !fadeActive && (!this.pose.tucked || this.lift > 0.05)
     this.shadow.visible = showShadow
@@ -414,7 +464,7 @@ export class BookmarkObject {
       )
       this.shadow.rotation.set(0, 0, this.pose.rotZ)
       this.shadow.scale.set(shScale, shScale, 1)
-      this.shadowMat.opacity = Math.max(0.12, 0.34 - this.lift * 0.16)
+      this.shadowMat.opacity = Math.max(0.12, 0.34 - this.lift * 0.16) * this.style.opacity / 100
     }
   }
 

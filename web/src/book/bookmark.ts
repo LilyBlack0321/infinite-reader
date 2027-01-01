@@ -58,6 +58,7 @@ export interface Bookmark {
 }
 
 export interface BookmarkBookGeometry {
+  design?: BookmarkDesign
   W: number
   H: number
   tb: number
@@ -141,11 +142,11 @@ function maxStackSurfaceUnderCard(
 export function isBookmarkOverOpenPages(
   worldX: number,
   worldY: number,
-  geom: Pick<BookmarkBookGeometry, 'W' | 'H' | 'groupX' | 'psi'>,
+  geom: Pick<BookmarkBookGeometry, 'W' | 'H' | 'groupX' | 'psi' | 'design'>,
   designId: BookmarkDesignId = DEFAULT_BOOKMARK_DESIGN,
 ): boolean {
   if (geom.psi < Math.PI * 0.85) return false
-  const d = BOOKMARK_DESIGNS[designId]
+  const d = geom.design ?? BOOKMARK_DESIGNS[designId]
   const bx = worldX - geom.groupX
   return Math.abs(bx) < geom.W + d.width * 0.35 && Math.abs(worldY) < geom.H * 0.5 + d.height * 0.25
 }
@@ -252,8 +253,8 @@ export function bookmarkLeafForPage(
  * Determine a resting desk spot beside the book spread so a single click or pull-out
  * always places the bird card clearly off the printed text.
  */
-export function suggestedBookmarkDeskSpot(side: 1 | -1, bookW: number, bookGroupX = 0, designId: BookmarkDesignId = DEFAULT_BOOKMARK_DESIGN): { x: number; y: number; rot: number } {
-  const d = BOOKMARK_DESIGNS[designId]
+export function suggestedBookmarkDeskSpot(side: 1 | -1, bookW: number, bookGroupX = 0, designId: BookmarkDesignId = DEFAULT_BOOKMARK_DESIGN, design?: BookmarkDesign): { x: number; y: number; rot: number } {
+  const d = design ?? BOOKMARK_DESIGNS[designId]
   return {
     x: bookGroupX + side * (bookW + d.width * 0.98),
     y: 0.15,
@@ -310,7 +311,7 @@ export function bookmarkTuckedWorldPose(
   hoverAmount = 0,
   opts?: { overlay?: boolean },
 ): BookmarkWorldPose {
-  const d = BOOKMARK_DESIGNS[bookmark.designId]
+  const d = geom.design ?? BOOKMARK_DESIGNS[bookmark.designId]
   const maxLeaf = Math.max(0, geom.N - 1)
   const k = clamp(leaf, 0, maxLeaf)
   const onLeft = !geom.singlePage && k < geom.nL
@@ -410,10 +411,10 @@ export function bookmarkTuckedWorldPose(
 export function bookmarkDeskZ(
   worldX: number,
   worldY: number,
-  geom: Pick<BookmarkBookGeometry, 'W' | 'H' | 'tb' | 't' | 'N' | 'nL' | 'groupX' | 'psi' | 'profile'>,
+  geom: Pick<BookmarkBookGeometry, 'W' | 'H' | 'tb' | 't' | 'N' | 'nL' | 'groupX' | 'psi' | 'profile' | 'design'>,
   designId: BookmarkDesignId = DEFAULT_BOOKMARK_DESIGN,
 ): number {
-  const d = BOOKMARK_DESIGNS[designId]
+  const d = geom.design ?? BOOKMARK_DESIGNS[designId]
   const highest = maxStackSurfaceUnderCard(worldX, worldY, d.width, d.height, geom)
   if (highest !== null) return highest + d.thickness * 0.5 + 0.024
   return d.thickness * 0.5 + 0.014
@@ -466,7 +467,7 @@ export function sampleBookmarkReturnPose(
   slot: BookmarkWorldPose,
   bookmark: Pick<Bookmark, 'designId' | 'edge'>,
   elapsedS: number,
-  geom: Pick<BookmarkBookGeometry, 'W' | 'H'> & { groupX?: number; clearZ?: number },
+  geom: Pick<BookmarkBookGeometry, 'W' | 'H' | 'design'> & { groupX?: number; clearZ?: number },
   mode: BookmarkReturnMode = 'seam',
 ): BookmarkReturnSample {
   const startAlpha = clamp(from.fadeAlpha, 0, 1)
@@ -508,7 +509,7 @@ export function sampleBookmarkReturnPose(
     }
   }
 
-  const d = BOOKMARK_DESIGNS[bookmark.designId]
+  const d = geom.design ?? BOOKMARK_DESIGNS[bookmark.designId]
   const halfH = d.height * 0.5
   const peek = bookmark.edge === 'fore' ? d.peekFore : d.peekHead
   const pageTopLocalY = halfH - peek

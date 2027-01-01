@@ -1,0 +1,15 @@
+.bookmark-options-top { display: grid; grid-template-columns: 76px 1fr; align-items: center; gap: 12px; }
+.bookmark-options-top .art-actions { flex-wrap: wrap; gap: 4px; }
+.bookmark-options-top .art-actions button { font-size: 12px; padding: 6px; }
+.bookmark-sample { display: grid; place-items: center; padding: 6px; height: 122px; border-radius: 8px; background: color-mix(in srgb, currentColor 7%, transparent); }
+.bookmark-preview { display: block; width: auto; height: 100%; max-width: 100%; filter: drop-shadow(0 2px 3px #241c122d); }
+.bookmark-sample .bookmark-preview { height: auto; width: auto; max-height: 110px; }
+.art-editor .bookmark-shapes button { flex: 1; display: grid; place-items: center; padding: 8px 4px; }
+.bookmark-shapes i { width: 15px; height: 24px; background: currentColor; }
+.bookmark-shapes i[data-shape="rounded"] { border-radius: 4px; }
+.bookmark-shapes i[data-shape="oval"] { border-radius: 50%; }
+.bookmark-shapes i[data-shape="tail"] { clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 80%, 0 100%); }
+.bookmark-shapes i[data-shape="ribbon"] { clip-path: polygon(0 0, 100% 0, 100% 80%, 50% 100%, 0 80%); }
+.bookmark-check { display: flex; align-items: center; gap: 8px; padding: 5px 0; accent-color: var(--accent); }
+.phone-bookmark-layer .phone-bookmark-peek, .phone-bookmark-layer .phone-bookmark-card { background: transparent; border-radius: 0; box-shadow: none; }
+.phone-bookmark-layer .phone-bookmark-card { width: auto; height: min(34dvh, 280px); aspect-ratio: auto; max-width: 100%; }
