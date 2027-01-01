@@ -32,8 +32,9 @@ import { PhoneGestures } from './phoneGestures'
 import { rangeRects, contentOrigin } from '../book/pageRender'
 import { BOOK, BookModel } from './book'
 import { BookmarkObject } from './bookmark'
+import { ArtworkLibrary } from '../book/artworkLibrary'
+import { bookmarkStyle, styledDesign } from '../book/bookmarkStyle'
 import {
-  BOOKMARK_DESIGNS,
   BOOKMARK_ON_PAGE_ALPHA,
   BOOKMARK_PAGE_GHOST_ALPHA,
   bookmarkDeskZ,
@@ -229,6 +230,8 @@ export class ReaderScene {
   private interactionSuspended = false
   private notes = new Map<string, NoteObject>()
   private bookmark: Bookmark | null = null
+  readonly bookmarkStyles = new ArtworkLibrary('bookmark', bookmarkStyle)
+  get bookmarkDesign() { return styledDesign(this.bookmarkStyles.snapshot().value) }
   private bookmarkObj: BookmarkObject | null = null
   private bookmarkHover = false
   private bookmarkReturn: {
@@ -407,6 +410,11 @@ export class ReaderScene {
     this.canvas.className = 'desk-canvas'
     container.appendChild(this.canvas)
     this.edgeHint.className = 'paper-edge-hint'
+    const offStyle = this.bookmarkStyles.subscribe(() => {
+      this.syncBookmark(true)
+      this.needsRender = true
+    })
+    this.listeners.signal.addEventListener('abort', offStyle, { once: true })
     this.edgeHint.append(this.edgeLabel, this.edgeExcerpt)
     this.edgeHint.hidden = true
     container.appendChild(this.edgeHint)
@@ -717,6 +725,7 @@ export class ReaderScene {
     this.phonePanX = 0
     this.phonePanY = 0
     this.loaded = b
+    this.bookmarkStyles.open(b.id)
     this.tex = textures
     this.tex.onTextureReady = () => {
       this.book?.refreshTextures()
@@ -1376,6 +1385,7 @@ export class ReaderScene {
     const b = this.book
     if (!b) return null
     return {
+      design: this.bookmarkDesign,
       W: b.W,
       H: b.H,
       tb: b.tb,
@@ -1393,7 +1403,9 @@ export class ReaderScene {
 
   private ensureBookmarkObject(): BookmarkObject | null {
     if (this.phone || !this.bookmark) return null
-    if (this.bookmarkObj && this.bookmarkObj.designId !== this.bookmark.designId) {
+    const { value, picture } = this.bookmarkStyles.snapshot()
+    if (this.bookmarkObj && (this.bookmarkObj.designId !== this.bookmark.designId ||
+        !this.bookmarkObj.reuse(value, picture?.image))) {
       this.scene.remove(this.bookmarkObj.group, this.bookmarkObj.shadow)
       this.bookmarkObj.dispose()
       this.bookmarkObj = null
@@ -1401,7 +1413,7 @@ export class ReaderScene {
     if (!this.bookmarkObj) {
       this.bookmarkObj = new BookmarkObject(this.bookmark.designId, () => {
         this.needsRender = true
-      })
+      }, value, picture?.image)
       this.scene.add(this.bookmarkObj.group, this.bookmarkObj.shadow)
     }
     return this.bookmarkObj
@@ -1478,6 +1490,7 @@ export class ReaderScene {
     r.elapsed += dt
     const clearZ = Math.max(b.stackTop(1), b.stackTop(-1), r.from.z)
     const sample = sampleBookmarkReturnPose(r.from, r.slot, r.bookmark, r.elapsed, {
+      design: this.bookmarkDesign,
       W: b.W,
       H: b.H,
       groupX: b.group.position.x,
@@ -1540,11 +1553,12 @@ export class ReaderScene {
       // When manually placed over active pages, keep it softly translucent unless hovered/dragged;
       // on the desk outside the book it stays 100% solid.
       const fadeLocalY = overPages && !this.bookmarkHover ? 100 : -100
-      const fadeAlpha = overPages && !this.bookmarkHover ? BOOKMARK_ON_PAGE_ALPHA : 1
+      const fadeAlpha = overPages && !this.bookmarkHover
+        ? (obj.style.overText == null ? BOOKMARK_ON_PAGE_ALPHA : obj.style.overText / 100) : 1
       obj.setTarget({ x: this.bookmark.x, y: this.bookmark.y, z, rotZ: this.bookmark.rot, rotY: 0, tucked: false, clipLocalY: -100, fadeLocalY, fadeAlpha }, instant)
       return
     }
-    const design = BOOKMARK_DESIGNS[this.bookmark.designId]
+    const design = this.bookmarkDesign
     // Ride directly on the bookmarked leaf as it turns across the spine so the card flips over
     // with the page and smoothly reveals its mirror-symmetric back face.
     const localLeaf = leaf - this.book.before
@@ -1611,7 +1625,7 @@ export class ReaderScene {
     if (onCurrentHead) {
       // Drape the full card over the spine margin: opaque above the page edge, translucent over text,
       // and smoothly restored to solid on hover or drag.
-      const fadeAlpha = this.bookmarkHover ? 1 : BOOKMARK_PAGE_GHOST_ALPHA
+      const fadeAlpha = this.bookmarkHover ? 1 : (obj.style.overText == null ? BOOKMARK_PAGE_GHOST_ALPHA : obj.style.overText / 100)
       obj.setTarget({ x: pose.x, y: pose.y, z: pose.z, rotZ: pose.rotZ, rotY: pose.rotY, tucked: true, clipLocalY: -100, fadeLocalY: pageTopLocalY, fadeAlpha }, instant)
     } else if (restingOnOpenDuringMotion) {
       obj.setTarget({ x: pose.x, y: pose.y, z: pose.z, rotZ: pose.rotZ, rotY: pose.rotY, tucked: true, clipLocalY: -100, fadeLocalY: -100, fadeAlpha: 1 }, instant)
@@ -2921,7 +2935,7 @@ export class ReaderScene {
               const pageIdx = this.bookmarkPageIndex(cur) ?? 0
               const { side } = bookmarkLeafForPage(pageIdx + 2 * this.book!.before, geom.N, { singleSheet: this.isSingleSheet, rtl: this.isRtl, settledTurned: geom.nL })
               const deskSide: 1 | -1 = this.isSingleSheet ? 1 : side
-              const spot = suggestedBookmarkDeskSpot(deskSide, geom.W, geom.groupX, cur.designId)
+              const spot = suggestedBookmarkDeskSpot(deskSide, geom.W, geom.groupX, cur.designId, geom.design)
               const next: Bookmark = { ...cur, placement: 'desk', x: spot.x, y: spot.y, rot: spot.rot, updatedAt: Date.now() }
               this.bookmark = next
               this.syncBookmark(false)
