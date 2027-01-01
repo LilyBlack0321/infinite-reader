@@ -6,6 +6,7 @@ import { LeafSim, curlReach, type SimEnv } from './leafSim'
 import { GRID_V, LeafMesh } from './leafMesh'
 import { SH_COLS, SH_ROWS, SH_SLOTS, shadowRig } from './paperMaterial'
 import { StackBlock } from './stack'
+import type { PageBackground } from './pageBackground'
 import type { CoverSet } from './cover'
 import { DEFAULT_ENDPAPER, endpaperSurface, type EndpaperId } from '../settings'
 import { PHONE_CURL_TRAVEL, phoneTurnCommits } from './phoneCurl'
@@ -56,6 +57,7 @@ export interface BookOptions {
   paperThickness?: number
   chapterWindow?: { first: number; last: number; count: number }
   pageTint?: THREE.Color
+  background?: PageBackground
   leafCount: number
   turned: number
   open: boolean
@@ -117,6 +119,7 @@ export class BookModel {
   private closingRight = false
   private innerMat: THREE.MeshStandardMaterial
   private readonly pageTint: THREE.Color
+  private readonly background?: PageBackground
 
   private st: Uint8Array
   private nL: number
@@ -177,6 +180,8 @@ export class BookModel {
       metalness: 0,
     })
     this.pageTint = opts.pageTint ?? new THREE.Color()
+    this.background = opts.background
+    this.background?.sync(this.W / this.H, this.singlePage)
     this.innerMat = new THREE.MeshStandardMaterial({
       map: opts.cover.inner,
       color: endpaperSurface(opts.endpaper ?? DEFAULT_ENDPAPER).swatch,
@@ -327,6 +332,7 @@ export class BookModel {
     lm.mesh.visible = true
     lm.key = k
     lm.uniforms.uPageTint.value = this.pageTint
+    if (this.background) Object.assign(lm.uniforms, this.background.uniforms)
     lm.uniforms.uLightDirV.value.copy(this.lightDirV)
     if (this.singlePage) { lm.uniforms.uShowThrough.value = 0; lm.uniforms.uPhone.value = 1 }
     else if (this.customShowThrough !== undefined) lm.uniforms.uShowThrough.value = this.customShowThrough

@@ -1,6 +1,7 @@
 import * as THREE from 'three'
+import { backgroundUniforms } from './pageBackground'
 
-export interface PaperUniforms {
+export interface PaperUniforms extends ReturnType<typeof backgroundUniforms> {
   uPageTint: { value: THREE.Color }
   uFront: { value: THREE.Texture | null }
   uBack: { value: THREE.Texture | null }
@@ -57,6 +58,7 @@ export const BLANK_TEXTURE = blank
  */
 export function createPaperMaterial(): { material: THREE.MeshStandardMaterial; uniforms: PaperUniforms } {
   const uniforms: PaperUniforms = {
+    ...backgroundUniforms(),
     uPageTint: { value: new THREE.Color() },
     uFront: { value: BLANK_TEXTURE },
     uBack: { value: BLANK_TEXTURE },
@@ -87,6 +89,12 @@ varying float vCurv;
 varying vec2 vPUv;
 vec3 paperTint = vec3(1.0);
 uniform vec3 uPageTint;
+uniform sampler2D uPaperImage;
+uniform vec4 uPaperUV;
+uniform float uPaperShift;
+uniform float uPaperOpacity;
+uniform float uPaperGrain;
+uniform vec3 uPaperInk;
 uniform sampler2D uFront;
 uniform sampler2D uBack;
 uniform vec3 uLightDirV;
@@ -174,12 +182,22 @@ float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
         '#include <map_fragment>',
         `
 vec2 uvF = vec2(vPUv.x, vPUv.y);
-vec3 ownInk = gl_FrontFacing ? texture2D(uFront, uvF).rgb : texture2D(uBack, vec2(1.0 - uvF.x, uvF.y)).rgb;
+vec4 face = gl_FrontFacing ? texture2D(uFront, uvF) : texture2D(uBack, vec2(1.0 - uvF.x, uvF.y));
+vec3 ownInk = face.rgb;
+// Only reflowable glyphs use half-strength destination-out. Stock pages, artwork,
+// rules, annotations and fixed-layout PDF pages are opaque and have zero coverage.
+float glyph = clamp(2.0 * (1.0 - face.a), 0.0, 1.0);
 // The phone verso is the reverse of the same sheet, with faint mirrored front ink.
-if (uPhone > 0.5 && !gl_FrontFacing) ownInk = mix(vec3(1.0), texture2D(uFront, uvF).rgb, 0.32);
-vec3 otherInk = gl_FrontFacing ? texture2D(uBack, vec2(1.0 - uvF.x, uvF.y), 2.2).rgb : texture2D(uFront, uvF, 2.2).rgb;
+if (uPhone > 0.5 && !gl_FrontFacing) {
+  vec4 frontPrint = texture2D(uFront, uvF);
+  ownInk = mix(vec3(1.0), frontPrint.rgb, 0.32);
+  glyph = 0.32 * clamp(2.0 * (1.0 - frontPrint.a), 0.0, 1.0);
+}
+vec4 verso = gl_FrontFacing ? texture2D(uBack, vec2(1.0 - uvF.x, uvF.y), 2.2) : texture2D(uFront, uvF, 2.2);
+vec3 otherInk = mix(verso.rgb, uPaperInk, clamp(2.0 * (1.0 - verso.a), 0.0, 1.0));
 vec2 fp = (gl_FrontFacing ? uvF : vec2(1.0 - uvF.x, uvF.y)) * vec2(640.0, 920.0);
 float fiber = vn(fp * 0.55) * 0.5 + vn(fp * 2.1 + 7.0) * 0.3 + vn(vec2(fp.x*0.08, fp.y*1.6)) * 0.2;
+fiber = mix(0.7, fiber, uPaperGrain);
 vec3 paper = vec3(0.955, 0.925, 0.845) * (0.965 + 0.05 * fiber);
 float edge = min(min(uvF.x, 1.0 - uvF.x), min(uvF.y, 1.0 - uvF.y));
 paper *= mix(0.9, 1.0, smoothstep(0.0, 0.025, edge));
@@ -207,17 +225,33 @@ diffuseColor.rgb = paper * ownInk * mix(vec3(1.0), otherInk, uShowThrough);
   vec3 inkT = mix(vec3(1.0), diffuseColor.rgb / max(vec3(0.001), paperTint), 0.55);
   outgoingLight += paperTint * inkT * warm * (0.82 * extra + glow * backLit * 1.05 + 0.64 * (1.0 - max(x, 0.0)));
   // Only tint the light paper. Preserve dark print, highlights and color illustrations.
-  if (any(notEqual(uPageTint, vec3(1.0)))) {
+  if (any(notEqual(uPageTint, vec3(1.0))) || uPaperOpacity > 0.0) {
     float low = min(ownInk.r, min(ownInk.g, ownInk.b));
     float chroma = max(ownInk.r, max(ownInk.g, ownInk.b)) - low;
     float paperMask = (1.0 - smoothstep(0.055, 0.17, chroma)) * smoothstep(0.04, 0.76, low);
-    outgoingLight *= mix(vec3(1.0), uPageTint, paperMask);
+    vec3 tint = uPageTint;
+    if (uPaperOpacity > 0.0) {
+      vec2 faceUV = gl_FrontFacing ? uvF : vec2(1.0 - uvF.x, uvF.y);
+      // The recto rests on the right. Keep the crop bound to the face as the leaf bends and turns.
+      vec2 imageUV = faceUV * uPaperUV.xy + uPaperUV.zw;
+      if (gl_FrontFacing) imageUV.x += uPaperShift;
+      vec4 picture = texture2D(uPaperImage, imageUV);
+      // Convert sRGB artwork (sampled in linear light) relative to the warm original stock.
+      tint = mix(tint, picture.rgb / vec3(0.8963, 0.7991, 0.6514), uPaperOpacity * picture.a);
+    }
+    outgoingLight *= mix(vec3(1.0), tint, paperMask);
+  }
+  // Blend glyph edges in approximate display space so a stroke keeps the same
+  // apparent weight when switching between light and dark paper.
+  if (glyph > 0.0) {
+    vec3 printed = mix(sqrt(max(outgoingLight, vec3(0.0))), sqrt(uPaperInk * paperTint), glyph);
+    outgoingLight = printed * printed;
   }
   if (uShRecv > 0.5 && uShN > 0.5) outgoingLight *= 1.0 - leafShadow(vWP, inverseTransformDirection(normal, viewMatrix));
 }
 #include <opaque_fragment>`,
       )
   }
-  material.customProgramCacheKey = () => 'paper-leaf-v7'
+  material.customProgramCacheKey = () => 'paper-leaf-v8'
   return { material, uniforms }
 }

@@ -69,11 +69,12 @@ test('inline quote / commentary runs use quoteFont, scaled size, paper ink, and 
   // Verify pale wash is painted once per contiguous inline-quote span (and skipped inside quoteDecoration),
   // while text ink honors the commentary color.
   const washFills: number[] = []
-  const drawnText: { text: string; fillStyle: string }[] = []
+  const drawnText: { text: string; fillStyle: string; operation: string; alpha: number }[] = []
   class PaintCanvas {
     width = 1280
     height = 1840
     getContext() {
+      const saved: { globalCompositeOperation: string; globalAlpha: number }[] = []
       const ctx = {
         scale() {},
         fillRect() {},
@@ -87,14 +88,16 @@ test('inline quote / commentary runs use quoteFont, scaled size, paper ink, and 
         arc() {},
         stroke() {},
         fill() {},
-        save() {},
-        restore() {},
+        save() { saved.push({ globalCompositeOperation: ctx.globalCompositeOperation, globalAlpha: ctx.globalAlpha }) },
+        restore() { Object.assign(ctx, saved.pop()) },
         translate() {},
         roundRect() {},
         drawImage() {},
         measureText(text: string) { return { width: Array.from(text).length * 22 } },
         createLinearGradient() { return { addColorStop() {} } },
-        fillText(text: string) { drawnText.push({ text, fillStyle: ctx.fillStyle }) },
+        fillText(text: string) {
+          drawnText.push({ text, fillStyle: ctx.fillStyle, operation: ctx.globalCompositeOperation, alpha: ctx.globalAlpha })
+        },
         font: '22px serif',
         textBaseline: 'alphabetic',
         textAlign: 'left',
@@ -112,7 +115,16 @@ test('inline quote / commentary runs use quoteFont, scaled size, paper ink, and 
   }
   Object.defineProperty(globalThis, 'OffscreenCanvas', { value: PaintCanvas, configurable: true })
   try {
-    renderPage(page, { cfg, scale: 2, bookTitle: '脂评测试', author: '', marks: [], images: new Map() })
+    const options = { cfg, scale: 2, bookTitle: '脂评测试', author: '', marks: [], images: new Map() }
+    renderPage(page, options)
+    assert.ok(drawnText.every(d => d.operation === 'source-over' && d.alpha === 1))
+    assert.equal(washFills.length, 1)
+    drawnText.length = 0
+    washFills.length = 0
+    renderPage(page, { ...options, maskText: true })
+    assert.equal(drawnText.find(d => d.text === '一')?.operation, 'source-over')
+    assert.equal(drawnText.find(d => d.text === '封')?.operation, 'destination-out')
+    assert.equal(drawnText.find(d => d.text === '封')?.alpha, 0.5)
   } finally {
     Object.defineProperty(globalThis, 'OffscreenCanvas', { value: MeasuringCanvas, configurable: true })
   }

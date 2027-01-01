@@ -15,7 +15,7 @@ import garamondLatinExtItalic from '@fontsource-variable/eb-garamond/files/eb-ga
 export const TEX_SCALE = 2
 const MAX_IMAGE_CACHE = 12
 const SEEK_CANVAS_BYTES = 72 * 1024 * 1024
-type SeekCanvas = { label: string; side: number; canvas: HTMLCanvasElement }
+type SeekCanvas = { label: string; side: number; masked: boolean; canvas: HTMLCanvasElement }
 type EdgeFan = { from: number; start: number }
 
 const LATIN = 'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD'
@@ -96,6 +96,7 @@ export class PageTextures implements PageTextureProvider {
   private disposed = false
   private releaseIndex?: () => void
   private seekCanvases?: Map<Page['lines'], SeekCanvas>
+  private maskText = false
   private limit: number
 
   constructor(
@@ -149,9 +150,7 @@ export class PageTextures implements PageTextureProvider {
     const cancelled = () => this.disposed || this.pag !== pag
     pag.foliosReady = pag.resolveFolios(cancelled).then(() => {
       if (cancelled() || pag.config.singlePage) return
-      const repaint = new Set([...this.cache.keys(), ...this.wanted])
-      for (const job of this.inflight.values()) repaint.add(job.page)
-      for (const page of repaint) this.request(page, this.bound.has(page) ? 0 : 1)
+      this.repaintPages()
     }).catch(() => { /* Keep chapter-relative labels if the count cannot finish. */ })
   }
 
@@ -265,6 +264,24 @@ export class PageTextures implements PageTextureProvider {
 
   setAnisotropy(n: number) {
     this.maxAniso = n
+  }
+
+  // Only crossing the default/custom boundary needs a repaint. Subsequent color
+  // changes share the same raster, pagination, seek cache and in-flight requests.
+  setTextMask(enabled: boolean) {
+    if (this.maskText === enabled) return
+    this.maskText = enabled
+    this.repaintPages()
+  }
+
+  private repaintPages() {
+    const pages = new Set([...this.cache.keys(), ...this.wanted])
+    for (const job of this.inflight.values()) pages.add(job.page)
+    // request() can dispatch immediately. Give the exposed spread the first
+    // two worker slots before scheduling the rest of the cache.
+    if (pages.delete(this.focus)) this.request(this.focus, 0)
+    if (!this.pag.config.singlePage && pages.delete(this.focus - 1)) this.request(this.focus - 1, 0)
+    for (const page of pages) this.request(page, this.bound.has(page) ? 0 : 1)
   }
 
   setMarks(marks: Annotation[], touched?: Set<number>) {
@@ -419,13 +436,13 @@ export class PageTextures implements PageTextureProvider {
     const recent = seek && !pg.special && !marks.length && !placeMarks.length ? this.seekCanvases : undefined
     const hit = recent?.get(pg.lines)
     const side = pg.index % 2
-    const canvas = hit && hit.label === pg.label && hit.side === side ? hit.canvas : renderPage(pg, {
-      cfg: this.pag.config, scale: TEX_SCALE, bookTitle: this.title,
+    const canvas = hit && hit.masked === this.maskText && hit.label === pg.label && hit.side === side ? hit.canvas : renderPage(pg, {
+      cfg: this.pag.config, scale: TEX_SCALE, bookTitle: this.title, maskText: this.maskText,
       author: this.author, marks, placeMarks, images,
     }) as HTMLCanvasElement
     if (recent) {
       recent.delete(pg.lines)
-      recent.set(pg.lines, { label: pg.label, side, canvas })
+      recent.set(pg.lines, { label: pg.label, side, masked: this.maskText, canvas })
       const capacity = Math.min(8, Math.floor(SEEK_CANVAS_BYTES / (canvas.width * canvas.height * 4)))
       while (recent.size > capacity) recent.delete(recent.keys().next().value!)
     }
@@ -488,7 +505,7 @@ export class PageTextures implements PageTextureProvider {
           void Promise.all(missing.map((p) => this.loadBitmap(p))).then(() => {
             if (this.disposed || ver !== (this.version.get(page) ?? 0)) return
             const refreshed = this.collectImages(pg)
-            const canvas = renderPage(pg, { cfg: this.pag.config, scale: TEX_SCALE, bookTitle: this.title, author: this.author, marks: this.marks, placeMarks: this.placeMarks, images: refreshed.map })
+            const canvas = this.paint(pg, refreshed.map, false)
             this.evictBitmaps(refreshed.needed)
             this.finish(page, canvas as HTMLCanvasElement)
           }).finally(() => {
@@ -496,7 +513,7 @@ export class PageTextures implements PageTextureProvider {
           })
           return
         }
-        const canvas = renderPage(pg, { cfg: this.pag.config, scale: TEX_SCALE, bookTitle: this.title, author: this.author, marks: this.marks, placeMarks: this.placeMarks, images: map })
+        const canvas = this.paint(pg, map, false)
         this.evictBitmaps(needed)
         this.finish(page, canvas as HTMLCanvasElement)
       }
@@ -523,6 +540,7 @@ export class PageTextures implements PageTextureProvider {
         scale: TEX_SCALE,
         title: this.title,
         author: this.author,
+        maskText: this.maskText,
         marks: this.marksFor(pg),
         placeMarks: this.placeMarksFor(pg),
         images,
@@ -561,6 +579,7 @@ export class PageTextures implements PageTextureProvider {
         scale: TEX_SCALE,
         title: this.title,
         author: this.author,
+        maskText: this.maskText,
         marks: this.marksFor(pg),
         placeMarks: this.placeMarksFor(pg),
         images,
