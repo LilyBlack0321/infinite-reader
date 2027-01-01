@@ -21,6 +21,7 @@ import {
 } from '../settings'
 import * as THREE from 'three'
 import { READER_FOV as FOV, updateReaderCamera } from './readerCamera'
+import { PageBackground } from './pageBackground'
 import { hash, judouSymbolOf, type Annotation, type Locator } from '../book/annotations'
 import type { CanvasItem, CanvasSide } from '../../../shared/canvas'
 import { CanvasCardObject } from './canvasCards'
@@ -201,6 +202,7 @@ export class ReaderScene {
   // Keep one live tint across page turns, recycled leaves and reflows.
   private readonly pageTint = new THREE.Color()
   pageColor = loadPrefs().pageColor
+  readonly pageBackground = new PageBackground()
   private endpaper: EndpaperId = DEFAULT_ENDPAPER
   private spot: THREE.SpotLight
   private el: HTMLElement
@@ -409,7 +411,14 @@ export class ReaderScene {
     this.edgeHint.hidden = true
     container.appendChild(this.edgeHint)
 
-    this.updatePageTint()
+    const unsubscribe = this.pageBackground.subscribe(() => {
+      this.pageBackground.sync()
+      this.updatePageTint()
+      this.book?.syncPageTint()
+      this.needsRender = true
+    })
+    this.listeners.signal.addEventListener('abort', unsubscribe, { once: true })
+    this.pageBackground.open('reader')
     this.camera = new THREE.PerspectiveCamera(FOV, 1, 4, 900)
     this.scene.background = new THREE.Color(0x0b0705)
     this.scene.add(this.desk.mesh)
@@ -492,6 +501,7 @@ export class ReaderScene {
     this.viewportTimers.forEach(window.clearTimeout)
     this.phoneGestures.cancel(true)
     this.clearBook()
+    this.pageBackground.dispose()
     this.renderer.dispose()
     this.renderer.forceContextLoss()
     this.canvas.remove()
@@ -787,6 +797,7 @@ export class ReaderScene {
       cover: b.cover,
       endpaper: this.endpaper,
       pageTint: this.pageTint,
+      background: this.pageBackground,
     })
     if (textures instanceof PageTextures) {
       this.book.onLeavesChanged = (leaves, turned, dir) => {
@@ -2160,7 +2171,8 @@ export class ReaderScene {
   }
 
   private updatePageTint() {
-    const color = pageColorOf(this.pageColor)
+    const { value } = this.pageBackground.snapshot()
+    const color = value.mode === 'preset' ? pageColorOf(this.pageColor) : { id: 'custom', swatch: value.color }
     // A white multiplier leaves the original shader and lamp completely unchanged.
     // Other swatches are expressed relative to the warm lit stock in linear RGB.
     if (color.id === 'original') this.pageTint.setRGB(1, 1, 1)
@@ -2173,9 +2185,7 @@ export class ReaderScene {
 
   setPageColor(id: PageColorId) {
     this.pageColor = pageColorOf(id).id
-    this.updatePageTint()
-    this.book?.syncPageTint()
-    this.needsRender = true
+    this.pageBackground.set({ mode: 'preset' })
     savePrefs({ pageColor: this.pageColor })
   }
 
