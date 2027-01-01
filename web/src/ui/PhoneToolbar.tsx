@@ -4,6 +4,7 @@ import { t } from '../i18n'
 import { useReader } from '../store/useReader'
 import { PageColorOptions } from './PageColorOptions'
 import { FontOptions } from './FontOptions'
+import { BookmarkOptions } from './BookmarkOptions'
 import { ImmersiveControl } from './ImmersiveControl'
 import { TypesettingOptions } from './ReadingOptions'
 import { ScreenAwakeOptions } from './ScreenAwakeOptions'
@@ -65,6 +66,7 @@ export function PhoneToolbar() {
         <TypesettingOptions scene={scene} />
         <ScreenAwakeOptions />
         <PageColorOptions />
+        <BookmarkOptions scene={scene} />
         <FontOptions />
       </section>}
       <div className="phone-progress">

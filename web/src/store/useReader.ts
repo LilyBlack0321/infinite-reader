@@ -1855,7 +1855,7 @@ export const useReader = create<ReaderState>((set, get) => ({
     const { current, scene, bookmark } = get()
     if (!current || !scene || !bookmark) return
     const nextPlacement = bookmark.placement === 'desk' ? 'tucked' : 'desk'
-    const spot = suggestedBookmarkDeskSpot(1, 6.4, 0, bookmark.designId)
+    const spot = suggestedBookmarkDeskSpot(1, 6.4, 0, bookmark.designId, scene.bookmarkDesign)
     const next: Bookmark = nextPlacement === 'desk'
       ? { ...bookmark, placement: 'desk', x: spot.x, y: spot.y, rot: spot.rot, updatedAt: Date.now() }
       : { ...bookmark, placement: 'tucked', updatedAt: Date.now() }

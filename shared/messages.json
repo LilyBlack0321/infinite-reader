@@ -1,4 +1,14 @@
 {
+  "Replace image": ["更换图片", "Replace image"],
+  "Choose local image": ["选择本地图片", "Choose local image"],
+  "Remove image": ["移除图片", "Remove image"],
+  "PNG, JPEG or WebP · Up to 12 MB · Stored in this browser": ["PNG、JPEG 或 WebP · 最大 12 MB · 仅存于此浏览器", "PNG, JPEG or WebP · Up to 12 MB · Stored in this browser"],
+  "Cannot open this image. Try a smaller PNG, JPEG or WebP.": ["无法打开图片，请换用较小的 PNG、JPEG 或 WebP 图片。", "Cannot open this image. Try a smaller PNG, JPEG or WebP."],
+  "Local storage is unavailable or full.": ["浏览器存储不可用或空间不足。", "Local storage is unavailable or full."],
+  "Style name": ["样式名称", "Style name"],
+  "Save a copy": ["另存为", "Save a copy"],
+  "Delete style {0}": ["删除样式「{0}」", "Delete style {0}"],
+  "Confirm deletion": ["确认删除", "Confirm deletion"],
   "legado.selectTxt": [
     "请选择本机 TXT。",
     "Select a local TXT book."
@@ -6844,6 +6854,25 @@
     "黄腰太阳鸟",
     "Crimson Sunbird"
   ],
+  "Custom bookmark": ["自定义书签", "Custom bookmark"],
+  "Rounded corners": ["圆角矩形", "Rounded corners"],
+  "Rectangle": ["直角矩形", "Rectangle"],
+  "Oval": ["椭圆", "Oval"],
+  "Swallowtail": ["燕尾", "Swallowtail"],
+  "Pointed ribbon": ["尖尾缎带", "Pointed ribbon"],
+  "Bookmark style": ["书签样式", "Bookmark style"],
+  "Changes apply to this book. Save a copy to use it in other books.": ["当前设置仅用于本书。另存样式后，可在其他书中使用。", "Changes apply to this book. Save a copy to use it in other books."],
+  "Bookmark width": ["书签宽度", "Bookmark width"],
+  "Bookmark height": ["书签高度", "Bookmark height"],
+  "Corner radius": ["圆角半径", "Corner radius"],
+  "Bookmark opacity": ["书签不透明度", "Bookmark opacity"],
+  "Bookmark border": ["显示边框", "Bookmark border"],
+  "Show full image": ["完整显示图片", "Show full image"],
+  "Adjust fading over text": ["自定义遮挡正文时的淡化程度", "Adjust fading over text"],
+  "Over text": ["遮挡时保留", "Over text"],
+  "Restore original bookmark": ["恢复原版书签", "Restore original bookmark"],
+  "Insert bookmark (B)": ["夹入书签（B）", "Insert bookmark (B)"],
+  "View bookmark": ["查看书签", "View bookmark"],
   "查看黄腰太阳鸟书签": [
     "查看黄腰太阳鸟书签",
     "View Crimson Sunbird bookmark"

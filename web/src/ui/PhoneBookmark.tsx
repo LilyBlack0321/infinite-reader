@@ -1,6 +1,6 @@
-import { useState } from 'react'
-import crimsonSunbirdUrl from '../assets/bookmarks/crimson-sunbird.webp'
-import { BOOKMARK_DESIGNS } from '../book/bookmark'
+import { useState, useSyncExternalStore } from 'react'
+import { BookmarkName, BookmarkPreview } from './BookmarkOptions'
+import type { ReaderScene } from '../engine/scene'
 import { t } from '../i18n'
 import { useReader } from '../store/useReader'
 import { Icon } from './icons'
@@ -19,20 +19,12 @@ export function PhoneBookmark() {
   const removeBookmark = useReader((s) => s.removeBookmark)
   const [open, setOpen] = useState(false)
 
-  if (!phone || !current || !bookmark || loading || showLogin) return null
+  if (!scene || !phone || !current || !bookmark || loading || showLogin) return null
   const onCurrent = Boolean(scene?.isBookmarkOnCurrentSpread(bookmark))
-  const design = BOOKMARK_DESIGNS[bookmark.designId]
 
   return (
     <div className="phone-bookmark-layer" data-ui>
-      <button
-        type="button"
-        className={'phone-bookmark-peek' + (onCurrent ? ' is-current' : '')}
-        aria-label={onCurrent ? t('查看黄腰太阳鸟书签') : t('翻到书签页')}
-        onClick={() => setOpen(true)}
-      >
-        <img src={crimsonSunbirdUrl} alt="" draggable={false} />
-      </button>
+      <PhonePeek scene={scene} onCurrent={onCurrent} open={() => setOpen(true)} />
       {open && (
         <div className="phone-bookmark-backdrop" role="presentation" onClick={() => setOpen(false)}>
           <div className="phone-bookmark-sheet" role="dialog" aria-label={t('书签')} onClick={(e) => e.stopPropagation()}>
@@ -40,11 +32,10 @@ export function PhoneBookmark() {
               <Icon.close size={18} />
             </button>
             <div className="phone-bookmark-card">
-              <img src={crimsonSunbirdUrl} alt={t(design.zhName)} draggable={false} />
+              <BookmarkPreview scene={scene} />
             </div>
             <div className="phone-bookmark-meta">
-              <strong>{t(design.zhName)}</strong>
-              <span>{design.latinName}</span>
+              <BookmarkName scene={scene} />
             </div>
             <div className="phone-bookmark-actions">
               {!onCurrent && (
@@ -66,4 +57,14 @@ export function PhoneBookmark() {
       )}
     </div>
   )
+}
+
+function PhonePeek({ scene, onCurrent, open }: { scene: ReaderScene; onCurrent: boolean; open: () => void }) {
+  const { value } = useSyncExternalStore(scene.bookmarkStyles.subscribe, scene.bookmarkStyles.snapshot)
+  const scale = value.height / 100
+  return <button type="button" className={'phone-bookmark-peek' + (onCurrent ? ' is-current' : '')}
+    style={{ width: 48 * value.width / 100, height: 92 * scale, top: (onCurrent ? -44 : -54) * scale }}
+    aria-label={onCurrent ? t('View bookmark') : t('翻到书签页')} onClick={open}>
+    <BookmarkPreview scene={scene} />
+  </button>
 }
