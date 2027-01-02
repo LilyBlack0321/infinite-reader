@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { SLIDE_LAYOUTS, type ChapterSlide, type SlideTheme } from '../../../shared/slides';
 import { startAiCall, type AiUsageContext } from '../lib/aiUsage';
+import { resolveDeepSeekChatRequest, thinkingDisabledParams } from '../lib/aiGateway';
 import { HttpError } from '../lib/util';
 const text = (max: number) => z.string().trim().min(1).max(max);
 // The prompt requests <=2,400 characters, but models do not count exactly.
@@ -37,14 +38,16 @@ export async function generateSlideContent(env: Env, source: { title: string; te
   const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 120_000);
   let failure: string | undefined;
   try {
-    const response = await fetch(`${env.DEEPSEEK_BASE_URL.replace(/\/+$/, '')}/chat/completions`, {
-      method: 'POST', signal: controller.signal, headers: { 'content-type': 'application/json', authorization: `Bearer ${env.DEEPSEEK_API_KEY}` },
-      body: JSON.stringify({ model: 'deepseek-flash', stream: false, thinking: { type: 'disabled' }, max_tokens: summary ? 3500 : 10000, temperature: .2, response_format: { type: 'json_object' }, messages: [
+    const gatewayReq = resolveDeepSeekChatRequest(env, { model: 'deepseek-flash', feature: 'chapter_slides' });
+    const response = await fetch(gatewayReq.url, {
+      method: 'POST', signal: controller.signal, headers: gatewayReq.headers,
+      body: JSON.stringify({ model: gatewayReq.requestModel, stream: false, ...thinkingDisabledParams(gatewayReq), max_tokens: summary ? 3500 : 10000, temperature: .2, response_format: { type: 'json_object' }, messages: [
         { role: 'system', content: SLIDES_COMMON_PROMPT + (summary ? SLIDES_SUMMARY_PROMPT : SLIDES_FINAL_PROMPT) },
         { role: 'user', content: JSON.stringify(source) },
       ] }),
     });
     call.http(response.status);
+    call.gateway(response.headers, gatewayReq.fallback);
     const body = await response.json() as { choices?: { finish_reason?: string; message?: { content?: string } }[] };
     call.observe(body);
     if (!response.ok) throw new HttpError(502, 'slides_provider', 'Slides service is temporarily unavailable.');

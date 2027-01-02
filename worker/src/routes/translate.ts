@@ -10,6 +10,7 @@ import {
 } from "../../../shared/translate";
 import { requireAuth, type AppEnv } from "../auth";
 import { startAiCall } from "../lib/aiUsage";
+import { resolveDeepSeekChatRequest, thinkingDisabledParams, translateCacheTtlSeconds } from "../lib/aiGateway";
 import { requireCredits } from "../lib/billing";
 import { HttpError, enforceRateLimit, newId, parseBody } from "../lib/util";
 
@@ -51,16 +52,18 @@ translate.post("/", async (c) => {
   const signal = AbortSignal.timeout(30_000);
   let error: HttpError | undefined;
   try {
-    const response = await fetch(`${c.env.DEEPSEEK_BASE_URL.replace(/\/+$/, "")}/chat/completions`, {
+    const gatewayReq = resolveDeepSeekChatRequest(c.env, {
+      model,
+      feature: "translate",
+      cacheTtlSeconds: translateCacheTtlSeconds(c.env),
+    });
+    const response = await fetch(gatewayReq.url, {
       method: "POST",
       signal,
-      headers: {
-        authorization: `Bearer ${c.env.DEEPSEEK_API_KEY}`,
-        "content-type": "application/json",
-      },
+      headers: gatewayReq.headers,
       body: JSON.stringify({
-        model,
-        thinking: { type: "disabled" },
+        model: gatewayReq.requestModel,
+        ...thinkingDisabledParams(gatewayReq),
         temperature: 0.2,
         max_tokens: 1200,
         response_format: { type: "json_object" },
@@ -80,6 +83,7 @@ translate.post("/", async (c) => {
       }),
     });
     usage.http(response.status);
+    usage.gateway(response.headers, gatewayReq.fallback);
     if (!response.ok) {
       await response.body?.cancel();
       throw new Error(`upstream_${response.status}`);

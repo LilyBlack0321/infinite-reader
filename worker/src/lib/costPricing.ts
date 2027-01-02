@@ -1,6 +1,9 @@
 import type { CostItem, CostPart } from '../../../shared/costs';
 export const PRICING_VERSION = '2026-12-14 / DeepSeek Search 2026-11-14';
 const DEEPSEEK_FLASH_MODELS = new Set(['deepseek-flash', 'deepseek-v4-flash', 'deepseek-v4-flash-vision-exp', 'deepseek-v4.1-flash-1017', 'deepseek-v4.1-flash-1214']);
+const WORKERS_AI_DEEPSEEK_FLASH_MODELS = new Set(['@cf/deepseek-ai/deepseek-v4.1-flash-1017', '@cf/deepseek-ai/deepseek-v4.1-flash-1214', 'deepseek-v4.1-flash-1017', 'deepseek-v4.1-flash-1214']);
+const isWorkersAiDeepSeekFlash = (model: string) =>
+  WORKERS_AI_DEEPSEEK_FLASH_MODELS.has(model) || model.startsWith('@cf/deepseek-ai/deepseek-v4.1-flash-');
 const DEEPSEEK_PRO_MODELS = new Set(['deepseek-v4-pro', 'deepseek-v4-pro-0813']);
 const SEARCH_PRICING_VERSION = '2026-11-12';
 const DEEPSEEK_SEARCH_PRICING_VERSION = '2026-11-14';
@@ -59,8 +62,16 @@ export function priceAi(r: UsageRow): CostItem {
     bookId: r.book_id, bookTitle: r.book_title ?? null, startedAt: r.started_at, status: r.status, model: r.response_model ?? r.requested_model,
     usd: null, lowUsd: null, basis: 'unavailable', reason: '用量或模型单价不可用；不按零计费', parts: [],
     tokens: { input: r.input_tokens, output: r.output_tokens, cached: r.cached_input_tokens } };
-  let raw: { neurons?: number; search_requests?: number; search_attempts?: number; search_billable_requests?: number; ocr_billed_pages?: number; fal_billable_units?: number } = {};
+  let raw: { neurons?: number; search_requests?: number; search_attempts?: number; search_billable_requests?: number; ocr_billed_pages?: number; fal_billable_units?: number; gateway_cache_status?: string; gateway_step?: number; gateway_log_id?: string } = {};
   try { raw = JSON.parse(r.raw_usage ?? '{}') ?? {}; } catch { /* unknown */ }
+  const isOkHttp = r.http_status == null || (r.http_status >= 200 && r.http_status < 300);
+  if (r.status !== 'started' && raw.gateway_cache_status === 'HIT' && isOkHttp) {
+    item.usd = item.lowUsd = 0;
+    item.basis = 'reported';
+    item.parts = [{ label: 'AI Gateway 缓存命中', quantity: 1, unit: '次 × $0', usd: 0 }];
+    item.reason = '命中 AI Gateway 响应缓存，本次无上游推理成本';
+    return item;
+  }
   if (r.provider === 'fal' && r.requested_model === 'bytedance/seed-tts/v3') {
     if (r.status === 'started') { item.reason = '调用进行中或用量尚未落库'; return item; }
     if (r.status !== 'succeeded') { item.reason = '语音合成未成功；不按零计费也不扣费'; return item; }
@@ -165,6 +176,8 @@ export function priceAi(r: UsageRow): CostItem {
   let inputRate: number, cacheRate: number, outputRate: number, lowFactor = 1;
   if (r.provider === 'cloudflare' && model === '@cf/zai-org/glm-5.3-flash') {
     inputRate = .15; cacheRate = .03; outputRate = .50;
+  } else if (r.provider === 'cloudflare' && isWorkersAiDeepSeekFlash(model)) {
+    inputRate = .30; cacheRate = .006; outputRate = 1.20;
   } else if (r.provider === 'deepseek') {
     // Do not guess pricing from old chat/reasoner aliases when the response model is absent.
     if (DEEPSEEK_FLASH_MODELS.has(model)) {
@@ -195,8 +208,10 @@ export function priceAi(r: UsageRow): CostItem {
  */
 export function billablePeakUsd(r: UsageRow): number | null {
   if (r.status === 'started' || r.feature === 'index_embedding' || r.feature === 'douban_lookup') return null;
-  let raw: { neurons?: number; search_requests?: number; search_billable_requests?: number; ocr_billed_pages?: number; fal_billable_units?: number } = {};
+  let raw: { neurons?: number; search_requests?: number; search_billable_requests?: number; ocr_billed_pages?: number; fal_billable_units?: number; gateway_cache_status?: string; gateway_step?: number } = {};
   try { raw = JSON.parse(r.raw_usage ?? '{}') ?? {}; } catch { /* unknown */ }
+  const isOkHttp = r.http_status == null || (r.http_status >= 200 && r.http_status < 300);
+  if (raw.gateway_cache_status === 'HIT' && isOkHttp) return 0;
 
   if (r.provider === 'fal' && r.requested_model === 'bytedance/seed-tts/v3') {
     if (r.status !== 'succeeded') return null;
@@ -245,6 +260,8 @@ export function billablePeakUsd(r: UsageRow): number | null {
   let inputRate: number, cacheRate: number, outputRate: number;
   if (r.provider === 'cloudflare' && model === '@cf/zai-org/glm-5.3-flash') {
     inputRate = .15; cacheRate = .03; outputRate = .50;
+  } else if (r.provider === 'cloudflare' && isWorkersAiDeepSeekFlash(model)) {
+    inputRate = .30; cacheRate = .006; outputRate = 1.20;
   } else if (r.provider === 'deepseek') {
     if (model === 'deepseek-chat' || DEEPSEEK_FLASH_MODELS.has(model)) {
       inputRate = .30; cacheRate = .006; outputRate = 1.20;

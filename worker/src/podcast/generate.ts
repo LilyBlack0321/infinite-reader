@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { PodcastSpeaker } from '../../../shared/podcast';
 import { SLIDE_LAYOUTS, type ChapterSlide, type SlideTheme } from '../../../shared/slides';
 import { startAiCall, type AiUsageContext } from '../lib/aiUsage';
+import { resolveDeepSeekChatRequest, thinkingDisabledParams } from '../lib/aiGateway';
 import { HttpError } from '../lib/util';
 
 export interface ScriptTurn {
@@ -279,14 +280,15 @@ async function callDeepSeekJson(
   const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 120_000);
   let failure: string | undefined;
   try {
-    const response = await fetch(`${env.DEEPSEEK_BASE_URL.replace(/\/+$/, '')}/chat/completions`, {
+    const gatewayReq = resolveDeepSeekChatRequest(env, { model: 'deepseek-flash', feature: 'chapter_podcast' });
+    const response = await fetch(gatewayReq.url, {
       method: 'POST',
       signal: controller.signal,
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${env.DEEPSEEK_API_KEY}` },
+      headers: gatewayReq.headers,
       body: JSON.stringify({
-        model: 'deepseek-flash',
+        model: gatewayReq.requestModel,
         stream: false,
-        thinking: { type: 'disabled' },
+        ...thinkingDisabledParams(gatewayReq),
         max_tokens: opts.maxTokens ?? 6000,
         temperature: opts.temperature ?? 0.65,
         response_format: { type: 'json_object' },
@@ -297,6 +299,7 @@ async function callDeepSeekJson(
       }),
     });
     call.http(response.status);
+    call.gateway(response.headers, gatewayReq.fallback);
     const body = (await response.json()) as { choices?: { finish_reason?: string; message?: { content?: string } }[] };
     call.observe(body);
     if (!response.ok) throw new HttpError(502, `${errPrefix}_provider`, 'Podcast service is temporarily unavailable.');

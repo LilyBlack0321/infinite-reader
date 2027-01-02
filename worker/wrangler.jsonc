@@ -67,6 +67,12 @@
     "CONTACT_EMAIL": "support@example.test",
     "DEEPSEEK_BASE_URL": "https://api.deepseek.com",
     "DEEPSEEK_MODEL": "deepseek-flash",
+    // Cloudflare AI Gateway activates only once AI_GATEWAY_TOKEN secret is set.
+    "AI_GATEWAY_ACCOUNT_ID": "",
+    "AI_GATEWAY_ID": "",
+    "AI_GATEWAY_ROUTE": "",
+    "AI_GATEWAY_BYOK": "false",
+    "AI_GATEWAY_TRANSLATE_CACHE_TTL": "86400",
     "OCR_PROVIDER": "deepseek",
     "MISTRAL_BASE_URL": "https://api.mistral.ai",
     "MISTRAL_OCR_MODEL": "mistral-ocr-2512",

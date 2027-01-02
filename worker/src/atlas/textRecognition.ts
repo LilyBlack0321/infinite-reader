@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { TextAtlasResult } from '../../../shared/textAtlas';
 import { startAiCall, type AiUsageContext } from '../lib/aiUsage';
+import { resolveDeepSeekChatRequest, thinkingDisabledParams } from '../lib/aiGateway';
 import { HttpError } from '../lib/util';
 import { gazetteerLookup, resolveTextPlaces, type PlaceKind } from './textGazetteer';
 import { frameTextAtlasPlaces, textMapExtent } from '../../../shared/textAtlas';
@@ -95,12 +96,14 @@ export async function recognizeTextMap(env: Env, text: string, bookTitle: string
   const signal = AbortSignal.timeout(45_000);
   let error: HttpError | undefined;
   try {
-    const response = await fetch(`${env.DEEPSEEK_BASE_URL.replace(/\/+$/, '')}/chat/completions`, {
-      method: 'POST', signal, headers: { authorization: `Bearer ${env.DEEPSEEK_API_KEY}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ model: MODEL, thinking: { type: 'disabled' }, temperature: 0, max_tokens: 2500, response_format: { type: 'json_object' },
+    const gatewayReq = resolveDeepSeekChatRequest(env, { model: MODEL, feature: 'text_atlas' });
+    const response = await fetch(gatewayReq.url, {
+      method: 'POST', signal, headers: gatewayReq.headers,
+      body: JSON.stringify({ model: gatewayReq.requestModel, ...thinkingDisabledParams(gatewayReq), temperature: 0, max_tokens: 2500, response_format: { type: 'json_object' },
         messages: [{ role: 'system', content: TEXT_ATLAS_SYSTEM_PROMPT }, { role: 'user', content: JSON.stringify({ bookTitle: bookTitle.slice(0, 200), passage: text }) }] }),
     });
     usage.http(response.status);
+    usage.gateway(response.headers, gatewayReq.fallback);
     if (!response.ok) { await response.body?.cancel(); throw new Error('upstream'); }
     const body = await response.json() as { choices?: { finish_reason?: string; message?: { content?: string } }[] };
     usage.observe(body);

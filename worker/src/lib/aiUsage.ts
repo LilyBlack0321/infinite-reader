@@ -56,6 +56,25 @@ export function normalizeUsage(raw: ObjectValue) {
   };
 }
 
+export interface AiGatewayRouteMeta {
+  fallbackProvider?: "cloudflare" | "deepseek";
+  fallbackModel?: string;
+  primaryModel?: string;
+}
+export function parseGatewayHeaders(headers: Headers | null | undefined) {
+  if (!headers || typeof headers.get !== "function") return {};
+  const cacheRaw = headers.get("cf-aig-cache-status")?.trim().toUpperCase();
+  const cacheStatus = cacheRaw && /^[A-Z_]{1,24}$/.test(cacheRaw) ? cacheRaw : null;
+  const stepRaw = headers.get("cf-aig-step")?.trim();
+  const step = stepRaw && /^\d{1,3}$/.test(stepRaw) ? Number(stepRaw) : null;
+  const logId = identifier(headers.get("cf-aig-log-id"));
+  return {
+    ...(cacheStatus ? { gateway_cache_status: cacheStatus } : {}),
+    ...(step !== null ? { gateway_step: step } : {}),
+    ...(logId ? { gateway_log_id: logId } : {}),
+  };
+}
+
 /** Start durably before making a paid request; a storage outage must not create untracked calls. */
 export async function startAiCall(
   env: Pick<Env, "DB" | "BOOKS"> & Partial<Pick<Env, "BILLING_MODE" | "BILLING_BYPASS_EMAILS" | "BILLING_ENFORCE_EMAILS">>,
@@ -72,11 +91,22 @@ export async function startAiCall(
     throw new HttpError(503, "ai_usage_unavailable", "AI usage storage is temporarily unavailable");
   }
   let raw: ObjectValue = {}, responseModel: string | null = null, requestId: string | null = null;
+  let gatewayMeta: ObjectValue = {}, effectiveProvider: AiCallContext["provider"] = context.provider;
+  let fallbackResponseModel: string | null = null;
   let finishReason: string | null = null, httpStatus: number | null = null;
   let finalizing: Promise<void> | undefined;
   return {
     id,
     http(status: number) { httpStatus = status; },
+    gateway(headers: Headers | null | undefined, routeMeta?: AiGatewayRouteMeta) {
+      const parsed = parseGatewayHeaders(headers);
+      if (!Object.keys(parsed).length) return;
+      gatewayMeta = { ...gatewayMeta, ...parsed };
+      if (typeof parsed.gateway_step === "number" && parsed.gateway_step >= 1 && routeMeta?.fallbackProvider) {
+        effectiveProvider = routeMeta.fallbackProvider;
+        fallbackResponseModel = routeMeta.fallbackModel ?? fallbackResponseModel;
+      }
+    },
     observe(envelope: unknown) {
       const data = object(envelope);
       responseModel = identifier(data.model) ?? responseModel;
@@ -92,9 +122,14 @@ export async function startAiCall(
     finish(outcome: Outcome): Promise<void> {
       return finalizing ??= (async () => {
         const finishedAt = now();
+        const combinedRaw = { ...raw, ...gatewayMeta };
+        const effectiveResponseModel = effectiveProvider === "cloudflare" && fallbackResponseModel
+          && (!responseModel || !responseModel.startsWith("@cf/"))
+          ? fallbackResponseModel
+          : responseModel;
         const values = {
-          ...normalizeUsage(raw), response_model: responseModel, provider_request_id: requestId,
-          raw_usage: Object.keys(raw).length ? JSON.stringify(raw) : null,
+          ...normalizeUsage(raw), provider: effectiveProvider, response_model: effectiveResponseModel, provider_request_id: requestId,
+          raw_usage: Object.keys(combinedRaw).length ? JSON.stringify(combinedRaw) : null,
           finish_reason: finishReason, http_status: httpStatus, status: outcome.status,
           error_code: outcome.errorCode ?? null, finished_at: finishedAt, duration_ms: Math.max(0, finishedAt - startedAt),
         };
@@ -111,7 +146,7 @@ export async function startAiCall(
                   user_id: context.userId,
                   book_id: context.bookId,
                   feature: context.feature,
-                  provider: context.provider,
+                  provider: effectiveProvider,
                   requested_model: context.model,
                   response_model: values.response_model,
                   status: values.status,

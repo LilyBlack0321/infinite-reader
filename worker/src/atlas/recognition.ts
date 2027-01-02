@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { AtlasPlace, AtlasRecognition, BookMap } from "../../../shared/atlas";
 import { HttpError } from "../lib/util";
 import { startAiCall, type AiCallContext, type AiUsageContext } from "../lib/aiUsage";
+import { resolveDeepSeekChatRequest, thinkingDisabledParams } from "../lib/aiGateway";
 import cityData from "./data/cities.json";
 
 export const ATLAS_MODEL = "deepseek-flash";
@@ -192,16 +193,18 @@ export async function recognizeMap(env: Env, image: { bytes: Uint8Array; mime: s
   let primary: AtlasRecognition | undefined;
   try {
     primary = await attemptRecognition(env, { ...context, feature: "atlas_primary", provider: "deepseek", model: ATLAS_MODEL }, imageInfo, ATLAS_PRIMARY_TIMEOUT_MS, async (signal, usage) => {
-      const response = await fetch(`${env.DEEPSEEK_BASE_URL.replace(/\/+$/, "")}/chat/completions`, {
+      const gatewayReq = resolveDeepSeekChatRequest(env, { model: ATLAS_MODEL, feature: "atlas_primary" });
+      const response = await fetch(gatewayReq.url, {
         method: "POST",
-        headers: { authorization: `Bearer ${env.DEEPSEEK_API_KEY}`, "content-type": "application/json" },
+        headers: gatewayReq.headers,
         signal,
         body: JSON.stringify({
-          model: ATLAS_MODEL, thinking: { type: "disabled" }, response_format: { type: "json_object" },
+          model: gatewayReq.requestModel, ...thinkingDisabledParams(gatewayReq), response_format: { type: "json_object" },
           max_tokens: 6000, temperature: 0, messages,
         }),
       });
       usage.http(response.status);
+      usage.gateway(response.headers, gatewayReq.fallback);
       if (!response.ok) {
         await response.body?.cancel();
         // Do not log upstream response bodies: they can echo the private book image.

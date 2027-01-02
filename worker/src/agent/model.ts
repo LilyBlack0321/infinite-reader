@@ -2,6 +2,7 @@ import { createAssistantMessageEventStream, createModels, createProvider, normal
 import { deepseekProvider } from "@earendil-works/pi-ai/providers/deepseek";
 import * as completions from "@earendil-works/pi-ai/api/openai-completions";
 import { startAiCall } from "../lib/aiUsage";
+import { rewriteGatewayChatFetch, sdkApiKeyForGateway } from "../lib/aiGateway";
 import { HttpError } from "../lib/util";
 import { compactionSource, completeSummaryText, summarizeHistory, SUMMARY_PROMPT } from "./historySummary";
 import { CANVAS_LIMITS, CANVAS_PROMPT, JOURNAL_PROMPT, LIMITS, type Operation } from "./protocol";
@@ -105,7 +106,8 @@ export function readerModels(host: ModelHost, storage: DurableObjectStorage) {
         const isCanvas = op.request.mode === "canvas";
         const isJournal = op.request.mode === "journal";
         const activeLimits = isCanvas ? CANVAS_LIMITS : LIMITS;
-        call = await startAiCall(host.env, { operationId: op.id, userId: op.userId, bookId: op.bookId, feature: summary ? "ask_summary" : isCanvas ? "canvas_agent" : "ask", provider: "deepseek", model: model.id });
+        const feature = summary ? "ask_summary" : isCanvas ? "canvas_agent" : "ask";
+        call = await startAiCall(host.env, { operationId: op.id, userId: op.userId, bookId: op.bookId, feature, provider: "deepseek", model: model.id });
         const answerCalls = op.modelCalls - (op.summaryCalls ?? 0);
         const canUseTools = answerCalls < activeLimits.modelCalls - 1 && op.modelCalls < activeLimits.modelCalls && op.toolCalls < activeLimits.tools;
         const toolChoice = summary || !canUseTools ? undefined : options.toolChoice;
@@ -172,15 +174,17 @@ export function readerModels(host: ModelHost, storage: DurableObjectStorage) {
           ...(toolsRemoved ? { toolsRemoved } : {}),
         }] };
         const events = completions.streamSimple(model, scopedContext, {
-          ...options, signal, apiKey: host.env.DEEPSEEK_API_KEY,
+          ...options, signal, apiKey: sdkApiKeyForGateway(host.env),
           maxTokens: summary ? LIMITS.summaryTokens : LIMITS.answerTokens, maxRetries: 0, timeoutMs: Math.max(1, op.deadline - Date.now()),
           // Leave room for a final response; the hard cap also counts retries and compaction.
           toolChoice,
           reasoning: summary ? undefined : model.id === "deepseek-reasoner" ? "high" : options.reasoning,
           fetch: async (input, init) => {
-            const response = await globalThis.fetch(input, init);
+            const rewritten = await rewriteGatewayChatFetch(host.env, input, init, { model: model.id, feature });
+            const response = await globalThis.fetch(rewritten.input, rewritten.init);
             status = response.status;
             call!.http(status);
+            call!.gateway(response.headers, rewritten.target.fallback);
             return response;
           },
           onProviderStreamEvent: data => { call!.observe(data); },
@@ -227,7 +231,7 @@ export function readerModels(host: ModelHost, storage: DurableObjectStorage) {
   const registry = createModels();
   registry.setProvider(createProvider({
     id: "deepseek", name: "DeepSeek", models,
-    auth: { apiKey: { name: "Worker secret", resolve: async () => ({ auth: { apiKey: host.env.DEEPSEEK_API_KEY } }) } },
+    auth: { apiKey: { name: "Worker secret", resolve: async () => ({ auth: { apiKey: sdkApiKeyForGateway(host.env) } }) } },
     api: {
       stream: (model, context, options?: StreamOptions) => run(model as Model<"openai-completions">, context, options),
       streamSimple: (model, context, options) => run(model as Model<"openai-completions">, context, options),

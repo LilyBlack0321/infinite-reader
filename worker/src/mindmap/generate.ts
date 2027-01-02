@@ -1,5 +1,6 @@
 import type { MindmapResult } from '../../../shared/mindmap';
 import { startAiCall, type AiUsageContext } from '../lib/aiUsage';
+import { resolveDeepSeekChatRequest, thinkingDisabledParams } from '../lib/aiGateway';
 import { HttpError } from '../lib/util';
 
 import { MAX_MINDMAP_CONTENT, parseMindmapContent, type MindmapOutput } from './output';
@@ -9,19 +10,22 @@ export const MINDMAP_SYSTEM_PROMPT = 'Create a faithful hierarchical mind map of
 
 export async function generateMindmap(env: Env, source: { title: string; text: string; source?: MindmapResult['source'] }, context: AiUsageContext, preserveRejected?: (output: MindmapOutput) => Promise<void>): Promise<MindmapResult> {
   const model = 'deepseek-flash';
-  const call = await startAiCall(env, { ...context, feature: source.source ? 'highlight_mindmap' : 'mindmap', provider: 'deepseek', model });
+  const feature = source.source ? 'highlight_mindmap' : 'mindmap';
+  const call = await startAiCall(env, { ...context, feature, provider: 'deepseek', model });
   const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 90_000);
   let failure: HttpError | undefined;
   try {
-    const res = await fetch(`${env.DEEPSEEK_BASE_URL.replace(/\/+$/, '')}/chat/completions`, {
+    const gatewayReq = resolveDeepSeekChatRequest(env, { model, feature });
+    const res = await fetch(gatewayReq.url, {
       method: 'POST', signal: controller.signal,
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${env.DEEPSEEK_API_KEY}` },
-      body: JSON.stringify({ model, stream: false, thinking: { type: 'disabled' }, max_tokens: 6500, temperature: 0.2, response_format: { type: 'json_object' }, messages: [
+      headers: gatewayReq.headers,
+      body: JSON.stringify({ model: gatewayReq.requestModel, stream: false, ...thinkingDisabledParams(gatewayReq), max_tokens: 6500, temperature: 0.2, response_format: { type: 'json_object' }, messages: [
         { role: 'system', content: MINDMAP_SYSTEM_PROMPT },
         { role: 'user', content: JSON.stringify({ title: source.title, text: source.text }) },
       ] }),
     });
     call.http(res.status);
+    call.gateway(res.headers, gatewayReq.fallback);
     const body = await res.json() as { model?: string; choices?: { finish_reason?: string; message?: { content?: string } }[] };
     call.observe(body); // Billable usage must survive schema errors and incomplete output.
     if (!res.ok) throw new HttpError(502, 'mindmap_provider', '思维导图服务暂时不可用。');
