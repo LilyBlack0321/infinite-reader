@@ -11,6 +11,7 @@ import { AccountChip, LoginCard } from './ui/Login'
 import { CostDebugWindow } from './ui/CostDebugWindow'
 import { BillingDialog } from './ui/BillingDialog'
 import { ReadingStatsDialog } from './ui/ReadingStatsDialog'
+import { McpDialog } from './ui/McpDialog'
 import { PdfPasswordDialog } from './ui/PdfPasswordDialog'
 import { PdfOcrDialog } from './ui/PdfOcrDialog'
 import { useReader } from './store/useReader'
@@ -116,6 +117,7 @@ export default function App() {
       <CostDebugWindow reading={!!current} open={costsOpen && !immersive} onClose={() => setCostsOpen(false)} />
       <BillingDialog />
       <ReadingStatsDialog />
+      <McpDialog />
       <PdfPasswordDialog />
       <PdfOcrDialog />
       <DropZone />
