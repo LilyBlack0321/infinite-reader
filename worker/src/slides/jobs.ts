@@ -2,6 +2,7 @@ import type { SlidesResult, SlidesState } from '../../../shared/slides';
 import { HttpError, newId } from '../lib/util';
 import { requireCredits } from '../lib/billing';
 import { createCostMeter } from '../lib/costMeter';
+import { mediaQueue } from '../lib/queues';
 import { slidesSource, slidesSourceFromCanonical } from './source';
 import { requireCanonicalDoc } from '../pipeline/source';
 import { generateSlideContent, parseSlidesPayload, parseSummary } from './generate';
@@ -37,7 +38,8 @@ async function save(env: Env, job: SlidesJob, name: string, value: unknown) {
 }
 async function advance(env: Env, job: SlidesJob) {
   const current = await readJob(env, job.book_id, job.user_id, job.target);
-  if (current?.status === 'running' && current.attempt_id === job.attempt_id) await env.INDEX_QUEUE.send(messageFor(current));
+  const queue = mediaQueue(env);
+  if (current?.status === 'running' && current.attempt_id === job.attempt_id && queue) await queue.send(messageFor(current));
 }
 async function process(env: Env, job: SlidesJob, message: SlidesMessage) {
   const book = await activeBook(env, job);
@@ -69,7 +71,8 @@ async function process(env: Env, job: SlidesJob, message: SlidesMessage) {
   if (!summary && !content && !(await env.BOOKS.head(key(job, 'result')))) {
     const podcastMod = await import('../podcast/jobs');
     const pEnv = env as import('../podcast/jobs').PodcastEnv;
-    if (podcastMod.podcastEnabled(pEnv) && env.INDEX_QUEUE) {
+    const queue = mediaQueue(env);
+    if (podcastMod.podcastEnabled(pEnv) && queue) {
       let canRunPodcast = true;
       try {
         await requireCredits(env, { id: job.user_id }, 'chapter_podcast');
@@ -110,7 +113,7 @@ async function process(env: Env, job: SlidesJob, message: SlidesMessage) {
           if (pJob.status === 'running') {
             await env.DB.prepare("UPDATE chapter_slides SET updated_at = ?, part_started_at = NULL WHERE operation_id = ? AND attempt_id = ? AND status = 'running'")
               .bind(now, job.operation_id, job.attempt_id).run();
-            await env.INDEX_QUEUE.send(podcastMod.podcastMessageFor(pJob));
+            await queue.send(podcastMod.podcastMessageFor(pJob));
             return;
           }
         }

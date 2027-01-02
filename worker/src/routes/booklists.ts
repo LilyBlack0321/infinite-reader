@@ -3,6 +3,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
 import { requireAuth, type AppEnv } from '../auth';
 import { enforceRateLimit, HttpError, newId, parseBody } from '../lib/util';
+import { mediaQueue } from '../lib/queues';
 import { requireCredits } from '../lib/billing';
 import { messageFor, readJob, readState, STALE_AFTER } from '../booklist/jobs';
 import { ownedBook } from './books';
@@ -16,7 +17,8 @@ booklists.on(['GET', 'POST'], '/:id/booklist', async c => {
   const input = c.req.method === 'POST' ? await parseBody(c, z.object({ retry: z.boolean().default(false) }).strict()) : { retry: false };
   const previous = await readJob(c.env, book.id), state = await readState(c.env, previous);
   if (c.req.method === 'GET' || state.status === 'ready' || state.status === 'running' || state.status !== 'missing' && !input.retry) return c.json(state);
-  if (!c.env.DEEPSEEK_API_KEY || !c.env.INDEX_QUEUE) throw new HttpError(503, 'booklist_unavailable', 'AI service unavailable');
+  const mQueue = mediaQueue(c.env);
+  if (!c.env.DEEPSEEK_API_KEY || !mQueue) throw new HttpError(503, 'booklist_unavailable', 'AI service unavailable');
   await requireCredits(c.env, c.get('user'), 'booklist');
   await enforceRateLimit(c.env.DB, `booklist:minute:${user}`, 3, 60);
   await enforceRateLimit(c.env.DB, `booklist:day:${user}`, 20, 86400);
@@ -28,7 +30,7 @@ booklists.on(['GET', 'POST'], '/:id/booklist', async c => {
       .bind(book.id, user, newId(), attempt, started).run();
   const job = await readJob(c.env, book.id);
   if (claim.meta.changes === 1 && job) {
-    try { await c.env.INDEX_QUEUE.send(messageFor(job)); }
+    try { await mQueue.send(messageFor(job)); }
     catch {
       await c.env.DB.prepare("UPDATE booklists SET status = 'failed', error_code = 'booklist_queue' WHERE book_id = ? AND attempt_id = ? AND part_started_at IS NULL")
         .bind(book.id, attempt).run();

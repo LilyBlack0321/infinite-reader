@@ -3,6 +3,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
 import { requireAuth, type AppEnv } from '../auth';
 import { baseUrl, enforceRateLimit, HttpError, newId, parseBody } from '../lib/util';
+import { mediaQueue } from '../lib/queues';
 import { requireCredits } from '../lib/billing';
 import { key, messageFor, readJob, readState } from '../slides/jobs';
 import { parseSlides, parseSlidesPayload, parseSummary, SLIDES_COMMON_PROMPT, SLIDES_FINAL_PROMPT, SLIDES_SUMMARY_PROMPT } from '../slides/generate';
@@ -66,7 +67,8 @@ slides.on(['GET', 'POST'], '/:id/slides', jsonLimit, async c => {
   const target = input.target;
   const previous = await readJob(c.env, book.id, user, target), state = await readState(c.env, previous);
   if (c.req.method === 'GET' || state.status === 'ready' || state.status === 'running' || state.status === 'interrupted' || state.status === 'failed' && !input.retry) return c.json(state);
-  if (!c.env.DEEPSEEK_API_KEY || !c.env.INDEX_QUEUE) throw new HttpError(503, 'slides_unavailable', 'AI service unavailable');
+  const mQueue = mediaQueue(c.env);
+  if (!c.env.DEEPSEEK_API_KEY || !mQueue) throw new HttpError(503, 'slides_unavailable', 'AI service unavailable');
   await requireCredits(c.env, c.get('user'), 'chapter_slides');
   await enforceRateLimit(c.env.DB, `slides:minute:${user}`, 3, 60);
   await enforceRateLimit(c.env.DB, `slides:day:${user}`, 20, 86400);
@@ -84,7 +86,7 @@ slides.on(['GET', 'POST'], '/:id/slides', jsonLimit, async c => {
         catch { await c.env.BOOKS.delete(key(previous, `raw/${previous.completed_parts}`)); }
       }
     }
-    try { await c.env.INDEX_QUEUE.send(messageFor(job)); }
+    try { await mQueue.send(messageFor(job)); }
     catch { await c.env.DB.prepare("UPDATE chapter_slides SET status = 'failed', error_code = 'slides_queue' WHERE operation_id = ? AND attempt_id = ? AND part_started_at IS NULL").bind(job.operation_id, attempt).run(); }
   }
   return c.json(await readState(c.env, await readJob(c.env, book.id, user, target)));
@@ -189,7 +191,8 @@ slides.on(['GET', 'POST'], '/:id/podcast', jsonLimit, async c => {
   ) {
     return c.json(state);
   }
-  if (!podcastEnabled(env) || !env.INDEX_QUEUE) {
+  const mQueue = mediaQueue(env);
+  if (!podcastEnabled(env) || !mQueue) {
     throw new HttpError(503, 'podcast_unavailable', 'Podcast service unavailable');
   }
   // Ensure chapter source or ready slides exist before starting the podcast.
@@ -245,7 +248,7 @@ slides.on(['GET', 'POST'], '/:id/podcast', jsonLimit, async c => {
       }
     }
     try {
-      await env.INDEX_QUEUE.send(podcastMessageFor(job));
+      await mQueue.send(podcastMessageFor(job));
     } catch {
       await env.DB.prepare("UPDATE chapter_podcasts SET status = 'failed', error_code = 'podcast_queue' WHERE operation_id = ? AND attempt_id = ? AND part_started_at IS NULL").bind(job.operation_id, attempt).run();
     }

@@ -10,6 +10,7 @@ import type { PdfMeta } from '../../../shared/pdfProfile';
 import { signValue } from '../auth';
 import { canEmbedBooks, requireCredits } from '../lib/billing';
 import { createCostMeter } from '../lib/costMeter';
+import { mediaQueue } from '../lib/queues';
 import { HttpError, now, safeJson } from '../lib/util';
 import { chunkText } from '../pipeline/chunk';
 import { deleteBookIndex, EMBED_BATCH, type IndexMessage } from '../pipeline';
@@ -181,19 +182,28 @@ async function saveBatchObject(env: Env, job: PdfOcrJobRow, batch: number, pages
 
 async function enqueueMessages(env: Env, messages: (PdfOcrMessage | IndexMessage)[]) {
   if (messages.length === 0) return;
-  if (env.INDEX_QUEUE) {
-    if (messages.length === 1) {
-      await env.INDEX_QUEUE.send(messages[0]!);
+  const ocrMessages = messages.filter((m): m is PdfOcrMessage => m.type === 'pdf_ocr');
+  const indexMessages = messages.filter((m): m is IndexMessage => m.type !== 'pdf_ocr');
+  const mQueue = mediaQueue(env);
+  if (ocrMessages.length > 0) {
+    if (mQueue) {
+      if (ocrMessages.length === 1) await mQueue.send(ocrMessages[0]!);
+      else {
+        for (let i = 0; i < ocrMessages.length; i += 100) {
+          await mQueue.sendBatch(ocrMessages.slice(i, i + 100).map((body) => ({ body })));
+        }
+      }
     } else {
-      for (let i = 0; i < messages.length; i += 100) {
-        await env.INDEX_QUEUE.sendBatch(messages.slice(i, i + 100).map((body) => ({ body })));
+      for (const m of ocrMessages) await handlePdfOcrMessage(env, m);
+    }
+  }
+  if (indexMessages.length > 0 && env.INDEX_QUEUE) {
+    if (indexMessages.length === 1) await env.INDEX_QUEUE.send(indexMessages[0]!);
+    else {
+      for (let i = 0; i < indexMessages.length; i += 100) {
+        await env.INDEX_QUEUE.sendBatch(indexMessages.slice(i, i + 100).map((body) => ({ body })));
       }
     }
-    return;
-  }
-  // Inline fallback when running without an INDEX_QUEUE binding.
-  for (const m of messages) {
-    if (m.type === 'pdf_ocr') await handlePdfOcrMessage(env, m);
   }
 }
 

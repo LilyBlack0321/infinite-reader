@@ -1,5 +1,6 @@
 import type { BookListResult, BookListState, ReferencedBook } from '../../../shared/booklist';
 import { createCostMeter } from '../lib/costMeter';
+import { mediaQueue } from '../lib/queues';
 import { requireCredits } from '../lib/billing';
 import { HttpError } from '../lib/util';
 import { parseEpub } from '../pipeline/epub';
@@ -46,7 +47,8 @@ async function advance(env: Env, job: Job) {
   const current = await readJob(env, job.book_id);
   if (!current || current.status !== 'running' || current.attempt_id !== job.attempt_id) return;
   if (current.completed_parts < current.total_parts) {
-    await env.INDEX_QUEUE.send(messageFor(current));
+    const queue = mediaQueue(env);
+    if (queue) await queue.send(messageFor(current));
     return;
   }
   const parts: ReferencedBook[][] = [];

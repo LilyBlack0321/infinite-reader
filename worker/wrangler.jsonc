@@ -38,13 +38,22 @@
   "ai": { "binding": "AI" },
   "send_email": [{ "name": "EMAIL" }],
   "queues": {
-    "producers": [{ "binding": "INDEX_QUEUE", "queue": "reader-index" }],
+    "producers": [
+      { "binding": "INDEX_QUEUE", "queue": "reader-index" },
+      { "binding": "MEDIA_QUEUE", "queue": "reader-media" }
+    ],
     "consumers": [
       {
         "queue": "reader-index",
         "max_batch_size": 1,
         "max_retries": 5,
         "dead_letter_queue": "reader-index-dlq"
+      },
+      {
+        "queue": "reader-media",
+        "max_batch_size": 1,
+        "max_retries": 5,
+        "dead_letter_queue": "reader-media-dlq"
       }
     ]
   },

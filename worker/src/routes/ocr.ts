@@ -16,6 +16,7 @@ import type { PdfMeta } from '../../../shared/pdfProfile';
 import { requireAuth, verifySigned, type AppEnv } from '../auth';
 import { effectiveBillingMode, getCreditBalance, isBillingBypassed, requireCredits } from '../lib/billing';
 import { enforceRateLimit, HttpError, newId, now, parseBody, safeJson } from '../lib/util';
+import { mediaQueue } from '../lib/queues';
 import {
   handlePdfOcrMessage,
   OCR_STALE_AFTER_MS,
@@ -308,9 +309,10 @@ ocr.post('/:id/ocr', async (c) => {
   const job = await readOcrJob(c.env, book.id);
   if (claimed && job) {
     const msg = ocrMessageFor(job);
-    if (c.env.INDEX_QUEUE) {
+    const mQueue = mediaQueue(c.env);
+    if (mQueue) {
       try {
-        await c.env.INDEX_QUEUE.send(msg);
+        await mQueue.send(msg);
       } catch {
         await c.env.DB.prepare(
           `UPDATE pdf_ocr_jobs SET status = 'failed', error_code = 'ocr_queue', batch_started_at = NULL, updated_at = ?3

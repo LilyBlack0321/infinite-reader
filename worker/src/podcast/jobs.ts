@@ -2,6 +2,7 @@ import type { PodcastResult, PodcastStage, PodcastState, PodcastTurn } from '../
 import type { SlidesResult } from '../../../shared/slides';
 import { requireCredits } from '../lib/billing';
 import { createCostMeter } from '../lib/costMeter';
+import { mediaQueue } from '../lib/queues';
 import { HttpError } from '../lib/util';
 import { key as slidesKey, readJob as readSlidesJob, type SlidesJob } from '../slides/jobs';
 import {
@@ -151,8 +152,9 @@ async function saveObject(env: Env, job: PodcastJob, name: string, body: string 
 
 async function advance(env: Env, job: PodcastJob) {
   const current = await readPodcastJob(env, job.book_id, job.user_id, job.target);
-  if (current?.status === 'running' && current.attempt_id === job.attempt_id) {
-    await env.INDEX_QUEUE.send(podcastMessageFor(current));
+  const queue = mediaQueue(env);
+  if (current?.status === 'running' && current.attempt_id === job.attempt_id && queue) {
+    await queue.send(podcastMessageFor(current));
   }
 }
 
