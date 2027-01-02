@@ -1,5 +1,6 @@
 import type { PdfPresentation, ReadingMode } from '../../../shared/pdfProfile.ts'
 import { isPdfBytes } from '../../../shared/pdfProfile.ts'
+import { mergeReadingProgress } from '../../../shared/progress.ts'
 import { flushAnnotation } from '../storage'
 import { fetchBookCanonicalDoc, fetchBookDocAsset, uploadPdfCover } from '../storage/apiAdapter'
 import { projectAnnotationsForReflow } from '../book/pdf/annotationBridge'
@@ -212,6 +213,8 @@ interface ReaderState {
   closeReadingStats(): void
   setScene(s: ReaderScene | null): void
   saveReadingProgress(): Promise<void>
+  markBookFinished(id: string): Promise<void>
+  resetBookProgress(id: string): Promise<void>
   placeBookmarkHere(): void
   removeBookmark(): void
   jumpToBookmark(): void
@@ -280,6 +283,28 @@ let libraryTimer = 0
 let doubanPollCount = 0
 let billingTimers: number[] = []
 let localJudouWrite = Promise.resolve()
+let suppressProgressDepth = 0
+
+/** Hold reading-progress saves suppressed until the returned release function is called (idempotent). */
+export function beginProgressSuppression(): () => void {
+  suppressProgressDepth++
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    suppressProgressDepth = Math.max(0, suppressProgressDepth - 1)
+  }
+}
+
+/** Run a temporary jump (such as Peek source) without overwriting saved reading position or progress. */
+export function withSuppressedProgress<T>(fn: () => T): T {
+  const release = beginProgressSuppression()
+  try {
+    return fn()
+  } finally {
+    release()
+  }
+}
 const offlineDownloadControllers = new Map<string, AbortController>()
 let bulkOfflineController: AbortController | null = null
 let reconnecting = false
@@ -1069,19 +1094,28 @@ export const useReader = create<ReaderState>((set, get) => ({
     scene?.setEndpaper(get().endpaper)
   },
   async saveReadingProgress() {
+    if (suppressProgressDepth > 0) return
     const { current, scene, session } = get()
     if (!current || !scene) return
-    const progress: typeof scene.savedProgress & Pick<BookMeta, 'txtPosition'> = scene.savedProgress
+    const progress: typeof scene.savedProgress & Pick<BookMeta, 'txtPosition' | 'maxLeaf' | 'maxPercent' | 'finishedAt'> = scene.savedProgress
+    const existing = get().library.find(b => b.id === current.meta.id)
+    const atEnd = scene.atBookEnd
+    let reachedEnd = atEnd
     if (current.parsed.textWindow) {
       const first = scene.txtPosition
       const chapters = current.parsed.chapters
       if (first) {
         progress.txtPosition = { chapter: first.chapter, start: first.start }
         const fraction = first.start / Math.max(1, chapters[first.chapter].textLength)
-        progress.lastPercent = Math.round(100 * (first.chapter + fraction) / chapters.length)
+        progress.lastPercent = atEnd ? 100 : Math.round(100 * (first.chapter + fraction) / chapters.length)
+        reachedEnd = atEnd || progress.lastPercent >= 100
       } else {
-        progress.lastPercent = get().library.find(b => b.id === current.meta.id)?.lastPercent ?? 0
+        progress.lastPercent = atEnd ? 100 : existing?.lastPercent ?? 0
+        reachedEnd = atEnd || progress.lastPercent >= 100
       }
+    } else {
+      reachedEnd = atEnd || progress.lastPercent >= 100
+      if (reachedEnd) progress.lastPercent = 100
     }
     // Another book can change the global text settings before this one is reopened.
     // Retain a source offset for reflowable desktop books.
@@ -1102,11 +1136,66 @@ export const useReader = create<ReaderState>((set, get) => ({
     }
     // Opening or turning a page leads the shelf with this book and keeps its ring current.
     const lastReadAt = nextReadAt()
+    const merged = mergeReadingProgress(
+      existing
+        ? {
+            location: existing.lastLeaf !== undefined ? { leaf: existing.lastLeaf } : undefined,
+            percent: existing.lastPercent,
+            maxLeaf: existing.maxLeaf,
+            maxPercent: existing.maxPercent,
+            finishedAt: existing.finishedAt,
+            updatedAt: existing.lastReadAt ?? 0,
+          }
+        : null,
+      {
+        location: { leaf: progress.lastLeaf },
+        percent: progress.lastPercent,
+        ...(reachedEnd ? { finished: true } : {}),
+      },
+      lastReadAt,
+    )
+    progress.maxLeaf = merged.maxLeaf
+    progress.maxPercent = merged.maxPercent
+    progress.finishedAt = merged.finishedAt
     set({
       library: recordRead(get().library, current.meta.id, lastReadAt).map((book) =>
         book.id === current.meta.id ? { ...book, ...progress } : book),
     })
     await storage.updateBook(current.meta.id, { ...progress, lastReadAt })
+  },
+  async markBookFinished(id) {
+    const lastReadAt = nextReadAt()
+    const existing = get().library.find((b) => b.id === id)
+    const finishedAt = existing?.finishedAt && existing.finishedAt > 0 ? existing.finishedAt : lastReadAt
+    set({
+      library: get().library.map((book) =>
+        book.id === id ? { ...book, maxPercent: 100, finishedAt, lastReadAt } : book),
+    })
+    if (storage.setBookCompletion) {
+      await storage.setBookCompletion(id, 'finish')
+    } else {
+      await storage.updateBook(id, { maxPercent: 100, finishedAt, lastReadAt })
+    }
+  },
+  async resetBookProgress(id) {
+    const { session } = get()
+    const scope = session.status === 'user' ? session.user.id : 'local'
+    try {
+      localStorage.removeItem(desktopPositionKey(scope, id))
+      localStorage.removeItem(phonePositionKey(scope, id))
+    } catch { /* Browser storage may be unavailable. */ }
+    const lastReadAt = nextReadAt()
+    set({
+      library: get().library.map((book) =>
+        book.id === id
+          ? { ...book, lastLeaf: 0, lastPercent: 0, maxLeaf: 0, maxPercent: 0, finishedAt: null, txtPosition: undefined, lastReadAt }
+          : book),
+    })
+    if (storage.setBookCompletion) {
+      await storage.setBookCompletion(id, 'reset')
+    } else {
+      await storage.updateBook(id, { lastLeaf: 0, lastPercent: 0, maxLeaf: 0, maxPercent: 0, finishedAt: null, txtPosition: undefined, lastReadAt })
+    }
   },
   async setReaderFont(value, temporary) {
     await get().setReadingFonts(value, get().quoteFont, temporary, get().temporaryQuoteFont)

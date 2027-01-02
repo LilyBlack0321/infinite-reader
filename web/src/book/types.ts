@@ -135,6 +135,12 @@ export interface BookMeta {
   coverDataUrl?: string
   lastLeaf?: number
   lastPercent?: number
+  /** Monotonic furthest leaf reached (never decreases except on explicit reset). */
+  maxLeaf?: number
+  /** Monotonic furthest percent reached (0..100). */
+  maxPercent?: number
+  /** Timestamp when the book was completed (auto on last page or manually marked). */
+  finishedAt?: number | null
   filename?: string
   /** Last reading activity (opened or turned); drives the shelf order. */
   lastReadAt?: number

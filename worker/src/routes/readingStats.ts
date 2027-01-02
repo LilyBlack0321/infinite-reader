@@ -6,16 +6,9 @@ import {
   READING_STATS_MAX_BATCH,
   READING_STATS_MAX_EVENT_SECONDS,
   isReasonableEventDay,
-  isValidMonth,
-  monthBounds,
-  monthEpochRange,
-  utcMonthKey,
-  type BookReadingStatsResponse,
-  type ReadingStatsBookSummary,
-  type ReadingStatsDay,
-  type ReadingStatsMonthResponse,
 } from "../../../shared/readingStats";
 import { type AppEnv, requireAuth } from "../auth";
+import { queryBookReadingStats, queryMonthReadingStats, readingStatsBookIdSchema } from "../lib/libraryQueries";
 import { primaryDatabase } from "../lib/readReplication";
 import { HttpError, enforceRateLimit, now, parseBody } from "../lib/util";
 
@@ -23,7 +16,7 @@ export const readingStats = new Hono<AppEnv>();
 readingStats.use("*", requireAuth);
 
 const idField = z.string().min(8).max(64).regex(/^[A-Za-z0-9:_-]+$/);
-const bookIdField = z.string().min(1).max(128).regex(/^[A-Za-z0-9:_-]+$/);
+const bookIdField = readingStatsBookIdSchema;
 
 const eventSchema = z.object({
   eventId: idField,
@@ -36,14 +29,6 @@ const eventSchema = z.object({
 const eventsBodySchema = z.object({
   events: z.array(eventSchema).min(1).max(READING_STATS_MAX_BATCH),
 });
-
-interface DailyStatRow {
-  book_id: string;
-  day: string;
-  seconds: number;
-  title: string;
-  book_exists: number;
-}
 
 function sanitizeTitle(title: string | undefined): string {
   return (title ?? "").replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 200);
@@ -152,155 +137,14 @@ readingStats.post("/events", async (c) => {
 
 readingStats.get("/month", async (c) => {
   const user = c.get("user");
-  const primary = primaryDatabase(c.env.DB);
-  const rawMonth = c.req.query("month") ?? utcMonthKey(now());
-  if (!isValidMonth(rawMonth)) {
-    throw new HttpError(400, "invalid_request", "month must be formatted as YYYY-MM");
-  }
+  const rawMonth = c.req.query("month");
   const rawTz = Number(c.req.query("tz") ?? 0);
-  const tzOffset = Number.isFinite(rawTz) ? Math.max(-840, Math.min(840, Math.trunc(rawTz))) : 0;
-
-  const bounds = monthBounds(rawMonth);
-  const epoch = monthEpochRange(rawMonth, tzOffset);
-
-  const [rowsRes, prevRes, highlightsRes, notesRes] = await primary.batch([
-    primary
-      .prepare(
-        `SELECT
-           s.book_id,
-           s.day,
-           s.seconds,
-           COALESCE(NULLIF(b.title, ''), NULLIF(s.book_title, ''), 'Untitled') AS title,
-           CASE WHEN b.id IS NOT NULL AND b.status != 'deleting' THEN 1 ELSE 0 END AS book_exists
-         FROM reading_daily_stats s
-         LEFT JOIN books b ON b.id = s.book_id AND b.user_id = s.user_id
-         WHERE s.user_id = ?1 AND s.day >= ?2 AND s.day <= ?3 AND s.seconds > 0
-         ORDER BY s.day ASC, s.seconds DESC, s.book_id ASC`,
-      )
-      .bind(user.id, bounds.startDay, bounds.endDay),
-    primary
-      .prepare(
-        `SELECT COALESCE(SUM(seconds), 0) AS total
-         FROM reading_daily_stats
-         WHERE user_id = ?1 AND day >= ?2 AND day <= ?3`,
-      )
-      .bind(user.id, bounds.prevStartDay, bounds.prevEndDay),
-    primary
-      .prepare(
-        `SELECT COUNT(*) AS count
-         FROM annotations
-         WHERE user_id = ?1 AND kind IN ('highlight', 'underline')
-           AND created_at >= ?2 AND created_at < ?3`,
-      )
-      .bind(user.id, epoch.startMs, epoch.endMs),
-    primary
-      .prepare(
-        `SELECT COUNT(*) AS count
-         FROM notes
-         WHERE user_id = ?1 AND TRIM(text) != ''
-           AND created_at >= ?2 AND created_at < ?3`,
-      )
-      .bind(user.id, epoch.startMs, epoch.endMs),
-  ]);
-
-  const rows = (rowsRes.results ?? []) as DailyStatRow[];
-  const dayMap = new Map<string, ReadingStatsDay>();
-  const bookMap = new Map<string, { bookId: string; title: string; seconds: number; days: Set<string>; bookExists: boolean }>();
-  let totalSeconds = 0;
-
-  for (const row of rows) {
-    totalSeconds += row.seconds;
-    const bookExists = row.book_exists === 1;
-    let day = dayMap.get(row.day);
-    if (!day) {
-      day = { day: row.day, totalSeconds: 0, books: [] };
-      dayMap.set(row.day, day);
-    }
-    day.totalSeconds += row.seconds;
-    day.books.push({ bookId: row.book_id, title: row.title, seconds: row.seconds, bookExists });
-
-    let book = bookMap.get(row.book_id);
-    if (!book) {
-      book = { bookId: row.book_id, title: row.title, seconds: 0, days: new Set(), bookExists };
-      bookMap.set(row.book_id, book);
-    }
-    book.seconds += row.seconds;
-    book.days.add(row.day);
-  }
-
-  const days = [...dayMap.values()].sort((a, b) => a.day.localeCompare(b.day));
-  let longestDaySeconds = 0;
-  for (const d of days) if (d.totalSeconds > longestDaySeconds) longestDaySeconds = d.totalSeconds;
-
-  const books: ReadingStatsBookSummary[] = [...bookMap.values()]
-    .sort((a, b) => b.seconds - a.seconds || a.title.localeCompare(b.title))
-    .map((b) => ({
-      bookId: b.bookId,
-      title: b.title,
-      seconds: b.seconds,
-      days: b.days.size,
-      share: totalSeconds > 0 ? b.seconds / totalSeconds : 0,
-      bookExists: b.bookExists,
-    }));
-
-  const prevRow = (prevRes.results?.[0] ?? null) as { total?: number } | null;
-  const hlRow = (highlightsRes.results?.[0] ?? null) as { count?: number } | null;
-  const noteRow = (notesRes.results?.[0] ?? null) as { count?: number } | null;
-
-  const response: ReadingStatsMonthResponse = {
-    month: rawMonth,
-    totalSeconds,
-    prevMonthSeconds: Number(prevRow?.total ?? 0),
-    readingDays: days.length,
-    longestDaySeconds,
-    bookCount: books.length,
-    days,
-    books,
-    highlightsCount: Number(hlRow?.count ?? 0),
-    notesCount: Number(noteRow?.count ?? 0),
-  };
-  return c.json(response);
+  return c.json(await queryMonthReadingStats(c.env.DB, user.id, rawMonth, rawTz));
 });
 
 readingStats.get("/books/:bookId", async (c) => {
   const user = c.get("user");
-  const primary = primaryDatabase(c.env.DB);
   const bookId = c.req.param("bookId");
-  if (!bookId || bookId.length > 128) {
-    throw new HttpError(400, "invalid_request", "Invalid bookId");
-  }
-  const rawMonth = c.req.query("month") ?? utcMonthKey(now());
-  if (!isValidMonth(rawMonth)) {
-    throw new HttpError(400, "invalid_request", "month must be formatted as YYYY-MM");
-  }
-  const bounds = monthBounds(rawMonth);
-
-  const [totalRes, monthRes] = await primary.batch([
-    primary
-      .prepare(
-        `SELECT COALESCE(SUM(seconds), 0) AS total_seconds, MAX(day) AS last_day
-         FROM reading_daily_stats
-         WHERE user_id = ?1 AND book_id = ?2 AND seconds > 0`,
-      )
-      .bind(user.id, bookId),
-    primary
-      .prepare(
-        `SELECT COALESCE(SUM(seconds), 0) AS month_seconds, COUNT(DISTINCT day) AS month_days
-         FROM reading_daily_stats
-         WHERE user_id = ?1 AND book_id = ?2 AND day >= ?3 AND day <= ?4 AND seconds > 0`,
-      )
-      .bind(user.id, bookId, bounds.startDay, bounds.endDay),
-  ]);
-
-  const totalRow = (totalRes.results?.[0] ?? null) as { total_seconds?: number; last_day?: string | null } | null;
-  const monthRow = (monthRes.results?.[0] ?? null) as { month_seconds?: number; month_days?: number } | null;
-
-  const response: BookReadingStatsResponse = {
-    bookId,
-    totalSeconds: Number(totalRow?.total_seconds ?? 0),
-    monthSeconds: Number(monthRow?.month_seconds ?? 0),
-    monthDays: Number(monthRow?.month_days ?? 0),
-    lastReadDay: totalRow?.last_day ?? null,
-  };
-  return c.json(response);
+  const rawMonth = c.req.query("month");
+  return c.json(await queryBookReadingStats(c.env.DB, user.id, bookId, rawMonth));
 });

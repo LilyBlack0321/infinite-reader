@@ -5,6 +5,7 @@ import { DESK_SURFACES } from '../settings'
 import { canImportBook, useReader } from '../store/useReader'
 import { Icon } from './icons'
 import { shouldShowDoubanSpineSeal, type DoubanSummary } from '../../../shared/douban'
+import { effectiveProgressPercent, isBookFinished } from '../../../shared/progress'
 import { ShelfControls, type ExtensionMenu } from './ShelfControls'
 import { BookInfoDialog } from './BookInfoDialog'
 import { DoubanCompactPill, DoubanCoverSeal } from './DoubanBadge'
@@ -73,14 +74,14 @@ function BackToShelf() {
   )
 }
 
-function ShelfProgress({ percent }: { percent: number }) {
-  return <span className="shelf-progress">
+function ShelfProgress({ percent, finished }: { percent: number; finished?: boolean }) {
+  return <span className={'shelf-progress' + (finished ? ' is-finished' : '')}>
     <svg viewBox="0 0 32 32" aria-hidden="true">
       <circle className="shelf-progress-track" cx="16" cy="16" r="13" />
       <circle className="shelf-progress-arc" cx="16" cy="16" r="13" pathLength={100}
         strokeDasharray={`${percent} ${100 - percent}`} transform="rotate(-90 16 16)" />
     </svg>
-    {percent}%
+    {finished ? t("Finished") : `${percent}%`}
   </span>
 }
 
@@ -94,11 +95,13 @@ function ShelfCover({ title, src }: { title: string; src?: string }) {
 
 type BookOfflineState = 'none' | 'cached' | 'downloading' | 'unavailable'
 
-function ShelfBook({ title, author, cover, percent, douban, spacious, cloudBook, sampleKey, online, offlineState, onOpen, onDelete, onInfo, onDownloadOffline, onRemoveOffline }: {
+function ShelfBook({ title, author, cover, percent, maxPercent, finishedAt, douban, spacious, cloudBook, sampleKey, online, offlineState, onOpen, onMarkFinished, onResetProgress, onDelete, onInfo, onDownloadOffline, onRemoveOffline }: {
   title: string
   author?: string
   cover?: string
   percent?: number
+  maxPercent?: number
+  finishedAt?: number | null
   douban?: DoubanSummary | null
   spacious: boolean
   cloudBook: boolean
@@ -106,14 +109,19 @@ function ShelfBook({ title, author, cover, percent, douban, spacious, cloudBook,
   online: boolean
   offlineState: BookOfflineState
   onOpen: () => void
+  onMarkFinished: () => void
+  onResetProgress: () => void
   onDelete: () => void
   onInfo: (anchor: HTMLButtonElement) => void
   onDownloadOffline: () => void
   onRemoveOffline: () => void
 }) {
   const showDouban = shouldShowDoubanSpineSeal(douban)
-  const progress = spacious && percent !== undefined && Number.isFinite(percent)
-    ? Math.min(100, Math.max(0, Math.round(percent))) : 0
+  const snapshot = { lastPercent: percent, maxPercent, finishedAt }
+  const finished = isBookFinished(snapshot)
+  const displayPercent = effectiveProgressPercent(snapshot)
+  const started = finished || displayPercent > 0
+  const progress = spacious ? displayPercent : 0
   const titleRef = useRef<HTMLSpanElement>(null)
   const tooltipRef = useRef<HTMLSpanElement>(null)
   const menuButton = useRef<HTMLButtonElement>(null)
@@ -234,8 +242,8 @@ function ShelfBook({ title, author, cover, percent, douban, spacious, cloudBook,
             )}
           </span>
           {spacious && <span className="shelf-book-action">
-            {progress > 0 && <ShelfProgress percent={progress} />}
-            {progress > 0 ? t("Continue reading") : t("Start reading")}
+            {(finished || progress > 0) && <ShelfProgress percent={progress} finished={finished} />}
+            {finished ? t("Read again") : progress > 0 ? t("Continue reading") : t("Start reading")}
             <Icon.right size={14} />
           </span>}
         </span>
@@ -246,7 +254,8 @@ function ShelfBook({ title, author, cover, percent, douban, spacious, cloudBook,
         onClick={() => {
           if (menuPosition) { setMenuPosition(null); return }
           const rect = menuButton.current!.getBoundingClientRect()
-          const menuHeight = cloudBook ? 152 : sampleKey ? 56 : 104
+          const extraItems = sampleKey ? 0 : (!finished ? 1 : 0) + (started ? 1 : 0)
+          const menuHeight = (cloudBook ? 152 : sampleKey ? 56 : 104) + extraItems * 42
           setMenuPosition({ left: Math.max(8, Math.min(window.innerWidth - 188, rect.right - 180)),
             top: rect.bottom + menuHeight <= window.innerHeight ? rect.bottom + 4 : Math.max(8, rect.top - menuHeight) })
         }}>
@@ -261,6 +270,21 @@ function ShelfBook({ title, author, cover, percent, douban, spacious, cloudBook,
             onClick={() => { setMenuPosition(null); onInfo(menuButton.current!) }}>
             <Icon.library size={16} /> <span>{t("书籍信息")}</span>
           </button>
+          {!sampleKey && !finished && (
+            <button type="button" role="menuitem" className="shelf-book-menu-offline"
+              onClick={() => { setMenuPosition(null); onMarkFinished() }}>
+              <Icon.checkCircle size={16} /> <span>{t("Mark as finished")}</span>
+            </button>
+          )}
+          {!sampleKey && started && (
+            <button type="button" role="menuitem" className="shelf-book-menu-offline"
+              onClick={() => { setMenuPosition(null); onResetProgress() }}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" />
+              </svg>
+              <span>{t("Restart reading")}</span>
+            </button>
+          )}
           {cloudBook && offlineState !== 'cached' && (
             <button type="button" role="menuitem" className="shelf-book-menu-offline"
               disabled={!online || offlineState === 'downloading'}
@@ -334,6 +358,9 @@ export function Shelf({ onOpenCosts, extension }: { extension?: ExtensionMenu; o
     openFromLibrary,
     openSample,
     removeBook,
+    markBookFinished,
+    resetBookProgress,
+    say,
     downloadBookOffline,
     removeBookOffline,
     downloadAllOffline,
@@ -527,6 +554,8 @@ export function Shelf({ onOpenCosts, extension }: { extension?: ExtensionMenu; o
                     offlineBooks={offlineBooks}
                     offlineDownloads={offlineDownloads}
                     onOpen={openShelfBook}
+                    onMarkFinished={(id) => void markBookFinished(id).then(() => say(t("已标记为已读"))).catch(() => undefined)}
+                    onResetProgress={(id) => void resetBookProgress(id).then(() => say(t("已重置阅读进度"))).catch(() => undefined)}
                     onInfo={(id, anchor) => setInfoTarget({ id, owner, anchor })}
                     onDownloadOffline={(id) => void downloadBookOffline(id)}
                     onRemoveOffline={(id) => void removeBookOffline(id)}
@@ -556,6 +585,8 @@ export function Shelf({ onOpenCosts, extension }: { extension?: ExtensionMenu; o
                     author={b.author?.trim()}
                     cover={b.coverDataUrl}
                     percent={b.lastPercent}
+                    maxPercent={b.maxPercent}
+                    finishedAt={b.finishedAt}
                     douban={b.douban}
                     spacious={layout === 'spacious'}
                     cloudBook={cloudBook}
@@ -563,6 +594,8 @@ export function Shelf({ onOpenCosts, extension }: { extension?: ExtensionMenu; o
                     online={online}
                     offlineState={offlineState}
                     onOpen={() => openShelfBook(b.id)}
+                    onMarkFinished={() => void markBookFinished(b.id).then(() => say(t("已标记为已读"))).catch(() => undefined)}
+                    onResetProgress={() => void resetBookProgress(b.id).then(() => say(t("已重置阅读进度"))).catch(() => undefined)}
                     onInfo={anchor => setInfoTarget({ id: b.id, owner, anchor })}
                     onDownloadOffline={() => void downloadBookOffline(b.id)}
                     onRemoveOffline={() => void removeBookOffline(b.id)}

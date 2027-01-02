@@ -124,7 +124,41 @@ describe("books pipeline", () => {
     const d = ((await (await c.fetch(`/api/books/${book.id}`)).json()) as any).book;
     expect(d.title).toBe("Renamed");
     expect(d.progress.percent).toBe(42.5);
+    expect(d.progress.maxPercent).toBe(42.5);
+    expect(d.progress.finishedAt).toBeNull();
     expect(d.state.viewport.zoom).toBe(0.5);
+
+    // Reaching 100% automatically marks the book finished; flipping backward keeps maxPercent and finishedAt.
+    expect((await c.fetch(`/api/books/${book.id}/progress`, { method: "PUT", json: { percent: 100, location: { leaf: 80 } } })).status).toBe(200);
+    const done = ((await (await c.fetch(`/api/books/${book.id}`)).json()) as any).book;
+    expect(done.progress.maxPercent).toBe(100);
+    expect(done.progress.maxLeaf).toBe(80);
+    expect(typeof done.progress.finishedAt).toBe("number");
+
+    expect((await c.fetch(`/api/books/${book.id}/progress`, { method: "PUT", json: { percent: 12, location: { leaf: 10 } } })).status).toBe(200);
+    const revisited = ((await (await c.fetch(`/api/books/${book.id}`)).json()) as any).book;
+    expect(revisited.progress.percent).toBe(12);
+    expect(revisited.progress.location.leaf).toBe(10);
+    expect(revisited.progress.maxPercent).toBe(100);
+    expect(revisited.progress.maxLeaf).toBe(80);
+    expect(revisited.progress.finishedAt).toBe(done.progress.finishedAt);
+
+    // Explicit reset clears furthest progress and completion for a fresh re-read.
+    expect((await c.fetch(`/api/books/${book.id}/progress`, { method: "PUT", json: { reset: true } })).status).toBe(200);
+    const reset = ((await (await c.fetch(`/api/books/${book.id}`)).json()) as any).book;
+    expect(reset.progress.percent).toBe(0);
+    expect(reset.progress.maxPercent).toBe(0);
+    expect(reset.progress.maxLeaf).toBe(0);
+    expect(reset.progress.finishedAt).toBeNull();
+
+    // Explicit manual mark-as-finished preserves current position while completing the book.
+    expect((await c.fetch(`/api/books/${book.id}/progress`, { method: "PUT", json: { percent: 25, location: { leaf: 20 } } })).status).toBe(200);
+    expect((await c.fetch(`/api/books/${book.id}/progress`, { method: "PUT", json: { finished: true } })).status).toBe(200);
+    const manualDone = ((await (await c.fetch(`/api/books/${book.id}`)).json()) as any).book;
+    expect(manualDone.progress.percent).toBe(25);
+    expect(manualDone.progress.location.leaf).toBe(20);
+    expect(manualDone.progress.maxPercent).toBe(100);
+    expect(typeof manualDone.progress.finishedAt).toBe("number");
   });
 
   it("reindexes", async () => {

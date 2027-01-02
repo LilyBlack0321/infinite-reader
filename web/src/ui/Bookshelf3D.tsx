@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { BookMeta } from '../book/types'
 import { formatDoubanRating, shouldShowDoubanSpineSeal } from '../../../shared/douban'
+import { effectiveProgressPercent, isBookFinished } from '../../../shared/progress'
 import { doubanTooltip, safeDoubanHref } from './doubanFormat'
 import type { DeskId } from '../settings'
 import { isLocalBookId } from '../storage/mode'
@@ -25,6 +26,8 @@ export interface Bookshelf3DProps {
   offlineBooks: Record<string, OfflineBookInfo>
   offlineDownloads: Record<string, unknown>
   onOpen: (bookId: string) => void
+  onMarkFinished: (bookId: string) => void
+  onResetProgress: (bookId: string) => void
   onInfo: (bookId: string, anchor: HTMLButtonElement) => void
   onDownloadOffline: (bookId: string) => void
   onRemoveOffline: (bookId: string) => void
@@ -41,6 +44,8 @@ export default function Bookshelf3D({
   offlineBooks,
   offlineDownloads,
   onOpen,
+  onMarkFinished,
+  onResetProgress,
   onInfo,
   onDownloadOffline,
   onRemoveOffline,
@@ -225,9 +230,9 @@ export default function Bookshelf3D({
   const activeTitle = activeBook ? (activeBook.title || t("Untitled")) : ''
   const activeAuthor = activeBook?.author?.trim() || ''
   const activePages = activeBook ? estimateBookPages(activeBook) : null
-  const activePercent = activeBook && typeof activeBook.lastPercent === 'number' && Number.isFinite(activeBook.lastPercent)
-    ? Math.min(100, Math.max(0, Math.round(activeBook.lastPercent)))
-    : 0
+  const activeFinished = activeBook ? isBookFinished(activeBook) : false
+  const activePercent = activeBook ? effectiveProgressPercent(activeBook) : 0
+  const activeStarted = activeFinished || activePercent > 0
   const activeIsSample = activeBook ? isVirtualSampleId(activeBook.id) : false
   const activeCloudBook = activeBook ? isCloud && !isLocalBookId(activeBook.id) && !activeIsSample : false
   const activeOfflineState: BookOfflineState = !activeBook || !activeCloudBook
@@ -326,7 +331,14 @@ export default function Bookshelf3D({
                   {activePages.exact ? t("{0} pages", activePages.pages) : t("~{0} pages", activePages.pages)}
                 </span>
               )}
-              {activePercent > 0 && <span className="bookshelf3d-inspector-pct">{activePercent}%</span>}
+              {activeFinished ? (
+                <span className="bookshelf3d-inspector-done">
+                  <Icon.checkCircle size={12} />
+                  <span>{t("Finished")}</span>
+                </span>
+              ) : activePercent > 0 ? (
+                <span className="bookshelf3d-inspector-pct">{activePercent}%</span>
+              ) : null}
               {shouldShowDoubanSpineSeal(activeBook.douban) && (() => {
                 const href = safeDoubanHref(activeBook.douban)
                 const label = doubanTooltip(activeBook.douban)
@@ -377,7 +389,7 @@ export default function Bookshelf3D({
               className="bookshelf3d-open-btn"
               onClick={() => onOpen(activeBook.id)}
             >
-              <span>{activePercent > 0 ? t("Continue reading") : t("Start reading")}</span>
+              <span>{activeFinished ? t("Read again") : activePercent > 0 ? t("Continue reading") : t("Start reading")}</span>
               <Icon.right size={14} />
             </button>
             <button
@@ -391,7 +403,8 @@ export default function Bookshelf3D({
               onClick={() => {
                 if (menuPosition) { setMenuPosition(null); return }
                 const rect = menuButtonRef.current!.getBoundingClientRect()
-                const menuHeight = activeCloudBook ? 152 : activeIsSample ? 56 : 104
+                const extraItems = activeIsSample ? 0 : (!activeFinished ? 1 : 0) + (activeStarted ? 1 : 0)
+                const menuHeight = (activeCloudBook ? 152 : activeIsSample ? 56 : 104) + extraItems * 42
                 setMenuPosition({
                   left: Math.max(8, Math.min(window.innerWidth - 188, rect.right - 180)),
                   top: rect.top - menuHeight - 6 >= 8 ? rect.top - menuHeight - 6 : Math.min(window.innerHeight - menuHeight - 8, rect.bottom + 4),
@@ -423,6 +436,29 @@ export default function Bookshelf3D({
           >
             <Icon.library size={16} /> <span>{t("书籍信息")}</span>
           </button>
+          {!activeIsSample && !activeFinished && (
+            <button
+              type="button"
+              role="menuitem"
+              className="shelf-book-menu-offline"
+              onClick={() => { setMenuPosition(null); onMarkFinished(activeBook.id) }}
+            >
+              <Icon.checkCircle size={16} /> <span>{t("Mark as finished")}</span>
+            </button>
+          )}
+          {!activeIsSample && activeStarted && (
+            <button
+              type="button"
+              role="menuitem"
+              className="shelf-book-menu-offline"
+              onClick={() => { setMenuPosition(null); onResetProgress(activeBook.id) }}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" />
+              </svg>
+              <span>{t("Restart reading")}</span>
+            </button>
+          )}
           {activeCloudBook && activeOfflineState !== 'cached' && (
             <button
               type="button"

@@ -18,6 +18,7 @@ import {
   type WoodMaterialSet,
 } from './shelfMaterials'
 import { shouldShowDoubanSpineSeal } from '../../../shared/douban'
+import { hasStartedReading, isBookFinished } from '../../../shared/progress'
 import { curatedSpinePalette, loadCoverAsset, type SpinePalette } from './spinePalette'
 import { createCoverBoardTexture, createSpineTextures, type SpineTextureBundle } from './spineTexture'
 
@@ -745,8 +746,8 @@ export class BookshelfScene {
     tailband.position.set(0, BOARD_OVERHANG + 0.008, -0.006)
     pivot.add(headband, tailband)
 
-    // 5. Subtle silk bookmark ribbon peeking from the bottom edge for books currently in progress
-    if (typeof book.lastPercent === 'number' && book.lastPercent > 0) {
+    // 5. Subtle silk bookmark ribbon peeking from the bottom edge for books currently in progress (tucked away when finished)
+    if (hasStartedReading(book) && !isBookFinished(book)) {
       const ribbonGeo = own(new THREE.PlaneGeometry(Math.min(0.055, pageW * 0.34), 0.14))
       const ribbon = new THREE.Mesh(ribbonGeo, this.sharedBooks.ribbonMaterial)
       ribbon.position.set(0, 0.032, bulge * 0.65)

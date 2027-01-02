@@ -8,6 +8,7 @@ import { deleteCanvasAssets } from './canvas';
 import { deleteJournalAssets } from './journals';
 import { Hono } from "hono";
 import { z } from "zod";
+import { mergeReadingProgress, type ReadingProgressRecord } from "../../../shared/progress";
 import { type AppEnv, requireAuth } from "../auth";
 import { assertShelfQuota, getShelfQuotaLimits } from "../lib/billing";
 import { primaryDatabase } from "../lib/readReplication";
@@ -420,15 +421,23 @@ const progressSchema = z.object({
   location: z.unknown().optional(),
   percent: z.number().min(0).max(100).optional(),
   chapterIndex: z.number().int().min(0).optional(),
+  maxPercent: z.number().min(0).max(100).optional(),
+  maxLeaf: z.number().int().min(0).optional(),
+  finishedAt: z.number().int().min(0).nullable().optional(),
+  updatedAt: z.number().finite().min(0).optional(),
+  finished: z.boolean().optional(),
+  reset: z.boolean().optional(),
 });
 
 books.put("/:id/progress", async (c) => {
   const r = await ownedBook(c, c.req.param("id"));
   const b = await parseBody(c, progressSchema);
-  const value = JSON.stringify({ ...b, updatedAt: now() });
+  const existing = safeJson(r.progress) as ReadingProgressRecord | null;
+  const merged = mergeReadingProgress(existing, b, now());
+  const value = JSON.stringify(merged);
   if (value.length > 8192) throw new HttpError(413, "too_large", "progress too large");
   await c.env.DB.prepare("UPDATE books SET progress = ?2 WHERE id = ?1").bind(r.id, value).run();
-  return c.json({ ok: true, progress: JSON.parse(value) });
+  return c.json({ ok: true, progress: merged });
 });
 
 books.put("/:id/state", async (c) => {

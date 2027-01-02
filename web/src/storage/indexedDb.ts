@@ -1,4 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
+import { mergeReadingProgress } from '../../../shared/progress'
 import type { Annotation } from '../book/annotations'
 import type { BookMeta } from '../book/types'
 import type { StorageAdapter } from './adapter'
@@ -52,7 +53,80 @@ export class IndexedDbAdapter implements StorageAdapter {
     // Background page counts and reading progress can arrive together.
     const tx = db.transaction('books', 'readwrite')
     const cur = await tx.store.get(id)
-    if (cur) await tx.store.put({ ...cur, ...patch })
+    if (cur) {
+      const touchesProgress =
+        patch.lastLeaf !== undefined ||
+        patch.lastPercent !== undefined ||
+        patch.maxLeaf !== undefined ||
+        patch.maxPercent !== undefined ||
+        patch.finishedAt !== undefined
+      if (touchesProgress) {
+        const merged = mergeReadingProgress(
+          {
+            location: cur.lastLeaf !== undefined ? { leaf: cur.lastLeaf } : undefined,
+            percent: cur.lastPercent,
+            maxLeaf: cur.maxLeaf,
+            maxPercent: cur.maxPercent,
+            finishedAt: cur.finishedAt,
+            updatedAt: cur.lastReadAt ?? 0,
+          },
+          {
+            location: patch.lastLeaf !== undefined ? { leaf: patch.lastLeaf } : undefined,
+            percent: patch.lastPercent,
+            maxLeaf: patch.maxLeaf,
+            maxPercent: patch.maxPercent,
+            finishedAt: patch.finishedAt,
+          },
+          patch.lastReadAt ?? cur.lastReadAt ?? Date.now(),
+        )
+        const leaf = (merged.location as { leaf?: number } | undefined)?.leaf
+        await tx.store.put({
+          ...cur,
+          ...patch,
+          ...(leaf !== undefined ? { lastLeaf: leaf } : {}),
+          ...(merged.percent !== undefined ? { lastPercent: merged.percent } : {}),
+          maxLeaf: merged.maxLeaf,
+          maxPercent: merged.maxPercent,
+          finishedAt: merged.finishedAt,
+        })
+      } else {
+        await tx.store.put({ ...cur, ...patch })
+      }
+    }
+    await tx.done
+  }
+
+  async setBookCompletion(id: string, action: 'finish' | 'reset') {
+    const db = await this.db
+    const tx = db.transaction('books', 'readwrite')
+    const cur = await tx.store.get(id)
+    if (cur) {
+      const nowTs = Date.now()
+      const merged = mergeReadingProgress(
+        {
+          location: cur.lastLeaf !== undefined ? { leaf: cur.lastLeaf } : undefined,
+          percent: cur.lastPercent,
+          maxLeaf: cur.maxLeaf,
+          maxPercent: cur.maxPercent,
+          finishedAt: cur.finishedAt,
+          updatedAt: cur.lastReadAt ?? 0,
+        },
+        action === 'reset' ? { reset: true } : { finished: true },
+        nowTs,
+      )
+      const leaf = (merged.location as { leaf?: number } | undefined)?.leaf
+      const next: BookMeta = {
+        ...cur,
+        ...(leaf !== undefined ? { lastLeaf: leaf } : {}),
+        ...(merged.percent !== undefined ? { lastPercent: merged.percent } : {}),
+        maxLeaf: merged.maxLeaf,
+        maxPercent: merged.maxPercent,
+        finishedAt: merged.finishedAt,
+        lastReadAt: nowTs,
+      }
+      if (action === 'reset') delete next.txtPosition
+      await tx.store.put(next)
+    }
     await tx.done
   }
 

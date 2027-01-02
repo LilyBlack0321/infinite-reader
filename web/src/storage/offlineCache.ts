@@ -1,5 +1,6 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import type { CanonicalDocV1 } from '../../../shared/canonicalDoc.ts'
+import { mergeReadingProgress } from '../../../shared/progress.ts'
 import type { Annotation } from '../book/annotations.ts'
 import type { BookMeta } from '../book/types.ts'
 
@@ -16,7 +17,64 @@ export interface PendingProgress {
   bookId: string
   leaf?: number
   percent?: number
+  maxLeaf?: number
+  maxPercent?: number
+  finishedAt?: number | null
+  finished?: boolean
+  reset?: boolean
   updatedAt: number
+}
+
+/** Merge a pending offline progress record onto a BookMeta without regressing furthest progress or completion. */
+export function overlayPendingProgress(book: BookMeta, p: PendingProgress | undefined): BookMeta {
+  if (!p) return book
+  if (p.updatedAt < (book.lastReadAt ?? 0)) {
+    if (p.reset) return book
+    const prevMaxPct = book.maxPercent ?? book.lastPercent ?? 0
+    const prevMaxLeaf = book.maxLeaf ?? book.lastLeaf ?? 0
+    const maxPercent = Math.max(prevMaxPct, p.maxPercent ?? 0, p.percent ?? 0)
+    const maxLeaf = Math.max(prevMaxLeaf, p.maxLeaf ?? 0, p.leaf ?? 0)
+    const finishedAt = (book.finishedAt && book.finishedAt > 0)
+      ? book.finishedAt
+      : (p.finished || (p.finishedAt && p.finishedAt > 0) ? (p.finishedAt ?? p.updatedAt) : null)
+    return {
+      ...book,
+      ...(maxPercent > prevMaxPct ? { maxPercent: finishedAt ? 100 : maxPercent } : {}),
+      ...(maxLeaf > prevMaxLeaf ? { maxLeaf } : {}),
+      ...(finishedAt && !book.finishedAt ? { finishedAt, maxPercent: 100 } : {}),
+    }
+  }
+  const merged = mergeReadingProgress(
+    {
+      location: book.lastLeaf !== undefined ? { leaf: book.lastLeaf } : undefined,
+      percent: book.lastPercent,
+      maxLeaf: book.maxLeaf,
+      maxPercent: book.maxPercent,
+      finishedAt: book.finishedAt,
+      updatedAt: book.lastReadAt ?? 0,
+    },
+    {
+      location: p.leaf !== undefined ? { leaf: p.leaf } : undefined,
+      percent: p.percent,
+      maxLeaf: p.maxLeaf,
+      maxPercent: p.maxPercent,
+      finishedAt: p.finishedAt,
+      finished: p.finished,
+      reset: p.reset,
+      updatedAt: p.updatedAt,
+    },
+    p.updatedAt,
+  )
+  const leaf = (merged.location as { leaf?: number } | undefined)?.leaf
+  return {
+    ...book,
+    ...(leaf !== undefined ? { lastLeaf: leaf } : {}),
+    ...(merged.percent !== undefined ? { lastPercent: merged.percent } : {}),
+    maxLeaf: merged.maxLeaf,
+    maxPercent: merged.maxPercent,
+    finishedAt: merged.finishedAt,
+    lastReadAt: p.updatedAt,
+  }
 }
 
 interface LibraryRecord {
@@ -420,15 +478,7 @@ export class CloudOfflineCache {
     }
 
     for (const book of books) {
-      const p = pending.get(book.id)
-      const meta: BookMeta = p && p.updatedAt >= (book.lastReadAt ?? 0)
-        ? {
-            ...book,
-            ...(p.leaf !== undefined ? { lastLeaf: p.leaf } : {}),
-            ...(p.percent !== undefined ? { lastPercent: p.percent } : {}),
-            lastReadAt: p.updatedAt,
-          }
-        : book
+      const meta = overlayPendingProgress(book, pending.get(book.id))
       await this.backend.putLibrary({
         key: scopedKey(userId, book.id),
         userId,
@@ -465,18 +515,11 @@ export class CloudOfflineCache {
     const progressMap = new Map(pending.map((p) => [p.bookId, p]))
     return records
       .map((r) => {
-        const p = progressMap.get(r.bookId)
         const cachedCover = coverMap.get(r.bookId)
+        const merged = overlayPendingProgress(r.meta, progressMap.get(r.bookId))
         return {
-          ...r.meta,
+          ...merged,
           ...(cachedCover ? { coverDataUrl: cachedCover } : {}),
-          ...(p && p.updatedAt >= (r.meta.lastReadAt ?? 0)
-            ? {
-                ...(p.leaf !== undefined ? { lastLeaf: p.leaf } : {}),
-                ...(p.percent !== undefined ? { lastPercent: p.percent } : {}),
-                lastReadAt: p.updatedAt,
-              }
-            : {}),
         }
       })
       .sort((a, b) => b.addedAt - a.addedAt)
@@ -572,28 +615,70 @@ export class CloudOfflineCache {
     await this.backend.putAnnotations({ key, userId, bookId, annotations, savedAt: Date.now() })
   }
 
-  async putPendingProgress(userId: string, bookId: string, patch: { leaf?: number; percent?: number; updatedAt: number }): Promise<void> {
+  async putPendingProgress(
+    userId: string,
+    bookId: string,
+    patch: Omit<PendingProgress, 'bookId'>,
+  ): Promise<void> {
     const key = scopedKey(userId, bookId)
     const cur = await this.backend.getProgress(key).catch(() => undefined)
-    const next: ProgressRecord = {
-      key,
-      userId,
-      bookId,
-      leaf: patch.leaf ?? cur?.leaf,
-      percent: patch.percent ?? cur?.percent,
-      updatedAt: Math.max(patch.updatedAt, cur?.updatedAt ?? 0),
+    let next: ProgressRecord
+    if (patch.reset) {
+      next = {
+        key,
+        userId,
+        bookId,
+        leaf: 0,
+        percent: 0,
+        maxLeaf: 0,
+        maxPercent: 0,
+        finishedAt: null,
+        reset: true,
+        updatedAt: Math.max(patch.updatedAt, cur?.updatedAt ?? 0),
+      }
+    } else {
+      const merged = mergeReadingProgress(
+        cur
+          ? {
+              location: cur.leaf !== undefined ? { leaf: cur.leaf } : undefined,
+              percent: cur.percent,
+              maxLeaf: cur.maxLeaf,
+              maxPercent: cur.maxPercent,
+              finishedAt: cur.finishedAt,
+              updatedAt: cur.updatedAt,
+            }
+          : null,
+        {
+          location: patch.leaf !== undefined ? { leaf: patch.leaf } : undefined,
+          percent: patch.percent,
+          maxLeaf: patch.maxLeaf,
+          maxPercent: patch.maxPercent,
+          finishedAt: patch.finishedAt,
+          finished: patch.finished,
+          updatedAt: patch.updatedAt,
+        },
+        Math.max(patch.updatedAt, cur?.updatedAt ?? 0),
+      )
+      const leaf = (merged.location as { leaf?: number } | undefined)?.leaf
+      next = {
+        key,
+        userId,
+        bookId,
+        ...(leaf !== undefined ? { leaf } : {}),
+        ...(merged.percent !== undefined ? { percent: merged.percent } : {}),
+        maxLeaf: merged.maxLeaf,
+        maxPercent: merged.maxPercent,
+        finishedAt: merged.finishedAt,
+        ...(patch.finished || cur?.finished ? { finished: true } : {}),
+        updatedAt: merged.updatedAt,
+      }
     }
     await this.backend.putProgress(next)
     const lib = await this.backend.getLibrary(key).catch(() => undefined)
     if (lib) {
       await this.backend.putLibrary({
         ...lib,
-        meta: {
-          ...lib.meta,
-          ...(next.leaf !== undefined ? { lastLeaf: next.leaf } : {}),
-          ...(next.percent !== undefined ? { lastPercent: next.percent } : {}),
-          lastReadAt: next.updatedAt,
-        },
+        meta: overlayPendingProgress(lib.meta, next),
         updatedAt: Date.now(),
       })
     }
@@ -603,7 +688,17 @@ export class CloudOfflineCache {
   async listPendingProgress(userId: string): Promise<PendingProgress[]> {
     try {
       const rows = await this.backend.listProgress(userId)
-      return rows.map(({ bookId, leaf, percent, updatedAt }) => ({ bookId, leaf, percent, updatedAt }))
+      return rows.map(({ bookId, leaf, percent, maxLeaf, maxPercent, finishedAt, finished, reset, updatedAt }) => ({
+        bookId,
+        leaf,
+        percent,
+        maxLeaf,
+        maxPercent,
+        finishedAt,
+        ...(finished ? { finished: true } : {}),
+        ...(reset ? { reset: true } : {}),
+        updatedAt,
+      }))
     } catch {
       return []
     }

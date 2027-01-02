@@ -4,7 +4,7 @@
 
   "main": "src/index.ts",
   "compatibility_date": "2026-10-13",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "durable_objects": { "bindings": [{ "name": "READER_AGENT", "class_name": "ReaderAgent" }] },
   "migrations": [{ "tag": "v1-reader-agent", "new_sqlite_classes": ["ReaderAgent"] }],
   "workers_dev": true,
@@ -20,7 +20,7 @@
     "not_found_handling": "404-page",
     "html_handling": "none",
     // Public entry HTML is prerendered; reader routes explicitly serve the app shell.
-    "run_worker_first": ["/", "/index.html", "/shelf", "/shelf/", "/book/*", "/s/*", "/_landing/*", "/api/*", "/about", "/privacy", "/terms", "/about/", "/privacy/", "/terms/"]
+    "run_worker_first": ["/", "/index.html", "/shelf", "/shelf/", "/book/*", "/s/*", "/_landing/*", "/api/*", "/.well-known/*", "/oauth/*", "/about", "/privacy", "/terms", "/about/", "/privacy/", "/terms/"]
   },
   "d1_databases": [
     {
@@ -31,6 +31,7 @@
     }
   ],
   "r2_buckets": [{ "binding": "BOOKS", "bucket_name": "reader-books" }],
+  "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "YOUR_OAUTH_KV_ID" }],
   "vectorize": [
     { "binding": "VECTORIZE", "index_name": "reader-chunks" },
     { "binding": "SHELF_VECTORIZE", "index_name": "reader-shelf-chunks" }
@@ -93,6 +94,7 @@
     "PUBLIC_BASE_URL": "",
     "SESSION_TTL_DAYS": "30",
     "ALLOWED_ORIGINS": "",
+    "MCP_OAUTH_ISSUER": "",
     "DEEPSEEK_ALLOWED_MODELS": "deepseek-flash,deepseek-chat,deepseek-reasoner"
   }
 }

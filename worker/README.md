@@ -58,7 +58,7 @@ server: { proxy: { "/api": "http://localhost:8787" } }
 
 ## Configuration
 
-Vars (`wrangler.jsonc`): `DEEPSEEK_BASE_URL`, `DEEPSEEK_MODEL`, `DEEPSEEK_ALLOWED_MODELS`, `EMBEDDING_MODEL`, `MAX_UPLOAD_MB`, `EMAIL_PROVIDER` (`cloudflare` | `resend` | `none`), `EMAIL_FROM`, `ALLOWED_EMAILS` (optional comma-separated allowlist), `ALLOWED_ORIGINS`, `PUBLIC_BASE_URL`, `SESSION_TTL_DAYS`.
+Vars (`wrangler.jsonc`): `DEEPSEEK_BASE_URL`, `DEEPSEEK_MODEL`, `DEEPSEEK_ALLOWED_MODELS`, `EMBEDDING_MODEL`, `MAX_UPLOAD_MB`, `EMAIL_PROVIDER` (`cloudflare` | `resend` | `none`), `EMAIL_FROM`, `ALLOWED_EMAILS` (optional comma-separated allowlist), `ALLOWED_ORIGINS`, `PUBLIC_BASE_URL`, `MCP_OAUTH_ISSUER` (canonical origin for OAuth 2.1 MCP discovery; set `http://localhost:8787` in `.dev.vars` for local dev), `SESSION_TTL_DAYS`.
 
 Secrets (`wrangler secret put <NAME>`, never committed):
 
@@ -84,6 +84,7 @@ npx wrangler queues create reader-index
 npx wrangler queues create reader-index-dlq
 npx wrangler queues create reader-media
 npx wrangler queues create reader-media-dlq
+npx wrangler kv namespace create reader-oauth                  # put id into OAUTH_KV in wrangler.jsonc
 npx wrangler email sending enable <your-zone>               # Workers Paid + Cloudflare-DNS zone
 ```
 

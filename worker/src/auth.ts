@@ -83,12 +83,15 @@ export function clearSessionCookie(c: Context) {
   deleteCookie(c, sessionCookieName(c), { path: "/", secure: isSecureRequest(c) });
 }
 
-export async function loadSession(c: Context<AppEnv>): Promise<{ user: User; sessionId: string; termsAccepted: boolean } | null> {
-  const token = getCookie(c, sessionCookieName(c)) ?? bearerTokenFromHeader(c);
+export async function loadSessionByToken(
+  env: Env,
+  token: string,
+  ctx?: Pick<ExecutionContext, "waitUntil">,
+): Promise<{ user: User; sessionId: string; termsAccepted: boolean } | null> {
   if (!token) return null;
   const id = await sha256Hex(token);
   const t = now();
-  const row = await c.env.DB.prepare(
+  const row = await env.DB.prepare(
     `SELECT s.id AS sid, s.last_seen_at, s.expires_at, u.id, u.email, u.name, u.avatar_url,
        EXISTS(SELECT 1 FROM terms_acceptances ta WHERE ta.user_id = u.id AND ta.terms_version = ?2) AS terms_accepted
      FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?1`,
@@ -105,16 +108,22 @@ export async function loadSession(c: Context<AppEnv>): Promise<{ user: User; ses
       avatar_url: string | null;
     }>();
   if (!row || row.expires_at < t) return null;
-  if (t - row.last_seen_at > 3600 * 1000) {
-    const ttl = sessionTtlMs(c.env);
-    c.executionCtx.waitUntil(
-      c.env.DB.prepare("UPDATE sessions SET last_seen_at = ?1, expires_at = ?2 WHERE id = ?3")
+  if (ctx && t - row.last_seen_at > 3600 * 1000) {
+    const ttl = sessionTtlMs(env);
+    ctx.waitUntil(
+      env.DB.prepare("UPDATE sessions SET last_seen_at = ?1, expires_at = ?2 WHERE id = ?3")
         .bind(t, t + ttl, id)
         .run()
         .then(() => undefined),
     );
   }
   return { sessionId: id, termsAccepted: !!row.terms_accepted, user: { id: row.id, email: row.email, name: row.name, avatar_url: row.avatar_url } };
+}
+
+export async function loadSession(c: Context<AppEnv>): Promise<{ user: User; sessionId: string; termsAccepted: boolean } | null> {
+  const token = getCookie(c, sessionCookieName(c)) ?? bearerTokenFromHeader(c);
+  if (!token) return null;
+  return loadSessionByToken(c.env, token, c.executionCtx);
 }
 
 export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {

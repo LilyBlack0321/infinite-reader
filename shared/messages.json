@@ -7948,5 +7948,11 @@
   "_当前为离线模拟回复，不消耗 Credits。登录后即可基于上传书籍进行真实 RAG 事实纠偏。_": [
     "_当前为离线模拟回复，不消耗 Credits。登录后即可基于上传书籍进行真实 RAG 事实纠偏。_",
     "_This is an offline mock reply (0 Credits used). Sign in on an uploaded book for real RAG fact-checking._"
-  ]
+  ],
+  "Finished": ["已读完", "Finished"],
+  "Read again": ["再次阅读", "Read again"],
+  "Mark as finished": ["标记为已读", "Mark as finished"],
+  "Restart reading": ["重新开始阅读", "Restart reading"],
+  "已标记为已读": ["已标记为已读", "Marked as finished"],
+  "已重置阅读进度": ["已重置阅读进度", "Reading progress reset"]
 }

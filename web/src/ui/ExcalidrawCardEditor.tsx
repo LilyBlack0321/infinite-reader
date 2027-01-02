@@ -3,6 +3,7 @@ import { normalizeElementOrderKeys, sceneBounds, type CanvasCitation, type Canva
 import { loadExcalidraw } from '../engine/excalidrawLoader'
 import type { ReaderScene } from '../engine/scene'
 import { t } from '../i18n'
+import { beginProgressSuppression } from '../store/useReader'
 import { useReader } from '../store/useReader'
 import { Icon } from './icons'
 import './canvas.css'
@@ -61,6 +62,11 @@ export default function ExcalidrawCardEditor({
       scene?.suspendInteraction(false)
     }
   }, [scene, isPeeking])
+
+  useEffect(() => {
+    if (!isPeeking) return
+    return beginProgressSuppression()
+  }, [isPeeking])
 
   useEffect(() => {
     let cancelled = false

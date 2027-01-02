@@ -20,6 +20,9 @@ import { PAGES } from "./pages";
 import { indexQueueHandler, type IndexMessage } from "./pipeline";
 import { ask } from "./routes/ask";
 import { agentTools } from "./routes/agentTools";
+import { getOAuthProvider } from "./lib/oauth";
+import { handleMcpRequest, mcp, mcpAuth } from "./routes/mcp";
+import { oauthAuthorize, oauthGrants } from "./routes/oauth";
 import { auth } from "./routes/auth";
 import { books } from "./routes/books";
 import { marks } from "./routes/marks";
@@ -111,6 +114,10 @@ app.route("/api/reading-stats", readingStats);
 app.route("/api/ask", ask);
 app.route("/api/translate", translateRoute);
 app.route("/api/agent-tools", agentTools);
+app.route("/api/mcp", mcp);
+app.all("/api/mcp/", mcpAuth, handleMcpRequest);
+app.route("/oauth", oauthAuthorize);
+app.route("/api/oauth", oauthGrants);
 
 app.all("/api/*", (c) => c.json({ error: { code: "not_found", message: translate("No such endpoint", requestLocale(c.req.raw)) } }, 404));
 
@@ -131,8 +138,17 @@ app.onError((err, c) => {
   return c.json({ error: { code: "internal_error", message: translate("Internal server error", requestLocale(c.req.raw)) } }, 500);
 });
 
-export default {
+const defaultAppHandler: ExportedHandler<Env> = {
   fetch: app.fetch,
+};
+
+export default {
+  fetch(request: Request, env: Env, ctx: ExecutionContext) {
+    if (env.OAUTH_KV) {
+      return getOAuthProvider(env, request.url, defaultAppHandler).fetch(request, env, ctx);
+    }
+    return app.fetch(request, env, ctx);
+  },
   async queue(batch: MessageBatch<IndexMessage | BookListMessage | SlidesMessage | PodcastMessage | PdfOcrMessage | DoubanMessage>, env: Env) {
     for (const message of batch.messages) {
       if (message.body.type === 'podcast') {
