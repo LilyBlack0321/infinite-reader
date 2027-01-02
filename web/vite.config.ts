@@ -1,28 +1,8 @@
 import { fileURLToPath } from 'node:url'
 import react from '@vitejs/plugin-react'
-import { defineConfig, loadEnv, type Plugin } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 
 const DEFAULT_API = 'http://127.0.0.1:8787'
-
-// Only the local reader shell needs the menu labels. Load the rest of the
-// Legado catalog with its panel. Page and index workers use neither.
-function splitMessages(localReader: boolean): Plugin {
-  return {
-    name: 'split-local-messages',
-    enforce: 'pre',
-    transform(code, id) {
-      if (!/\/shared\/messages\.json(?:\?legado)?$/.test(id)) return
-      const lazy = id.endsWith('?legado')
-      const messages = JSON.parse(code)
-      for (const key of Object.keys(messages)) {
-        const local = key.startsWith('legado.')
-        const deferred = local && !['legado.extensions', 'legado.enable', 'legado.shelf'].includes(key)
-        if (deferred !== lazy || (local && !localReader)) delete messages[key]
-      }
-      return lazy ? 'export default ' + JSON.stringify(messages) : JSON.stringify(messages)
-    },
-  }
-}
 
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
@@ -65,3 +45,23 @@ export default defineConfig(({ mode }) => {
     },
   }
 })
+
+// Only the local reader shell needs the menu labels. Load the rest of the
+// Legado catalog with its panel. Page and index workers use neither.
+function splitMessages(localReader: boolean) {
+  return {
+    name: 'split-local-messages',
+    enforce: 'pre' as const,
+    transform(code: string, id: string) {
+      if (!/\/shared\/messages\.json(?:\?legado)?$/.test(id)) return
+      const lazy = id.endsWith('?legado')
+      const messages = JSON.parse(code)
+      for (const key of Object.keys(messages)) {
+        const local = key.startsWith('legado.')
+        const deferred = local && !['legado.extensions', 'legado.enable', 'legado.shelf'].includes(key)
+        if (deferred !== lazy || (local && !localReader)) delete messages[key]
+      }
+      return lazy ? 'export default ' + JSON.stringify(messages) : JSON.stringify(messages)
+    },
+  }
+}
