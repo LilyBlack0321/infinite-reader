@@ -13,7 +13,7 @@ import { createCostMeter } from '../lib/costMeter';
 import { mediaQueue } from '../lib/queues';
 import { HttpError, now, safeJson } from '../lib/util';
 import { chunkText } from '../pipeline/chunk';
-import { deleteBookIndex, EMBED_BATCH, type IndexMessage } from '../pipeline';
+import { deleteBookIndex, EMBED_BATCH, runInline, type IndexMessage } from '../pipeline';
 import { deleteBookDerivedObjects, loadCanonicalDoc } from '../pipeline/source';
 import { assembleOcrCanonicalDoc } from './assemble';
 import { buildOcrBatchPdf } from './pdfSplit';
@@ -180,7 +180,7 @@ async function saveBatchObject(env: Env, job: PdfOcrJobRow, batch: number, pages
   }
 }
 
-async function enqueueMessages(env: Env, messages: (PdfOcrMessage | IndexMessage)[]) {
+export async function enqueueMessages(env: Env, messages: (PdfOcrMessage | IndexMessage)[]) {
   if (messages.length === 0) return;
   const ocrMessages = messages.filter((m): m is PdfOcrMessage => m.type === 'pdf_ocr');
   const indexMessages = messages.filter((m): m is IndexMessage => m.type !== 'pdf_ocr');
@@ -197,12 +197,13 @@ async function enqueueMessages(env: Env, messages: (PdfOcrMessage | IndexMessage
       for (const m of ocrMessages) await handlePdfOcrMessage(env, m);
     }
   }
-  if (indexMessages.length > 0 && env.INDEX_QUEUE) {
-    if (indexMessages.length === 1) await env.INDEX_QUEUE.send(indexMessages[0]!);
-    else {
+  if (indexMessages.length > 0) {
+    if (env.INDEX_QUEUE) {
       for (let i = 0; i < indexMessages.length; i += 100) {
         await env.INDEX_QUEUE.sendBatch(indexMessages.slice(i, i + 100).map((body) => ({ body })));
       }
+    } else {
+      await runInline(env, indexMessages);
     }
   }
 }
@@ -309,14 +310,12 @@ async function finalizeOcrJob(env: Env, job: PdfOcrJobRow, book: ActivePdfBookRo
     return;
   }
 
-  if (shouldEmbed && rows.length > 0 && env.INDEX_QUEUE) {
+  if (shouldEmbed && rows.length > 0) {
     const embedMsgs: IndexMessage[] = [];
     for (let from = 0; from < rows.length; from += EMBED_BATCH) {
       embedMsgs.push({ type: 'embed', bookId: job.book_id, from, to: Math.min(rows.length, from + EMBED_BATCH) });
     }
-    for (let i = 0; i < embedMsgs.length; i += 100) {
-      await env.INDEX_QUEUE.sendBatch(embedMsgs.slice(i, i + 100).map((body) => ({ body })));
-    }
+    await enqueueMessages(env, embedMsgs);
   }
 }
 

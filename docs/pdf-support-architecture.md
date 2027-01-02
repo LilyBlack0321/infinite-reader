@@ -367,7 +367,7 @@ sequenceDiagram
     participant U as 用户前端
     participant W as Worker API
     participant D1 as Cloudflare D1
-    participant Q as INDEX_QUEUE
+    participant Q as MEDIA_QUEUE
     participant R2 as Cloudflare R2
     participant OCR as OcrProvider API
 

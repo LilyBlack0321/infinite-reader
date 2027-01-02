@@ -4,7 +4,7 @@
  * Falls back to INDEX_QUEUE when MEDIA_QUEUE is unbound (e.g. legacy test mocks).
  */
 export function mediaQueue(
-  env: Pick<Env, "INDEX_QUEUE"> & Partial<Pick<Env, "MEDIA_QUEUE">>,
+  env: Partial<Pick<Env, "INDEX_QUEUE" | "MEDIA_QUEUE">>,
 ): Queue | undefined {
   return env.MEDIA_QUEUE ?? env.INDEX_QUEUE;
 }

@@ -7,7 +7,7 @@ TypeScript + [Hono](https://hono.dev) Worker that provides auth, EPUB storage/in
 | Static frontend | Workers Static Assets (`run_worker_first: ["/api/*"]`, SPA fallback) |
 | Users, sessions, books, chunks, annotations, notes, chat | D1 (`DB`, migrations in `migrations/`) |
 | Uploaded EPUBs + covers | R2 (`BOOKS`) |
-| Async indexing (parse → chunk → embed) | Queues (`INDEX_QUEUE`, DLQ `reader-index-dlq`); falls back to `ctx.waitUntil` when no queue is bound |
+| Async indexing & background jobs | Queues: `INDEX_QUEUE` (fast parse/embed/douban, DLQ `reader-index-dlq`) and `MEDIA_QUEUE` (podcast/slides/PDF OCR/booklist, DLQ `reader-media-dlq`); falls back to `ctx.waitUntil` when no queue is bound |
 | Embeddings | Workers AI `@cf/baai/bge-m3` (1024-d, multilingual) |
 | Vector search | Vectorize `reader-chunks` (cosine, 1024-d), one **namespace per book** |
 | Email login codes | Cloudflare Email Service (`send_email` binding `EMAIL`), `login@example.test` |
@@ -82,6 +82,8 @@ npx wrangler r2 bucket create reader-books
 npx wrangler vectorize create reader-chunks --dimensions=1024 --metric=cosine
 npx wrangler queues create reader-index
 npx wrangler queues create reader-index-dlq
+npx wrangler queues create reader-media
+npx wrangler queues create reader-media-dlq
 npx wrangler email sending enable <your-zone>               # Workers Paid + Cloudflare-DNS zone
 ```
 
