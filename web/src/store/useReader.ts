@@ -179,6 +179,7 @@ interface ReaderState {
   billingNotice: string | null
   readingStatsOpen: boolean
   readingStatsSummary: ReadingStatsSummary | null
+  mcpOpen: boolean
   providers: { email: boolean; google: boolean }
   showLogin: boolean
   authError: string | null
@@ -211,6 +212,8 @@ interface ReaderState {
   refreshReadingStatsSummary(): Promise<void>
   openReadingStats(): void
   closeReadingStats(): void
+  openMcp(): void
+  closeMcp(): void
   setScene(s: ReaderScene | null): void
   saveReadingProgress(): Promise<void>
   markBookFinished(id: string): Promise<void>
@@ -538,6 +541,7 @@ export const useReader = create<ReaderState>((set, get) => ({
   billingNotice: null,
   readingStatsOpen: false,
   readingStatsSummary: null,
+  mcpOpen: false,
   providers: { email: true, google: false },
   showLogin: false,
   authError: null,
@@ -816,7 +820,7 @@ export const useReader = create<ReaderState>((set, get) => ({
     const providers = await authApi.providers().catch(() => ({ email: true, google: false }))
     setStorageMode('local')
     // The book id stays in the address so the next sign-in can reopen it.
-    set({ session: { status: 'anon' }, billing: null, billingOpen: false, billingNotice: null, readingStatsOpen: false, readingStatsSummary: null, offlineBooks: {}, offlineDownloads: {}, bulkOfflineDownloading: false, pendingSyncCount: 0, providers, current: null, annotations: [], bookmark: null, open: false, library: [], panel: 'none', popover: null, ask: null, notebookOpen: false, notebookTargetId: null, notebookCount: 0, editingNote: null, urlLock: 'none', loading: null, pdfPasswordPrompt: null, pdfJumpHistory: [], pdfOcrOpen: false })
+    set({ session: { status: 'anon' }, billing: null, billingOpen: false, billingNotice: null, readingStatsOpen: false, readingStatsSummary: null, mcpOpen: false, offlineBooks: {}, offlineDownloads: {}, bulkOfflineDownloading: false, pendingSyncCount: 0, providers, current: null, annotations: [], bookmark: null, open: false, library: [], panel: 'none', popover: null, ask: null, notebookOpen: false, notebookTargetId: null, notebookCount: 0, editingNote: null, urlLock: 'none', loading: null, pdfPasswordPrompt: null, pdfJumpHistory: [], pdfOcrOpen: false })
   },
 
   async refreshOfflineBooks() {
@@ -1085,6 +1089,14 @@ export const useReader = create<ReaderState>((set, get) => ({
 
   closeReadingStats() {
     set({ readingStatsOpen: false })
+  },
+
+  openMcp() {
+    set({ mcpOpen: true })
+  },
+
+  closeMcp() {
+    set({ mcpOpen: false })
   },
 
   setScene: (scene) => {

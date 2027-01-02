@@ -194,7 +194,7 @@ export function AccountChip({ embedded = false, open, onOpenChange, onOpenCosts 
   onOpenChange?: (open: boolean) => void
   onOpenCosts?: () => void
 }) {
-  const { session, online, pendingSyncCount, billing, readingStatsSummary, logout, setShowLogin, openBilling, openReadingStats } = useReader()
+  const { session, online, pendingSyncCount, billing, readingStatsSummary, logout, setShowLogin, openBilling, openReadingStats, openMcp } = useReader()
   const installable = useSyncExternalStore(subscribePwaInstall, canInstallPwa, () => false)
   const [localOpen, setLocalOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
@@ -300,6 +300,9 @@ export function AccountChip({ embedded = false, open, onOpenChange, onOpenCosts 
               {t('Subscription & Credits')}
             </button>
           )}
+          <button type="button" onClick={() => { changeMenu(false); openMcp() }}>
+            {t('MCP / 外部应用')}
+          </button>
           {u.can_view_cost_debug && onOpenCosts && <button type="button" onClick={() => { changeMenu(false); onOpenCosts() }}>{t("费用 · DEBUG")}</button>}
           <button
             type="button"
