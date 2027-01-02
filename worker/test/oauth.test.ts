@@ -266,26 +266,35 @@ describe("OAuth 2.1 Remote MCP server", () => {
     expect(signInHtml).toContain("app on your computer");
     expect(signInRes.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
     expect(signInRes.headers.get("content-security-policy")).not.toContain("form-action");
+    expect(signInRes.headers.get("referrer-policy")).toBe("same-origin");
 
     // 2. Authenticated GET /oauth/authorize shows consent page + browser-bound cookie + Deny path.
     const denyConsentRes = await alice.fetch(`/oauth/authorize?${authQs}`);
     expect(denyConsentRes.status).toBe(200);
+    expect(denyConsentRes.headers.get("referrer-policy")).toBe("same-origin");
     const denyHtml = await denyConsentRes.text();
     expect(denyHtml).not.toContain("<script>alert(");
     expect(denyHtml).toContain("alice-oauth@example.com");
     const denyHandle = extractHandle(denyHtml);
 
-    // Cross-origin POST /oauth/authorize is rejected 403.
+    // Cross-origin and opaque `Origin: null` POST /oauth/authorize requests are rejected 403.
     const crossOriginPost = await alice.fetch("/oauth/authorize", {
       method: "POST",
       headers: { origin: "https://evil.example" },
       form: { handle: denyHandle, decision: "approve", scope: ["library:read"] },
     });
     expect(crossOriginPost.status).toBe(403);
+    const nullOriginPost = await alice.fetch("/oauth/authorize", {
+      method: "POST",
+      headers: { origin: "null" },
+      form: { handle: denyHandle, decision: "approve", scope: ["library:read"] },
+    });
+    expect(nullOriginPost.status).toBe(403);
 
-    // Deny redirects with access_denied and state.
+    // Deny redirects with access_denied and state (with real same-origin header as browsers send).
     const denied = await alice.fetch("/oauth/authorize", {
       method: "POST",
+      headers: { origin: "https://reader.test" },
       form: { handle: denyHandle, decision: "deny" },
     });
     expect(denied.status).toBe(302);
@@ -298,6 +307,7 @@ describe("OAuth 2.1 Remote MCP server", () => {
     const consentHandle = extractHandle(await consentRes.text());
     const approved = await alice.fetch("/oauth/authorize", {
       method: "POST",
+      headers: { origin: "https://reader.test" },
       form: { handle: consentHandle, decision: "approve", scope: ["library:read", "offline_access"] },
     });
     expect(approved.status).toBe(302);

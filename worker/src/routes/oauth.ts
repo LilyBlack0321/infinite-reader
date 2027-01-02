@@ -38,7 +38,9 @@ function htmlSecurityHeaders(base?: Headers, nonce?: string): Headers {
   headers.set("Cache-Control", "no-store");
   headers.set("X-Frame-Options", "DENY");
   headers.set("X-Content-Type-Options", "nosniff");
-  headers.set("Referrer-Policy", "no-referrer");
+  // Use `same-origin` so same-origin `<form method="post">` sends the real `Origin` header (not `Origin: null` under `no-referrer`),
+  // while still omitting `Referer` on cross-origin redirects/links to external clients and Google OAuth.
+  headers.set("Referrer-Policy", "same-origin");
   headers.set("X-Robots-Tag", "noindex, nofollow");
   const scriptSrc = nonce ? ` script-src 'nonce-${nonce}'; connect-src 'self';` : "";
   // Intentionally omit `form-action` so Chrome/Safari follow OAuth 302 redirects to loopback/external client URIs.
