@@ -21,8 +21,15 @@ import { HttpError } from "../lib/util";
 
 export const mcp = new Hono<AppEnv>();
 
-const READ_META = { scope: "library:read", metered: false } as const;
-const SEARCH_META = { scope: "library:search", metered: true, creditKind: "retrieval_embedding" } as const;
+export const MCP_SCOPE_READ = "library:read";
+export const MCP_SCOPE_SEARCH = "library:search";
+export const MCP_SCOPE_OFFLINE = "offline_access";
+export const MCP_SCOPES_SUPPORTED = [MCP_SCOPE_READ, MCP_SCOPE_SEARCH, MCP_SCOPE_OFFLINE] as const;
+export const MCP_REQUIRED_SCOPES = [MCP_SCOPE_READ] as const;
+export const MCP_SEARCH_TOOLS = new Set(["search_book", "search_shelf"]);
+
+const READ_META = { scope: MCP_SCOPE_READ, metered: false } as const;
+const SEARCH_META = { scope: MCP_SCOPE_SEARCH, metered: true, creditKind: "retrieval_embedding" } as const;
 
 const READ_ANNOTATIONS = {
   readOnlyHint: true,
@@ -98,12 +105,30 @@ async function runTool(toolName: string, fn: () => Promise<unknown>) {
   }
 }
 
+function assertScope(granted: ReadonlySet<string>, required: string) {
+  if (!granted.has(required)) {
+    throw new HttpError(403, "insufficient_scope", `Missing required OAuth scope: ${required}`, {
+      requiredScope: required,
+    });
+  }
+}
+
+export function withMcpSecurityHeaders(res: Response): Response {
+  const headers = new Headers(res.headers);
+  if (!headers.has("cache-control")) headers.set("cache-control", "no-store");
+  headers.set("x-robots-tag", "noindex, nofollow");
+  headers.set("x-content-type-options", "nosniff");
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+}
+
 function createLibraryMcpServer(
   env: Env,
   ctx: Pick<ExecutionContext, "waitUntil">,
   user: User,
+  scopes: readonly string[],
   onBookResolved?: (bookId: string) => void,
 ) {
+  const granted = new Set(scopes);
   const server = new McpServer(
     { name: "infinite-reader", version: "1.0.0" },
     { instructions: SERVER_INSTRUCTIONS },
@@ -121,6 +146,7 @@ function createLibraryMcpServer(
     },
     async (uri) => {
       try {
+        assertScope(granted, MCP_SCOPE_READ);
         const data = await listShelfBooks(env, user.id);
         return {
           contents: [
@@ -160,7 +186,11 @@ function createLibraryMcpServer(
       annotations: READ_ANNOTATIONS,
       _meta: READ_META,
     },
-    async ({ query }) => runTool("list_shelf_books", () => listShelfBooks(env, user.id, query)),
+    async ({ query }) =>
+      runTool("list_shelf_books", async () => {
+        assertScope(granted, MCP_SCOPE_READ);
+        return listShelfBooks(env, user.id, query);
+      }),
   );
 
   server.registerTool(
@@ -177,7 +207,10 @@ function createLibraryMcpServer(
       _meta: READ_META,
     },
     async ({ bookId, fromChapter }) =>
-      runTool("get_book_outline", () => getBookOutline(env, user.id, bookId, fromChapter ?? 0)),
+      runTool("get_book_outline", async () => {
+        assertScope(granted, MCP_SCOPE_READ);
+        return getBookOutline(env, user.id, bookId, fromChapter ?? 0);
+      }),
   );
 
   server.registerTool(
@@ -195,7 +228,11 @@ function createLibraryMcpServer(
       annotations: READ_ANNOTATIONS,
       _meta: READ_META,
     },
-    async (args) => runTool("read_book_passage", () => readBookPassage(env, user.id, args)),
+    async (args) =>
+      runTool("read_book_passage", async () => {
+        assertScope(granted, MCP_SCOPE_READ);
+        return readBookPassage(env, user.id, args);
+      }),
   );
 
   server.registerTool(
@@ -208,7 +245,11 @@ function createLibraryMcpServer(
       annotations: READ_ANNOTATIONS,
       _meta: READ_META,
     },
-    async (args) => runTool("get_reading_notes", () => getReadingNotes(env, user.id, args)),
+    async (args) =>
+      runTool("get_reading_notes", async () => {
+        assertScope(granted, MCP_SCOPE_READ);
+        return getReadingNotes(env, user.id, args);
+      }),
   );
 
   server.registerTool(
@@ -231,7 +272,11 @@ function createLibraryMcpServer(
       annotations: READ_ANNOTATIONS,
       _meta: READ_META,
     },
-    async (args) => runTool("get_reading_stats", () => getReadingStats(env, user.id, args)),
+    async (args) =>
+      runTool("get_reading_stats", async () => {
+        assertScope(granted, MCP_SCOPE_READ);
+        return getReadingStats(env, user.id, args);
+      }),
   );
 
   server.registerTool(
@@ -246,7 +291,11 @@ function createLibraryMcpServer(
       annotations: READ_ANNOTATIONS,
       _meta: READ_META,
     },
-    async ({ bookId }) => runTool("list_reading_artifacts", () => listReadingArtifacts(env, user.id, bookId)),
+    async ({ bookId }) =>
+      runTool("list_reading_artifacts", async () => {
+        assertScope(granted, MCP_SCOPE_READ);
+        return listReadingArtifacts(env, user.id, bookId);
+      }),
   );
 
   // ---- Metered CQRS Query tools (library:search, consumes retrieval_embedding Credits) ----
@@ -264,7 +313,11 @@ function createLibraryMcpServer(
       annotations: SEARCH_ANNOTATIONS,
       _meta: SEARCH_META,
     },
-    async (args) => runTool("search_book", () => searchBookPassages(env, user, args, onBookResolved)),
+    async (args) =>
+      runTool("search_book", async () => {
+        assertScope(granted, MCP_SCOPE_SEARCH);
+        return searchBookPassages(env, user, args, onBookResolved);
+      }),
   );
 
   server.registerTool(
@@ -277,7 +330,11 @@ function createLibraryMcpServer(
       annotations: SEARCH_ANNOTATIONS,
       _meta: SEARCH_META,
     },
-    async (args) => runTool("search_shelf", () => searchShelfPassages(env, user, ctx, args)),
+    async (args) =>
+      runTool("search_shelf", async () => {
+        assertScope(granted, MCP_SCOPE_SEARCH);
+        return searchShelfPassages(env, user, ctx, args);
+      }),
   );
 
   return server;
@@ -302,17 +359,24 @@ export const mcpAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
   await next();
 };
 
-export const handleMcpRequest = async (c: Parameters<MiddlewareHandler<AppEnv>>[0]) => {
-  const pathname = new URL(c.req.raw.url).pathname;
+export async function handleAuthorizedMcp(
+  request: Request,
+  env: Env,
+  ctx: Pick<ExecutionContext, "waitUntil">,
+  opts: {
+    user: User;
+    scopes: readonly string[];
+    onBookResolved?: (bookId: string) => void;
+  },
+): Promise<Response> {
+  const pathname = new URL(request.url).pathname;
   if (pathname !== "/api/mcp" && pathname !== "/api/mcp/") {
-    return c.json({ error: { code: "not_found", message: "No such endpoint" } }, 404);
+    return withMcpSecurityHeaders(
+      Response.json({ error: { code: "not_found", message: "No such endpoint" } }, { status: 404 }),
+    );
   }
-  const user = c.get("user");
   const handler = createMcpHandler(
-    () =>
-      createLibraryMcpServer(c.env, c.executionCtx, user, (bookId) => {
-        c.set("costBookId", bookId);
-      }),
+    () => createLibraryMcpServer(env, ctx, opts.user, opts.scopes, opts.onBookResolved),
     {
       route: pathname,
       // Keep the same non-CORS policy as /api/agent-tools/*; cookie CSRF checks run in originCheck upstream.
@@ -323,7 +387,17 @@ export const handleMcpRequest = async (c: Parameters<MiddlewareHandler<AppEnv>>[
       },
     },
   );
-  return handler.fetch(c.req.raw);
+  return withMcpSecurityHeaders(await handler.fetch(request));
+}
+
+export const handleMcpRequest = async (c: Parameters<MiddlewareHandler<AppEnv>>[0]) => {
+  return handleAuthorizedMcp(c.req.raw, c.env, c.executionCtx, {
+    user: c.get("user"),
+    scopes: [MCP_SCOPE_READ, MCP_SCOPE_SEARCH],
+    onBookResolved: (bookId) => {
+      c.set("costBookId", bookId);
+    },
+  });
 };
 
 mcp.use("*", mcpAuth);
