@@ -11,6 +11,8 @@ export interface StorageAdapter {
   /** Stores the file and returns the persisted meta (a backend may assign its own id). */
   saveBook(meta: BookMeta, file: Blob): Promise<BookMeta>
   updateBook(id: string, patch: Partial<BookMeta>): Promise<void>
+  /** Explicitly mark a book finished or reset progress for a re-read. */
+  setBookCompletion?(id: string, action: 'finish' | 'reset'): Promise<void>
   deleteBook(id: string): Promise<void>
   listAnnotations(bookId: string): Promise<Annotation[]>
   /** Upsert. May be debounced/queued by the implementation. */

@@ -267,7 +267,8 @@ function ReadingToolbar() {
   }, [expanded, unavailable, tiltMenu, collapse])
 
   const fullBookPercent = useReader(s => current?.parsed.textWindow ? s.library.find(b => b.id === current.meta.id)?.lastPercent : undefined)
-  const progress = fullBookPercent !== undefined ? fullBookPercent / 100 : leafCount ? Math.min(1, turned / leafCount) : 0
+  const maxTurned = scene?.maxTurned ?? leafCount
+  const progress = fullBookPercent !== undefined ? fullBookPercent / 100 : maxTurned > 0 ? Math.min(1, turned / maxTurned) : scene?.atBookEnd ? 1 : 0
   const hasBook = !!current
   if (!current || unavailable) return null
 

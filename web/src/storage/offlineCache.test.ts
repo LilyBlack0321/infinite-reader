@@ -301,3 +301,24 @@ test('CloudOfflineCache stores, isolates, and prunes PDF CanonicalDocV1 and OCR 
   assert.equal(await cache.getCanonicalDoc('u1', 'pdf-1'), null)
   assert.equal(await cache.getDocAsset('u1', 'pdf-1', 'p1-0-map.jpg'), null)
 })
+
+test('CloudOfflineCache preserves furthest progress and finishedAt across backward flips and supports reset', async () => {
+  const cache = new CloudOfflineCache(new MemoryOfflineCacheBackend())
+  await cache.replaceLibrary('u1', [sampleBook('b1', { lastLeaf: 100, lastPercent: 100, maxLeaf: 100, maxPercent: 100, finishedAt: 1000, lastReadAt: 1000 })])
+
+  await cache.putPendingProgress('u1', 'b1', { leaf: 8, percent: 8, updatedAt: 2000 })
+  const [afterBack] = await cache.listBooks('u1')
+  assert.equal(afterBack.lastLeaf, 8)
+  assert.equal(afterBack.lastPercent, 8)
+  assert.equal(afterBack.maxLeaf, 100)
+  assert.equal(afterBack.maxPercent, 100)
+  assert.equal(afterBack.finishedAt, 1000)
+
+  await cache.putPendingProgress('u1', 'b1', { reset: true, leaf: 0, percent: 0, maxLeaf: 0, maxPercent: 0, finishedAt: null, updatedAt: 3000 })
+  const [afterReset] = await cache.listBooks('u1')
+  assert.equal(afterReset.lastLeaf, 0)
+  assert.equal(afterReset.lastPercent, 0)
+  assert.equal(afterReset.maxLeaf, 0)
+  assert.equal(afterReset.maxPercent, 0)
+  assert.equal(afterReset.finishedAt, null)
+})

@@ -3,6 +3,7 @@ import { isCanonicalDocV1 } from '../../../shared/canonicalDoc.ts'
 import { isPdfCropAssetId } from '../../../shared/pdfCrop.ts'
 import type { BookFormat, PdfMeta, PdfProfile, ReadingMode } from '../../../shared/pdfProfile.ts'
 import type { DoubanSummary } from '../../../shared/douban.ts'
+import type { ReadingProgressRecord } from '../../../shared/progress.ts'
 import { apiUrl, isDshSameOriginEmbedded } from '../embed.ts'
 import { t } from '../i18n/runtime.ts'
 import { getStorageMode } from './mode.ts'
@@ -22,7 +23,7 @@ import { noteTagsFromAnchor, noteWireAnchor } from '../book/noteTags.ts'
 import type { BookMeta } from '../book/types.ts'
 import { readCachedPageCount } from '../shelf/bookMetrics.ts'
 import type { StorageAdapter } from './adapter.ts'
-import { cloudOfflineCache, type CloudOfflineCache, type OfflineBookInfo } from './offlineCache.ts'
+import { cloudOfflineCache, overlayPendingProgress, type CloudOfflineCache, type OfflineBookInfo } from './offlineCache.ts'
 import { isBrowserOnline } from './offlineSession.ts'
 import { Outbox, type OutboxEntry } from './outbox.ts'
 
@@ -48,7 +49,7 @@ interface BookSummary {
   chunkCount: number
   indexedChunks: number
   douban?: DoubanSummary | null
-  progress: { percent?: number; location?: { leaf?: number } | null; updatedAt: number } | null
+  progress: ReadingProgressRecord | null
   createdAt: number
 }
 
@@ -116,7 +117,19 @@ function nearestColor(c: string): MarkColor {
 const noteIdFor = (annotationId: string) => 'n_' + annotationId
 
 export function fromServerBook(b: BookSummary): BookMeta {
-  const leaf = b.progress?.location?.leaf
+  const loc = b.progress?.location
+  const leaf = loc && typeof loc === 'object' && !Array.isArray(loc) ? (loc as { leaf?: unknown }).leaf : undefined
+  const maxPercent = typeof b.progress?.maxPercent === 'number' && Number.isFinite(b.progress.maxPercent)
+    ? b.progress.maxPercent
+    : undefined
+  const maxLeaf = typeof b.progress?.maxLeaf === 'number' && Number.isFinite(b.progress.maxLeaf)
+    ? b.progress.maxLeaf
+    : undefined
+  const finishedAt = typeof b.progress?.finishedAt === 'number' && b.progress.finishedAt > 0
+    ? b.progress.finishedAt
+    : b.progress?.finishedAt === null
+      ? null
+      : undefined
   return {
     id: b.id,
     title: b.title,
@@ -135,6 +148,9 @@ export function fromServerBook(b: BookSummary): BookMeta {
     coverDataUrl: b.hasCover ? apiUrl(`/books/${enc(b.id)}/cover`) : undefined,
     lastLeaf: typeof leaf === 'number' ? leaf : undefined,
     lastPercent: b.progress?.percent,
+    maxLeaf,
+    maxPercent,
+    finishedAt,
     // progress.updatedAt is refreshed by every progress PUT, so it doubles as the last-read time.
     lastReadAt: b.progress?.updatedAt,
     status: b.status,
@@ -293,7 +309,17 @@ export class ApiAdapter implements StorageAdapter {
   private pending = new Map<string, Pending>()
   private chains = new Map<string, Promise<void>>()
   private progressTimer = 0
-  private progressPatch: { id: string; leaf?: number; percent?: number; updatedAt: number } | null = null
+  private progressPatch: {
+    id: string
+    leaf?: number
+    percent?: number
+    maxLeaf?: number
+    maxPercent?: number
+    finishedAt?: number | null
+    finished?: boolean
+    reset?: boolean
+    updatedAt: number
+  } | null = null
   private stateTimers = new Map<string, number>()
   private statePending = new Map<string, Record<string, unknown>>()
   private userId: string | null = null
@@ -379,18 +405,11 @@ export class ApiAdapter implements StorageAdapter {
       ])
       const pendingById = new Map(pending.map((p) => [p.bookId, p]))
       const merged = mapped.map((book) => {
-        const p = pendingById.get(book.id)
         const cachedCover = covers.get(book.id)
+        const withProgress = overlayPendingProgress(book, pendingById.get(book.id))
         return {
-          ...book,
+          ...withProgress,
           ...(cachedCover ? { coverDataUrl: cachedCover } : {}),
-          ...(p && p.updatedAt >= (book.lastReadAt ?? 0)
-            ? {
-                ...(p.leaf !== undefined ? { lastLeaf: p.leaf } : {}),
-                ...(p.percent !== undefined ? { lastPercent: p.percent } : {}),
-                lastReadAt: p.updatedAt,
-              }
-            : {}),
         }
       })
       void this.offlineCache.replaceLibrary(uid, mapped).catch(() => undefined)
@@ -512,12 +531,21 @@ export class ApiAdapter implements StorageAdapter {
     if (patch.title !== undefined || patch.author !== undefined) {
       await api(`/books/${enc(id)}`, { method: 'PATCH', body: jsonBody({ title: patch.title, author: patch.author }) })
     }
-    if (patch.lastLeaf !== undefined || patch.lastPercent !== undefined) {
+    if (
+      patch.lastLeaf !== undefined ||
+      patch.lastPercent !== undefined ||
+      patch.maxLeaf !== undefined ||
+      patch.maxPercent !== undefined ||
+      patch.finishedAt !== undefined
+    ) {
       const updatedAt = patch.lastReadAt ?? Date.now()
       if (this.userId) {
         void this.offlineCache.putPendingProgress(this.userId, id, {
           leaf: patch.lastLeaf,
           percent: patch.lastPercent,
+          maxLeaf: patch.maxLeaf,
+          maxPercent: patch.maxPercent,
+          finishedAt: patch.finishedAt,
           updatedAt,
         }).catch(() => undefined)
       }
@@ -526,10 +554,90 @@ export class ApiAdapter implements StorageAdapter {
         void this.flushProgress()
       }
       const same = this.progressPatch?.id === id ? this.progressPatch : undefined
-      this.progressPatch = { id, leaf: patch.lastLeaf ?? same?.leaf, percent: patch.lastPercent ?? same?.percent, updatedAt }
+      const maxLeafCandidates = [patch.maxLeaf, same?.maxLeaf].filter((n): n is number => typeof n === 'number')
+      const maxPctCandidates = [patch.maxPercent, same?.maxPercent].filter((n): n is number => typeof n === 'number')
+      const finishedAt = (typeof same?.finishedAt === 'number' && same.finishedAt > 0)
+        ? same.finishedAt
+        : (typeof patch.finishedAt === 'number' && patch.finishedAt > 0 ? patch.finishedAt : patch.finishedAt ?? same?.finishedAt)
+      this.progressPatch = {
+        id,
+        leaf: patch.lastLeaf ?? same?.leaf,
+        percent: patch.lastPercent ?? same?.percent,
+        ...(maxLeafCandidates.length ? { maxLeaf: Math.max(...maxLeafCandidates) } : {}),
+        ...(maxPctCandidates.length ? { maxPercent: Math.max(...maxPctCandidates) } : {}),
+        ...(finishedAt !== undefined ? { finishedAt } : {}),
+        updatedAt,
+      }
       window.clearTimeout(this.progressTimer)
       this.progressTimer = window.setTimeout(() => void this.flushProgress(), 700)
     }
+  }
+
+  async setBookCompletion(id: string, action: 'finish' | 'reset') {
+    const updatedAt = Date.now()
+    const same = this.progressPatch?.id === id ? this.progressPatch : undefined
+    if (same) {
+      window.clearTimeout(this.progressTimer)
+      this.progressPatch = null
+    } else if (this.progressPatch) {
+      window.clearTimeout(this.progressTimer)
+      void this.flushProgress()
+    }
+    const pendingPatch = action === 'reset'
+      ? { leaf: 0, percent: 0, maxLeaf: 0, maxPercent: 0, finishedAt: null, reset: true, updatedAt }
+      : {
+          ...(same?.leaf !== undefined ? { leaf: same.leaf } : {}),
+          ...(same?.percent !== undefined ? { percent: same.percent } : {}),
+          ...(same?.maxLeaf !== undefined ? { maxLeaf: same.maxLeaf } : {}),
+          finished: true,
+          maxPercent: 100,
+          finishedAt: updatedAt,
+          updatedAt,
+        }
+    if (this.userId) {
+      await this.offlineCache.putPendingProgress(this.userId, id, pendingPatch).catch(() => undefined)
+    }
+    if (!isBrowserOnline()) return
+    const body = this.progressBody(pendingPatch)
+    try {
+      await api(`/books/${enc(id)}/progress`, { method: 'PUT', body: jsonBody(body) })
+      if (this.userId) {
+        await this.offlineCache.removePendingProgress(this.userId, id, updatedAt).catch(() => undefined)
+      }
+    } catch (e) {
+      if (!(e instanceof ApiError && e.status === 0 && !isBrowserOnline())) this.report(e)
+    }
+  }
+
+  private progressBody(p: {
+    leaf?: number
+    percent?: number
+    maxLeaf?: number
+    maxPercent?: number
+    finishedAt?: number | null
+    finished?: boolean
+    reset?: boolean
+    updatedAt?: number
+  }): Record<string, unknown> {
+    const body: Record<string, unknown> = {}
+    if (p.reset) {
+      body.reset = true
+      body.location = { leaf: 0 }
+      body.percent = 0
+      body.maxLeaf = 0
+      body.maxPercent = 0
+      body.finishedAt = null
+      if (p.updatedAt !== undefined) body.updatedAt = p.updatedAt
+      return body
+    }
+    if (p.leaf !== undefined) body.location = { leaf: p.leaf }
+    if (p.percent !== undefined) body.percent = Math.max(0, Math.min(100, p.percent))
+    if (p.maxLeaf !== undefined) body.maxLeaf = Math.max(0, Math.floor(p.maxLeaf))
+    if (p.maxPercent !== undefined) body.maxPercent = Math.max(0, Math.min(100, p.maxPercent))
+    if (p.finished) body.finished = true
+    if (p.finishedAt !== undefined) body.finishedAt = p.finishedAt
+    if (p.updatedAt !== undefined) body.updatedAt = p.updatedAt
+    return body
   }
 
   private async flushProgress() {
@@ -537,9 +645,7 @@ export class ApiAdapter implements StorageAdapter {
     this.progressPatch = null
     if (!p) return
     if (!isBrowserOnline()) return
-    const body: Record<string, unknown> = {}
-    if (p.leaf !== undefined) body.location = { leaf: p.leaf }
-    if (p.percent !== undefined) body.percent = Math.max(0, Math.min(100, p.percent))
+    const body = this.progressBody(p)
     try {
       await api(`/books/${enc(p.id)}/progress`, { method: 'PUT', body: jsonBody(body) })
       if (this.userId) {
@@ -845,9 +951,7 @@ export class ApiAdapter implements StorageAdapter {
         const uid = this.userId
         const pendingProgress = await this.offlineCache.listPendingProgress(uid)
         for (const item of pendingProgress) {
-          const body: Record<string, unknown> = {}
-          if (item.leaf !== undefined) body.location = { leaf: item.leaf }
-          if (item.percent !== undefined) body.percent = Math.max(0, Math.min(100, item.percent))
+          const body = this.progressBody(item)
           try {
             await api(`/books/${enc(item.bookId)}/progress`, { method: 'PUT', body: jsonBody(body) })
             await this.offlineCache.removePendingProgress(uid, item.bookId, item.updatedAt).catch(() => undefined)
@@ -900,10 +1004,7 @@ export class ApiAdapter implements StorageAdapter {
     }
     const p = this.progressPatch
     if (p) {
-      const body: Record<string, unknown> = {}
-      if (p.leaf !== undefined) body.location = { leaf: p.leaf }
-      if (p.percent !== undefined) body.percent = Math.max(0, Math.min(100, p.percent))
-      take([['PUT', `/books/${enc(p.id)}/progress`, jsonBody(body)]])
+      take([['PUT', `/books/${enc(p.id)}/progress`, jsonBody(this.progressBody(p))]])
     }
     for (const [m, path, body] of queue) sendKeepalive(m, path, body)
   }

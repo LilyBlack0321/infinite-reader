@@ -18,7 +18,7 @@ import { parsePassageAnchor } from '../book/passageAnchor'
 import { t } from '../i18n'
 import { pathForCrossBookCitation, pathForPassage } from '../route/passage'
 import { getStorageMode } from '../storage/mode'
-import { useReader, type CurrentBook } from '../store/useReader'
+import { beginProgressSuppression, useReader, type CurrentBook } from '../store/useReader'
 import { historyMessagesToUi, type AskMsgSnapshot } from './askHistorySync'
 import { askReadingPosition } from './askReadingPosition'
 import { citationLocator, isSameBookCitation } from './citationTarget'
@@ -128,6 +128,12 @@ export default function ReadingNotebook({
   const [mobilePane, setMobilePane] = useState<'list' | 'editor' | 'agent'>('editor')
   const [search, setSearch] = useState('')
   const [peek, setPeek] = useState<PeekTarget | null>(null)
+  const prePeekLeafRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    if (!peek) return
+    return beginProgressSuppression()
+  }, [peek])
 
   const [activeId, setActiveId] = useState<string | null>(() => {
     if (initialJournalId && journals.some((j) => j.id === initialJournalId)) return initialJournalId
@@ -371,8 +377,9 @@ export default function ReadingNotebook({
       say(t('无法在当前版本定位该引用段落'))
       return false
     }
+    if (prePeekLeafRef.current === null) prePeekLeafRef.current = scene.turnedLeaves
     scene.resetView()
-    scene.revealLocator(loc)
+    scene.revealLocator(loc, { suppressProgress: true })
     setPeek({
       label: `[${cite.n}] ${cite.chapterTitle || book.meta.title}`,
       citation: cite,
@@ -384,8 +391,9 @@ export default function ReadingNotebook({
   const jumpToPassageAnchor = useCallback((rawHref: string): boolean => {
     const parsed = parsePassageAnchor(rawHref)
     if (!parsed || !scene || parsed.bookId !== book.meta.id) return false
+    if (prePeekLeafRef.current === null) prePeekLeafRef.current = scene.turnedLeaves
     scene.resetView()
-    scene.revealLocator(parsed.locator)
+    scene.revealLocator(parsed.locator, { suppressProgress: true })
     setPeek({
       label: t('书中原文锚点'),
       href: parsed.url,
@@ -619,7 +627,14 @@ export default function ReadingNotebook({
           onMouseDown={(e) => e.stopPropagation()}
           onWheel={(e) => e.stopPropagation()}
         >
-          <button type="button" className="notebook-peek-return" onClick={() => setPeek(null)}>
+          <button type="button" className="notebook-peek-return" onClick={() => {
+            const restoreLeaf = prePeekLeafRef.current
+            prePeekLeafRef.current = null
+            setPeek(null)
+            if (scene && restoreLeaf !== null && scene.turnedLeaves !== restoreLeaf) {
+              scene.goToLeaf(restoreLeaf, { suppressProgress: true })
+            }
+          }}>
             <Icon.notebook size={14} />
             <span>{t('返回笔记')}</span>
           </button>
@@ -640,6 +655,7 @@ export default function ReadingNotebook({
             title={t('关闭笔记并留在当前页')}
             aria-label={t('关闭笔记并留在当前页')}
             onClick={() => {
+              prePeekLeafRef.current = null
               setPeek(null)
               void handleClose()
             }}
@@ -989,8 +1005,9 @@ export default function ReadingNotebook({
                               book={book}
                               onNavigate={(loc) => {
                                 if (!scene) return
+                                if (prePeekLeafRef.current === null) prePeekLeafRef.current = scene.turnedLeaves
                                 scene.resetView()
-                                scene.revealLocator(loc)
+                                scene.revealLocator(loc, { suppressProgress: true })
                                 setPeek({ label: t('书中引用段落'), allBookCitations: [] })
                               }}
                             />

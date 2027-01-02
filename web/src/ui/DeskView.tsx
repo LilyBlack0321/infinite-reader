@@ -185,10 +185,10 @@ export function DeskView({ recentTextMaps, excludedPlaceIds, atlasDockRef, canva
       onJudou(locator) {
         void st().toggleJudou(locator)
       },
-      onTurned(turned, open) {
+      onTurned(turned, open, suppressProgress) {
         const s = st()
         useReader.setState({ turned, open })
-        if (s.current) void st().saveReadingProgress()
+        if (s.current && !suppressProgress) void st().saveReadingProgress()
       },
       onMarkClick(id, rect) {
         st().setPopover({ kind: 'mark', id, rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height } })

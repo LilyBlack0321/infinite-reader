@@ -30,6 +30,7 @@ export const storage: StorageAdapter = {
   getBookFile: (id) => (isLocalBookId(id) ? local : active()).getBookFile(id),
   saveBook: (m, f) => active().saveBook(m, f),
   updateBook: (id, p) => (isLocalBookId(id) ? local : active()).updateBook(id, p),
+  setBookCompletion: (id, action) => (isLocalBookId(id) ? local : active()).setBookCompletion?.(id, action) ?? Promise.resolve(),
   deleteBook: (id) => (isLocalBookId(id) ? local : active()).deleteBook(id),
   listAnnotations: (b) => (isLocalBookId(b) ? local : active()).listAnnotations(b),
   putAnnotation: async (a) => {

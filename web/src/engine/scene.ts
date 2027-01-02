@@ -108,7 +108,7 @@ export interface SceneHooks {
 
     /** the source range the reader wants to toggle a clause mark on; `keepCaret` when it came from a collapsed caret */
   onJudou?(locator: Locator): void
-  onTurned(turned: number, open: boolean): void
+  onTurned(turned: number, open: boolean, suppressProgress?: boolean): void
   onMarkClick(id: string, rect: DOMRect): void
   onNoteTagClick?(tag: string, anchor: HTMLButtonElement): void
   onNoteClick(id: string, rect: DOMRect): void
@@ -592,15 +592,24 @@ export class ReaderScene {
     return visiblePosition(pag, [left, right], this.reflowAnchor)
   }
 
+  private suppressTurnProgress = false
+
   /** Preserve the desktop cloud progress contract when phone pages have different dimensions. */
   get savedProgress() {
     const base = this.loaded?.progressPag, pag = this.loaded?.pag
     const page = pag?.pages[this.visiblePages.right]
-    const lastLeaf = this.phone && base && page
-      ? page.special ? 0 : Math.ceil(base.pageForOffset(page.chapter, page.start) / 2)
-      : this.turnedLeaves
-    const count = this.phone && base ? Math.ceil(base.pages.length / 2) : this.leafCount
-    return { lastLeaf, lastPercent: Math.round(lastLeaf / Math.max(1, count) * 100) }
+    if (this.phone && base && page) {
+      const baseLastSpread = Math.ceil(base.pages.length / 2) - (base.pages.at(-1)?.special === 'blank' ? 1 : 0)
+      const count = Math.max(1, baseLastSpread)
+      const rawLeaf = page.special ? 0 : Math.ceil(base.pageForOffset(page.chapter, page.start) / 2)
+      const lastLeaf = this.atBookEnd ? count : Math.min(count, rawLeaf)
+      const lastPercent = this.atBookEnd ? 100 : Math.min(100, Math.round(lastLeaf / count * 100))
+      return { lastLeaf, lastPercent }
+    }
+    const lastLeaf = this.turnedLeaves
+    const count = Math.max(1, this.maxTurned)
+    const lastPercent = this.leafCount <= 0 ? 0 : this.atBookEnd ? 100 : Math.min(100, Math.round(lastLeaf / count * 100))
+    return { lastLeaf, lastPercent }
   }
 
   private clampPhonePan() {
@@ -838,7 +847,9 @@ export class ReaderScene {
       if (this.phone && this.phoneZoom > 1) {
         this.phoneZoom = 1; this.phonePanX = 0; this.phonePanY = 0
       }
-      this.hooks.onTurned(logical, isOpen)
+      const suppress = this.suppressTurnProgress
+      this.suppressTurnProgress = false
+      this.hooks.onTurned(logical, isOpen, suppress)
       this.tex?.prefetchAround(singleSheet ? this.turnedLeaves / 2 : this.turnedLeaves)
     }
     this.crossSelection = new CrossPageSelection(this.text, {
@@ -1154,6 +1165,20 @@ export class ReaderScene {
     return this.leafCount - (pag?.pages.at(-1)?.special === 'blank' ? 1 : 0)
   }
 
+  /** Maximum navigable logical turn index (excluding any synthetic trailing blank leaf). */
+  get maxTurned(): number {
+    if (!this.book || this.leafCount <= 0) return 0
+    return this.isSingleSheet ? Math.max(0, this.leafCount - 1) : this.lastSpread
+  }
+
+  /** True when the reader is displaying the final readable page/spread of the entire book. */
+  get atBookEnd(): boolean {
+    if (!this.book || this.leafCount <= 0) return false
+    const range = this.pagination?.chapterWindow
+    if (range && range.last + 1 < range.count) return false
+    return this.turnedLeaves >= this.maxTurned
+  }
+
   private atCover(dir: 1 | -1) {
     if (this.isSingleSheet || !this.book || this.book.busy) return false
     const range = this.pagination?.chapterWindow
@@ -1174,6 +1199,7 @@ export class ReaderScene {
       return true
     }
     if (this.hooks.onChapterBoundary?.(dir)) return true
+    this.suppressTurnProgress = false
     const physDir: 1 | -1 = this.isRtl ? (dir === 1 ? -1 : 1) : dir
     if (this.atCover(dir)) {
       this.setOpen(false, dir > 0)
@@ -1202,12 +1228,14 @@ export class ReaderScene {
   }
 
   /** jump to a logical spread, flipping a handful of leaves for the effect */
-  goToLeaf(targetTurned: number) {
+  goToLeaf(targetTurned: number, opts?: { suppressProgress?: boolean }) {
     this.edgeHint.hidden = true
     this.cancelKeyTurns()
     const b = this.book
     if (!b) return
-    targetTurned = clamp(targetTurned, 0, this.isSingleSheet ? Math.max(0, b.N - 1) : this.lastSpread)
+    const suppress = Boolean(opts?.suppressProgress)
+    this.suppressTurnProgress = suppress
+    targetTurned = clamp(targetTurned, 0, this.maxTurned)
     const physTarget = logicalTurnedToPhysical(targetTurned, b.N, this.isRtl)
     if (this.isSingleSheet) {
       // Contents/progress seeking selects a page, rather than fanning several sheets at once.
@@ -1216,7 +1244,8 @@ export class ReaderScene {
       this.tex?.primeSpread(targetTurned / 2)
       b.jumpTo(physTarget)
       this.tex?.prefetchAround(targetTurned / 2)
-      this.hooks.onTurned(targetTurned, true)
+      this.suppressTurnProgress = false
+      this.hooks.onTurned(targetTurned, true, suppress)
       this.needsRender = true
       return
     }
@@ -1227,9 +1256,12 @@ export class ReaderScene {
     }
     this.clearSelection()
     const diff = physTarget - b.turned
-    if (diff === 0) return
+    if (diff === 0) {
+      this.suppressTurnProgress = false
+      return
+    }
     if (this.needsBookmarkReturn()) {
-      this.startBookmarkReturn(() => this.goToLeaf(targetTurned))
+      this.startBookmarkReturn(() => this.goToLeaf(targetTurned, opts))
       return
     }
     const dir: 1 | -1 = diff > 0 ? 1 : -1
@@ -3490,13 +3522,13 @@ export class ReaderScene {
   }
 
   /** Pulse the original passage once the destination spread is ready. */
-  revealLocator(loc: Locator) {
+  revealLocator(loc: Locator, opts?: { suppressProgress?: boolean }) {
     const pag = this.loaded?.pag
     if (!pag) return
     const pageIdx = pag.pageForOffset(loc.chapter, loc.start)
     this.clearSelection()
     const target = this.pageToLeafTurned(pageIdx)
-    if (this.turnedLeaves !== target || !this.isOpen) this.goToLeaf(target)
+    if (this.turnedLeaves !== target || !this.isOpen) this.goToLeaf(target, opts)
     this.reflowAnchor = { chapter: loc.chapter, start: loc.start }
     this.pendingReveal = loc
     this.needsRender = true

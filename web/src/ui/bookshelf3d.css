@@ -293,6 +293,22 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.bookshelf3d-inspector-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  color: #3f6349;
+  background: rgba(88, 120, 95, 0.14);
+  white-space: nowrap;
+}
+.bookshelf3d:not([data-pale]) .bookshelf3d-inspector-done {
+  color: #c5e0ca;
+  background: rgba(130, 178, 140, 0.22);
+}
 .bookshelf3d-douban-pill {
   display: inline-flex;
   align-items: center;

@@ -1090,6 +1090,12 @@ ul.books .meta em.st.failed { color: #ff9c8c; }
 .shelf-progress-track { stroke:var(--shelf-line); }
 .shelf-progress-arc { stroke:var(--ink); stroke-linecap:round; transition:stroke .15s, stroke-dasharray .3s var(--ease); }
 .shelf-books button:hover .shelf-progress-arc { stroke:var(--shelf-hover); }
+.shelf-progress.is-finished { color:#a8d4ae; }
+.shelf-progress.is-finished .shelf-progress-arc { stroke:#8ec296; }
+.shelf-books button:hover .shelf-progress.is-finished .shelf-progress-arc { stroke:#c2e2c6; }
+.shelf[data-pale] .shelf-progress.is-finished { color:#264a30; }
+.shelf[data-pale] .shelf-progress.is-finished .shelf-progress-arc { stroke:#386344; }
+.shelf[data-pale] .shelf-books button:hover .shelf-progress.is-finished .shelf-progress-arc { stroke:#1e3d26; }
 @media(max-width:720px) {
   .shelf[data-layout="spacious"] .shelf-books { grid-template-columns:minmax(0,1fr); gap:14px; }
   .shelf[data-layout="spacious"] .shelf-book-open { min-height:138px; grid-template-columns:64px minmax(0,1fr); padding:20px 42px 20px 20px; gap:20px; }

@@ -611,12 +611,12 @@ export default function ReaderWorkspace() {
     const loc = citationLocator(bookCite, current.parsed.chapters, current.meta.id)
     if (loc) {
       scene.resetView()
-      scene.revealLocator(loc)
+      scene.revealLocator(loc, editingCanvasId ? { suppressProgress: true } : undefined)
       return true
     }
     st.say(t('无法在当前版本定位该引用段落'))
     return false
-  }, [current, scene])
+  }, [current, scene, editingCanvasId])
 
   const copyCardMarkdown = useCallback((item: CanvasItem) => {
     const md = canvasItemToMarkdown(item)
